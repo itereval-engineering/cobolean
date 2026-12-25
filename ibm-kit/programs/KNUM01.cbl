@@ -1,0 +1,519 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KNUM01.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HXI PIC X(16).
+       01 HXT PIC X(7).
+       01 HXN PIC 9(4).
+       01 HXK PIC 9(4).
+       01 HXO PIC 9(4).
+       01 HXQ PIC 9(4).
+       01 HXR PIC 9(4).
+       01 HXD PIC X(16) VALUE '0123456789ABCDEF'.
+       01 HXS PIC X(32).
+       01 A-0 PIC 9(1) VALUE 8.
+       01 B-0 PIC X(3).
+       01 A-1 PIC X(7) VALUE '7072936'.
+       01 B-1 PIC S9(6) SIGN LEADING SEPARATE.
+       01 A-2 PIC 9(5) VALUE 36151.
+       01 B-2 PIC X(1).
+       01 A-3 PIC 9(7) VALUE 934331.
+       01 B-3 PIC X(6).
+       01 A-4 PIC X(5) VALUE '84456'.
+       01 B-4 PIC S9(8) SIGN LEADING SEPARATE.
+       01 A-5 PIC X(7) VALUE '1094453'.
+       01 B-5 PIC S9(6)V9(2) SIGN LEADING SEPARATE.
+       01 A-6 PIC 9(5) VALUE 8939.
+       01 B-6 PIC X(4).
+       01 A-7 PIC X(4) VALUE '1517'.
+       01 B-7 PIC S9(3) SIGN LEADING SEPARATE.
+       01 A-8 PIC X(7) VALUE '4481848'.
+       01 B-8 PIC S9(2)V9(2) SIGN LEADING SEPARATE.
+       01 A-9 PIC 9(3) VALUE 225.
+       01 B-9 PIC X(1).
+       01 A-10 PIC X(4) VALUE '2054'.
+       01 B-10 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-11 PIC 9(2) VALUE 21.
+       01 B-11 PIC X(7).
+       01 A-12 PIC X(1) VALUE '6'.
+       01 B-12 PIC S9(5) SIGN LEADING SEPARATE.
+       01 A-13 PIC X(1) VALUE '2'.
+       01 B-13 PIC S9(2) SIGN LEADING SEPARATE.
+       01 A-14 PIC X(2) VALUE '21'.
+       01 B-14 PIC S9(8) SIGN LEADING SEPARATE.
+       01 A-15 PIC X(5) VALUE '70895'.
+       01 B-15 PIC S9(4) SIGN LEADING SEPARATE.
+       01 A-16 PIC 9(2) VALUE 89.
+       01 B-16 PIC X(5).
+       01 A-17 PIC 9(5) VALUE 19271.
+       01 B-17 PIC X(8).
+       01 A-18 PIC 9(6) VALUE 840887.
+       01 B-18 PIC X(5).
+       01 A-19 PIC X(6) VALUE '595480'.
+       01 B-19 PIC S9(4)V9(2) SIGN LEADING SEPARATE.
+       01 A-20 PIC 9(5) VALUE 47381.
+       01 B-20 PIC X(6).
+       01 A-21 PIC X(6) VALUE '154262'.
+       01 B-21 PIC S9(4) SIGN LEADING SEPARATE.
+       01 A-22 PIC X(5) VALUE '17614'.
+       01 B-22 PIC S9(5) SIGN LEADING SEPARATE.
+       01 A-23 PIC X(4) VALUE '6977'.
+       01 B-23 PIC S9(4) SIGN LEADING SEPARATE.
+       01 A-24 PIC X(2) VALUE '00'.
+       01 B-24 PIC S9(3)V9(2) SIGN LEADING SEPARATE.
+       01 A-25 PIC X(7) VALUE '9980722'.
+       01 B-25 PIC S9(1) SIGN LEADING SEPARATE.
+       01 A-26 PIC X(4) VALUE '1206'.
+       01 B-26 PIC S9(6)V9(2) SIGN LEADING SEPARATE.
+       01 A-27 PIC X(4) VALUE '2442'.
+       01 B-27 PIC S9(4)V9(2) SIGN LEADING SEPARATE.
+       01 A-28 PIC X(5) VALUE '67858'.
+       01 B-28 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-29 PIC 9(1) VALUE 1.
+       01 B-29 PIC X(6).
+       01 A-30 PIC X(3) VALUE '022'.
+       01 B-30 PIC S9(4) SIGN LEADING SEPARATE.
+       01 A-31 PIC 9(7) VALUE 8882204.
+       01 B-31 PIC X(7).
+       01 A-32 PIC X(3) VALUE '010'.
+       01 B-32 PIC S9(7)V9(2) SIGN LEADING SEPARATE.
+       01 A-33 PIC X(5) VALUE '96662'.
+       01 B-33 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-34 PIC X(4) VALUE '1085'.
+       01 B-34 PIC S9(1) SIGN LEADING SEPARATE.
+       01 A-35 PIC X(6) VALUE '817682'.
+       01 B-35 PIC S9(6) SIGN LEADING SEPARATE.
+       01 A-36 PIC X(7) VALUE '3153701'.
+       01 B-36 PIC S9(6)V9(2) SIGN LEADING SEPARATE.
+       01 A-37 PIC X(2) VALUE '16'.
+       01 B-37 PIC S9(8) SIGN LEADING SEPARATE.
+       01 A-38 PIC 9(7) VALUE 8764067.
+       01 B-38 PIC X(8).
+       01 A-39 PIC X(3) VALUE '883'.
+       01 B-39 PIC S9(1)V9(2) SIGN LEADING SEPARATE.
+       01 A-40 PIC X(1) VALUE '4'.
+       01 B-40 PIC S9(3) SIGN LEADING SEPARATE.
+       01 A-41 PIC X(3) VALUE '267'.
+       01 B-41 PIC S9(4) SIGN LEADING SEPARATE.
+       01 A-42 PIC X(4) VALUE '8672'.
+       01 B-42 PIC S9(4) SIGN LEADING SEPARATE.
+       01 A-43 PIC X(5) VALUE '21897'.
+       01 B-43 PIC S9(8)V9(2) SIGN LEADING SEPARATE.
+       01 A-44 PIC X(2) VALUE '60'.
+       01 B-44 PIC S9(1) SIGN LEADING SEPARATE.
+       01 A-45 PIC 9(7) VALUE 8705709.
+       01 B-45 PIC X(2).
+       01 A-46 PIC 9(7) VALUE 9831980.
+       01 B-46 PIC X(6).
+       01 A-47 PIC X(4) VALUE '3985'.
+       01 B-47 PIC S9(8)V9(2) SIGN LEADING SEPARATE.
+       01 A-48 PIC X(6) VALUE '926737'.
+       01 B-48 PIC S9(2) SIGN LEADING SEPARATE.
+       01 A-49 PIC X(4) VALUE '8498'.
+       01 B-49 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-50 PIC 9(3) VALUE 65.
+       01 B-50 PIC X(8).
+       01 A-51 PIC X(5) VALUE '32363'.
+       01 B-51 PIC S9(3) SIGN LEADING SEPARATE.
+       01 A-52 PIC X(3) VALUE '326'.
+       01 B-52 PIC S9(6)V9(2) SIGN LEADING SEPARATE.
+       01 A-53 PIC 9(4) VALUE 3527.
+       01 B-53 PIC X(6).
+       01 A-54 PIC 9(5) VALUE 20087.
+       01 B-54 PIC X(1).
+       01 A-55 PIC 9(1) VALUE 3.
+       01 B-55 PIC X(5).
+       01 A-56 PIC 9(7) VALUE 1603404.
+       01 B-56 PIC X(7).
+       01 A-57 PIC X(7) VALUE '7672202'.
+       01 B-57 PIC S9(1) SIGN LEADING SEPARATE.
+       01 A-58 PIC 9(7) VALUE 8980228.
+       01 B-58 PIC X(6).
+       01 A-59 PIC 9(5) VALUE 52289.
+       01 B-59 PIC X(2).
+       01 A-60 PIC 9(6) VALUE 543209.
+       01 B-60 PIC X(7).
+       01 A-61 PIC X(4) VALUE '9667'.
+       01 B-61 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-62 PIC X(6) VALUE '889663'.
+       01 B-62 PIC S9(3)V9(2) SIGN LEADING SEPARATE.
+       01 A-63 PIC X(6) VALUE '936607'.
+       01 B-63 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-64 PIC X(5) VALUE '59877'.
+       01 B-64 PIC S9(1)V9(2) SIGN LEADING SEPARATE.
+       01 A-65 PIC X(3) VALUE '581'.
+       01 B-65 PIC S9(6) SIGN LEADING SEPARATE.
+       01 A-66 PIC X(2) VALUE '66'.
+       01 B-66 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-67 PIC X(3) VALUE '828'.
+       01 B-67 PIC S9(6) SIGN LEADING SEPARATE.
+       01 A-68 PIC 9(2) VALUE 83.
+       01 B-68 PIC X(8).
+       01 A-69 PIC X(7) VALUE '9337084'.
+       01 B-69 PIC S9(1)V9(2) SIGN LEADING SEPARATE.
+       01 A-70 PIC X(3) VALUE '219'.
+       01 B-70 PIC S9(2)V9(2) SIGN LEADING SEPARATE.
+       01 A-71 PIC X(6) VALUE '898970'.
+       01 B-71 PIC S9(6) SIGN LEADING SEPARATE.
+       01 A-72 PIC X(7) VALUE '7810395'.
+       01 B-72 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-73 PIC X(4) VALUE '0640'.
+       01 B-73 PIC S9(3) SIGN LEADING SEPARATE.
+       01 A-74 PIC 9(1) VALUE 2.
+       01 B-74 PIC X(2).
+       01 A-75 PIC X(4) VALUE '5176'.
+       01 B-75 PIC S9(6)V9(2) SIGN LEADING SEPARATE.
+       01 A-76 PIC 9(5) VALUE 59123.
+       01 B-76 PIC X(8).
+       01 A-77 PIC X(3) VALUE '607'.
+       01 B-77 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-78 PIC 9(6) VALUE 889924.
+       01 B-78 PIC X(4).
+       01 A-79 PIC X(1) VALUE '3'.
+       01 B-79 PIC S9(7)V9(2) SIGN LEADING SEPARATE.
+       01 A-80 PIC 9(2) VALUE 13.
+       01 B-80 PIC X(2).
+       01 A-81 PIC X(4) VALUE '5290'.
+       01 B-81 PIC S9(7) SIGN LEADING SEPARATE.
+       01 A-82 PIC X(6) VALUE '904948'.
+       01 B-82 PIC S9(3) SIGN LEADING SEPARATE.
+       01 A-83 PIC X(2) VALUE '91'.
+       01 B-83 PIC S9(5)V9(2) SIGN LEADING SEPARATE.
+       01 A-84 PIC X(5) VALUE '37277'.
+       01 B-84 PIC S9(2) SIGN LEADING SEPARATE.
+       01 A-85 PIC X(5) VALUE '00571'.
+       01 B-85 PIC S9(8) SIGN LEADING SEPARATE.
+       01 A-86 PIC X(3) VALUE '833'.
+       01 B-86 PIC S9(3) SIGN LEADING SEPARATE.
+       01 A-87 PIC X(1) VALUE '4'.
+       01 B-87 PIC S9(1) SIGN LEADING SEPARATE.
+       01 A-88 PIC 9(4) VALUE 7862.
+       01 B-88 PIC X(1).
+       01 A-89 PIC 9(2) VALUE 90.
+       01 B-89 PIC X(8).
+       01 A-90 PIC X(3) VALUE '547'.
+       01 B-90 PIC S9(5)V9(2) SIGN LEADING SEPARATE.
+       01 A-91 PIC X(7) VALUE '3356977'.
+       01 B-91 PIC S9(5) SIGN LEADING SEPARATE.
+       01 A-92 PIC 9(5) VALUE 27297.
+       01 B-92 PIC X(7).
+       01 A-93 PIC X(7) VALUE '8125642'.
+       01 B-93 PIC S9(8) SIGN LEADING SEPARATE.
+       01 A-94 PIC 9(5) VALUE 13940.
+       01 B-94 PIC X(1).
+       01 A-95 PIC 9(4) VALUE 8332.
+       01 B-95 PIC X(1).
+       01 A-96 PIC X(2) VALUE '42'.
+       01 B-96 PIC S9(1) SIGN LEADING SEPARATE.
+       01 A-97 PIC 9(3) VALUE 766.
+       01 B-97 PIC X(6).
+       01 A-98 PIC X(1) VALUE '4'.
+       01 B-98 PIC S9(8) SIGN LEADING SEPARATE.
+       01 A-99 PIC X(2) VALUE '25'.
+       01 B-99 PIC S9(3)V9(2) SIGN LEADING SEPARATE.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KNUM01'.
+      *TEST NUM0001
+           MOVE A-0 TO B-0
+           DISPLAY 'NUM0001 <' B-0 '>'.
+      *TEST NUM0002
+           MOVE A-1 TO B-1
+           DISPLAY 'NUM0002 ' B-1.
+      *TEST NUM0003
+           MOVE A-2 TO B-2
+           DISPLAY 'NUM0003 <' B-2 '>'.
+      *TEST NUM0004
+           MOVE A-3 TO B-3
+           DISPLAY 'NUM0004 <' B-3 '>'.
+      *TEST NUM0005
+           MOVE A-4 TO B-4
+           DISPLAY 'NUM0005 ' B-4.
+      *TEST NUM0006
+           MOVE A-5 TO B-5
+           DISPLAY 'NUM0006 ' B-5.
+      *TEST NUM0007
+           MOVE A-6 TO B-6
+           DISPLAY 'NUM0007 <' B-6 '>'.
+      *TEST NUM0008
+           MOVE A-7 TO B-7
+           DISPLAY 'NUM0008 ' B-7.
+      *TEST NUM0009
+           MOVE A-8 TO B-8
+           DISPLAY 'NUM0009 ' B-8.
+      *TEST NUM0010
+           MOVE A-9 TO B-9
+           DISPLAY 'NUM0010 <' B-9 '>'.
+      *TEST NUM0011
+           MOVE A-10 TO B-10
+           DISPLAY 'NUM0011 ' B-10.
+      *TEST NUM0012
+           MOVE A-11 TO B-11
+           DISPLAY 'NUM0012 <' B-11 '>'.
+      *TEST NUM0013
+           MOVE A-12 TO B-12
+           DISPLAY 'NUM0013 ' B-12.
+      *TEST NUM0014
+           MOVE A-13 TO B-13
+           DISPLAY 'NUM0014 ' B-13.
+      *TEST NUM0015
+           MOVE A-14 TO B-14
+           DISPLAY 'NUM0015 ' B-14.
+      *TEST NUM0016
+           MOVE A-15 TO B-15
+           DISPLAY 'NUM0016 ' B-15.
+      *TEST NUM0017
+           MOVE A-16 TO B-16
+           DISPLAY 'NUM0017 <' B-16 '>'.
+      *TEST NUM0018
+           MOVE A-17 TO B-17
+           DISPLAY 'NUM0018 <' B-17 '>'.
+      *TEST NUM0019
+           MOVE A-18 TO B-18
+           DISPLAY 'NUM0019 <' B-18 '>'.
+      *TEST NUM0020
+           MOVE A-19 TO B-19
+           DISPLAY 'NUM0020 ' B-19.
+      *TEST NUM0021
+           MOVE A-20 TO B-20
+           DISPLAY 'NUM0021 <' B-20 '>'.
+      *TEST NUM0022
+           MOVE A-21 TO B-21
+           DISPLAY 'NUM0022 ' B-21.
+      *TEST NUM0023
+           MOVE A-22 TO B-22
+           DISPLAY 'NUM0023 ' B-22.
+      *TEST NUM0024
+           MOVE A-23 TO B-23
+           DISPLAY 'NUM0024 ' B-23.
+      *TEST NUM0025
+           MOVE A-24 TO B-24
+           DISPLAY 'NUM0025 ' B-24.
+      *TEST NUM0026
+           MOVE A-25 TO B-25
+           DISPLAY 'NUM0026 ' B-25.
+      *TEST NUM0027
+           MOVE A-26 TO B-26
+           DISPLAY 'NUM0027 ' B-26.
+      *TEST NUM0028
+           MOVE A-27 TO B-27
+           DISPLAY 'NUM0028 ' B-27.
+      *TEST NUM0029
+           MOVE A-28 TO B-28
+           DISPLAY 'NUM0029 ' B-28.
+      *TEST NUM0030
+           MOVE A-29 TO B-29
+           DISPLAY 'NUM0030 <' B-29 '>'.
+      *TEST NUM0031
+           MOVE A-30 TO B-30
+           DISPLAY 'NUM0031 ' B-30.
+      *TEST NUM0032
+           MOVE A-31 TO B-31
+           DISPLAY 'NUM0032 <' B-31 '>'.
+      *TEST NUM0033
+           MOVE A-32 TO B-32
+           DISPLAY 'NUM0033 ' B-32.
+      *TEST NUM0034
+           MOVE A-33 TO B-33
+           DISPLAY 'NUM0034 ' B-33.
+      *TEST NUM0035
+           MOVE A-34 TO B-34
+           DISPLAY 'NUM0035 ' B-34.
+      *TEST NUM0036
+           MOVE A-35 TO B-35
+           DISPLAY 'NUM0036 ' B-35.
+      *TEST NUM0037
+           MOVE A-36 TO B-36
+           DISPLAY 'NUM0037 ' B-36.
+      *TEST NUM0038
+           MOVE A-37 TO B-37
+           DISPLAY 'NUM0038 ' B-37.
+      *TEST NUM0039
+           MOVE A-38 TO B-38
+           DISPLAY 'NUM0039 <' B-38 '>'.
+      *TEST NUM0040
+           MOVE A-39 TO B-39
+           DISPLAY 'NUM0040 ' B-39.
+      *TEST NUM0041
+           MOVE A-40 TO B-40
+           DISPLAY 'NUM0041 ' B-40.
+      *TEST NUM0042
+           MOVE A-41 TO B-41
+           DISPLAY 'NUM0042 ' B-41.
+      *TEST NUM0043
+           MOVE A-42 TO B-42
+           DISPLAY 'NUM0043 ' B-42.
+      *TEST NUM0044
+           MOVE A-43 TO B-43
+           DISPLAY 'NUM0044 ' B-43.
+      *TEST NUM0045
+           MOVE A-44 TO B-44
+           DISPLAY 'NUM0045 ' B-44.
+      *TEST NUM0046
+           MOVE A-45 TO B-45
+           DISPLAY 'NUM0046 <' B-45 '>'.
+      *TEST NUM0047
+           MOVE A-46 TO B-46
+           DISPLAY 'NUM0047 <' B-46 '>'.
+      *TEST NUM0048
+           MOVE A-47 TO B-47
+           DISPLAY 'NUM0048 ' B-47.
+      *TEST NUM0049
+           MOVE A-48 TO B-48
+           DISPLAY 'NUM0049 ' B-48.
+      *TEST NUM0050
+           MOVE A-49 TO B-49
+           DISPLAY 'NUM0050 ' B-49.
+      *TEST NUM0051
+           MOVE A-50 TO B-50
+           DISPLAY 'NUM0051 <' B-50 '>'.
+      *TEST NUM0052
+           MOVE A-51 TO B-51
+           DISPLAY 'NUM0052 ' B-51.
+      *TEST NUM0053
+           MOVE A-52 TO B-52
+           DISPLAY 'NUM0053 ' B-52.
+      *TEST NUM0054
+           MOVE A-53 TO B-53
+           DISPLAY 'NUM0054 <' B-53 '>'.
+      *TEST NUM0055
+           MOVE A-54 TO B-54
+           DISPLAY 'NUM0055 <' B-54 '>'.
+      *TEST NUM0056
+           MOVE A-55 TO B-55
+           DISPLAY 'NUM0056 <' B-55 '>'.
+      *TEST NUM0057
+           MOVE A-56 TO B-56
+           DISPLAY 'NUM0057 <' B-56 '>'.
+      *TEST NUM0058
+           MOVE A-57 TO B-57
+           DISPLAY 'NUM0058 ' B-57.
+      *TEST NUM0059
+           MOVE A-58 TO B-58
+           DISPLAY 'NUM0059 <' B-58 '>'.
+      *TEST NUM0060
+           MOVE A-59 TO B-59
+           DISPLAY 'NUM0060 <' B-59 '>'.
+      *TEST NUM0061
+           MOVE A-60 TO B-60
+           DISPLAY 'NUM0061 <' B-60 '>'.
+      *TEST NUM0062
+           MOVE A-61 TO B-61
+           DISPLAY 'NUM0062 ' B-61.
+      *TEST NUM0063
+           MOVE A-62 TO B-62
+           DISPLAY 'NUM0063 ' B-62.
+      *TEST NUM0064
+           MOVE A-63 TO B-63
+           DISPLAY 'NUM0064 ' B-63.
+      *TEST NUM0065
+           MOVE A-64 TO B-64
+           DISPLAY 'NUM0065 ' B-64.
+      *TEST NUM0066
+           MOVE A-65 TO B-65
+           DISPLAY 'NUM0066 ' B-65.
+      *TEST NUM0067
+           MOVE A-66 TO B-66
+           DISPLAY 'NUM0067 ' B-66.
+      *TEST NUM0068
+           MOVE A-67 TO B-67
+           DISPLAY 'NUM0068 ' B-67.
+      *TEST NUM0069
+           MOVE A-68 TO B-68
+           DISPLAY 'NUM0069 <' B-68 '>'.
+      *TEST NUM0070
+           MOVE A-69 TO B-69
+           DISPLAY 'NUM0070 ' B-69.
+      *TEST NUM0071
+           MOVE A-70 TO B-70
+           DISPLAY 'NUM0071 ' B-70.
+      *TEST NUM0072
+           MOVE A-71 TO B-71
+           DISPLAY 'NUM0072 ' B-71.
+      *TEST NUM0073
+           MOVE A-72 TO B-72
+           DISPLAY 'NUM0073 ' B-72.
+      *TEST NUM0074
+           MOVE A-73 TO B-73
+           DISPLAY 'NUM0074 ' B-73.
+      *TEST NUM0075
+           MOVE A-74 TO B-74
+           DISPLAY 'NUM0075 <' B-74 '>'.
+      *TEST NUM0076
+           MOVE A-75 TO B-75
+           DISPLAY 'NUM0076 ' B-75.
+      *TEST NUM0077
+           MOVE A-76 TO B-76
+           DISPLAY 'NUM0077 <' B-76 '>'.
+      *TEST NUM0078
+           MOVE A-77 TO B-77
+           DISPLAY 'NUM0078 ' B-77.
+      *TEST NUM0079
+           MOVE A-78 TO B-78
+           DISPLAY 'NUM0079 <' B-78 '>'.
+      *TEST NUM0080
+           MOVE A-79 TO B-79
+           DISPLAY 'NUM0080 ' B-79.
+      *TEST NUM0081
+           MOVE A-80 TO B-80
+           DISPLAY 'NUM0081 <' B-80 '>'.
+      *TEST NUM0082
+           MOVE A-81 TO B-81
+           DISPLAY 'NUM0082 ' B-81.
+      *TEST NUM0083
+           MOVE A-82 TO B-82
+           DISPLAY 'NUM0083 ' B-82.
+      *TEST NUM0084
+           MOVE A-83 TO B-83
+           DISPLAY 'NUM0084 ' B-83.
+      *TEST NUM0085
+           MOVE A-84 TO B-84
+           DISPLAY 'NUM0085 ' B-84.
+      *TEST NUM0086
+           MOVE A-85 TO B-85
+           DISPLAY 'NUM0086 ' B-85.
+      *TEST NUM0087
+           MOVE A-86 TO B-86
+           DISPLAY 'NUM0087 ' B-86.
+      *TEST NUM0088
+           MOVE A-87 TO B-87
+           DISPLAY 'NUM0088 ' B-87.
+      *TEST NUM0089
+           MOVE A-88 TO B-88
+           DISPLAY 'NUM0089 <' B-88 '>'.
+      *TEST NUM0090
+           MOVE A-89 TO B-89
+           DISPLAY 'NUM0090 <' B-89 '>'.
+      *TEST NUM0091
+           MOVE A-90 TO B-90
+           DISPLAY 'NUM0091 ' B-90.
+      *TEST NUM0092
+           MOVE A-91 TO B-91
+           DISPLAY 'NUM0092 ' B-91.
+      *TEST NUM0093
+           MOVE A-92 TO B-92
+           DISPLAY 'NUM0093 <' B-92 '>'.
+      *TEST NUM0094
+           MOVE A-93 TO B-93
+           DISPLAY 'NUM0094 ' B-93.
+      *TEST NUM0095
+           MOVE A-94 TO B-94
+           DISPLAY 'NUM0095 <' B-94 '>'.
+      *TEST NUM0096
+           MOVE A-95 TO B-95
+           DISPLAY 'NUM0096 <' B-95 '>'.
+      *TEST NUM0097
+           MOVE A-96 TO B-96
+           DISPLAY 'NUM0097 ' B-96.
+      *TEST NUM0098
+           MOVE A-97 TO B-97
+           DISPLAY 'NUM0098 <' B-97 '>'.
+      *TEST NUM0099
+           MOVE A-98 TO B-98
+           DISPLAY 'NUM0099 ' B-98.
+      *TEST NUM0100
+           MOVE A-99 TO B-99
+           DISPLAY 'NUM0100 ' B-99.
+      *ENDTESTS
+           DISPLAY '*END KNUM01'
+           STOP RUN.

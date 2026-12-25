@@ -1,0 +1,150 @@
+--- start
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         000
+  |                   ^^^ reversed
+ 5|    Name           __________
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,20
+--- 7
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         700
+  |                   ^^^ reversed
+ 5|    Name           __________
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,21
+--- TAB
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         700
+  |                   ^^^ reversed
+ 5|    Name           __________
+ 6|    Balance           250
+ 7|    Country        __
+cursor 5,20
+--- Lea
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         700
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 5,23
+--- DOWN
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         700
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 7,20
+--- DOWN
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         700
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,20
+--- 9
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         900
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,21
+--- 9
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         990
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,22
+--- LEFT
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         990
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,21
+--- 1
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         910
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,22
+--- UP
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         910
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 7,20
+--- TAB
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         910
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,20
+--- ENTER
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         910
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+cursor 4,20
+--- F1
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         910
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+10|    Again? y
+12|    1001[910Lea       00250  ]
+cursor 10,12
+--- n
+ 2|         CUSTOMER
+  |         ^^^^^^^^ bold
+ 4|    Number         910
+  |                   ^^^ reversed
+ 5|    Name           Lea_______
+ 6|    Balance           250
+ 7|    Country        __
+10|    Again? n
+12|    1001[910Lea       00250  ]
+cursor 10,12
+--- ENTER
+ 1|goodbye
+  |^^^^^^^ bold
+ 2|(waits for a key to close)
+cursor 2,44
+--- ENTER
+ 1|goodbye
+  |^^^^^^^ bold
+ 2|(waits for a key to close)
+cursor 24,1
+--- exit 0

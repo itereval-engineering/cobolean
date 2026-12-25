@@ -1,0 +1,184 @@
+"""Sizes of the data items, and the bytes that no name describes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from cobolean.parser.model import Item, descendants, ksize
+from cobolean.parser.state import ParserState
+from cobolean.source import Unsupported
+
+BINARY = ("comp", "comp5", "index", "zcomp", "zcomp5")
+
+
+class DataLayoutParser(ParserState):
+    """Sizes of the data items."""
+
+    def finish_data(self) -> None:
+        self.size_records()
+        for it in self.p.all:
+            if it.odo and it.section in ("FILE", "LINKAGE"):
+                self.p.issue(Unsupported("OCCURS DEPENDING ON in " + it.section, it.line))
+        for f in self.p.files.values():
+            try:
+                self.file_sizes(f)
+            except Unsupported as e:
+                f["issue"] = e
+            if f.get("recs"):
+                self.largest_first(f)
+
+    def size_records(self) -> None:
+        """The size of each item. A record of WORKING-STORAGE takes that of its longest redefinition."""
+        sizes, longer = {}, {}
+        for it in self.p.items:
+            try:
+                sizes[it.name] = self.size(it) * max(1, it.occurs)
+                if it.redefines and it.section != "FILE" and sizes[it.name] > sizes.get(it.redefines, 0):
+                    if it.section != "WORKING-STORAGE" or not self.ibm and self.initial:
+                        raise Unsupported("REDEFINES larger than its target", it.line)
+                    first = redefined(it, self.p.items)
+                    longer[first.name] = first, max(sizes[it.name], longer.get(first.name, (0, 0))[1])
+            except Unsupported as e:
+                self.p.issue(e)
+        for first, n in longer.values():
+            self.enlarge(None, first, n)
+
+    def slack(self, it: Item, at: int, inside: bool) -> int:
+        """The bytes that SYNCHRONIZED puts before a binary field."""
+        n = ksize(it.kind) if it.sync and it.kind[0] == "num" and it.kind[4] in BINARY else 1
+        if self.ibm:
+            n = min(n, 4)
+        pad = -at % n
+        if n > 1 and inside or pad and self.ibm:
+            raise Unsupported("SYNCHRONIZED in a table", it.line)
+        return pad
+
+    def size(self, it: Item, at: int = 0, inside: bool = False) -> int:
+        """`at`: where the item is in its record; `inside`: in a table."""
+        it.size = self.group_size(it, at, inside or it.occurs > 1) if it.kind == ("group",) else ksize(it.kind)
+        return it.size
+
+    def group_size(self, it: Item, at: int, inside: bool) -> int:
+        if not it.children:
+            raise Unsupported("item without PIC", it.line, it.cob)
+        if it.sync and any(getattr(x, "gusage", "") not in ("", "display", "comp3") for x in (it, *descendants(it))):  # aligned, it or its fields
+            raise Unsupported("SYNCHRONIZED on a group", it.line)
+        total, starts, sizes, longer = 0, {}, {}, []
+        for c in list(it.children):
+            if not c.redefines and (n := self.slack(c, at + total, inside or c.occurs > 1)):
+                self.filler_before(it, c, n)
+                total += n
+            starts[c.name] = starts.get(c.redefines, 0) if c.redefines else total
+            sizes[c.name] = self.size(c, at + starts[c.name], inside) * max(1, c.occurs)
+            if not c.redefines:
+                total += sizes[c.name]
+            elif sizes[c.name] > sizes.get(c.redefines, 0):
+                if not self.ibm or it.section == "FILE":
+                    raise Unsupported("REDEFINES larger than its target", c.line)
+                longer.append((redefined(c, it.children), sizes[c.name]))
+        for first in {id(f): f for f, _ in longer}.values():
+            total += self.enlarge(it, first, max(s for f, s in longer if f is first))
+        return total
+
+    def largest_first(self, f: dict[str, Any]) -> None:
+        """The storage of a file belongs to its largest record."""
+        big = max(f["recs"], key=lambda r: r.size)
+        if big is f["rec"]:
+            return
+        i, j = self.p.items.index(f["rec"]), self.p.items.index(big)
+        self.p.items[i], self.p.items[j] = big, f["rec"]
+        big.redefines = ""
+        for r in f["recs"]:
+            if r is not big:
+                r.redefines = big.name
+        f["rec"] = big
+
+    def enlarge(self, group: Item | None, first: Item, size: int) -> int:
+        """The storage of `first` has the size of its longest redefinition. The rest of it becomes a FILLER that
+        follows; returns its size. GnuCOBOL only allows it at level 01, and leaves binary zeros there."""
+        n = size - first.size * max(1, first.occurs)
+        self.app.filler += 1
+        rest = Item(first.level, "FILLER", f"filler_{self.app.filler}", ("text", n), parent=group, line=first.line, section=first.section, size=n)
+        if not self.ibm:
+            rest.value = ("fill", "\0")
+        self.names.add(rest.name)
+        among = group.children if group else self.p.items
+        among.insert(among.index(first) + 1, rest)
+        self.p.all.append(rest)
+        return n
+
+    def filler_before(self, group: Item, c: Item, n: int) -> None:
+        """The slack bytes before `c`. GnuCOBOL sets them with the field before them, when it gives this field its default
+        value, in the initial state and in INITIALIZE; its VALUE leaves them alone."""
+        before = [x for x in group.children[: group.children.index(c)] if not x.redefines]
+        if not before or c.section != "WORKING-STORAGE" or any(x.value for x in [group, *group.chain()]):
+            raise Unsupported("SYNCHRONIZED at the start of a group", c.line)
+        last, ch = before[-1], default_character(before[-1], c.line)
+        self.app.filler += 1
+        name = f"{'filler' if last.cob == 'FILLER' else 'slack'}_{self.app.filler}"
+        pad = Item(c.level, "FILLER", name, ("text", n), parent=group, line=c.line, section=c.section, size=n, slack=True)
+        if ch == "0":
+            pad.kind = ("num", n, 0, False, "disp")
+        elif ch == "\0":
+            pad.kind, pad.size, pad.occurs = ("num", 2, 0, False, "comp5"), 1, n
+        if has_value(last) and ch != "\0":
+            if ch == "0":
+                raise Unsupported("SYNCHRONIZED after such a field", c.line)
+            pad.value = ("fill", "\0")
+        self.names.add(pad.name)
+        group.children.insert(group.children.index(c), pad)
+        self.p.all.append(pad)
+
+    def file_sizes(self, f: dict[str, Any]) -> None:
+        """`varying`: smallest record size when records of a (not line) sequential file differ."""
+        f["varying"] = 0
+        if not f.get("recs") or f["org"] == "line" or f.get("sd"):
+            return
+        sizes = [r.size for r in f["recs"]]
+        lo = min([f.get("cmin") or sizes[0]] + sizes)
+        hi = max([f.get("cmax") or 0] + sizes)
+        if hi > max(sizes) and not self.ibm and (f["org"] != "sequential") and min(sizes) == max(sizes):
+            return  # the end of the record, that no field describes, has no effect
+        if hi > max(sizes) and not self.ibm and f["org"] == "sequential" and not f["depending"]:
+            # GnuCOBOL: records of several sizes, in an area whose end has no name
+            self.app.filler += 1
+            area = Item(1, "FILLER", f"filler_{self.app.filler}", ("text", hi), line=f["line"], section="FILE", size=hi)
+            area.redefines = f["rec"].name
+            self.names.add(area.name)
+            self.p.items.insert(self.p.items.index(f["recs"][-1]) + 1, area)
+            self.p.all.append(area)
+            f["recs"].append(area)
+        elif hi > max(sizes):
+            raise Unsupported("RECORD larger than its description", f["line"])
+        mode = f.get("recording", "")[:1] if self.ibm else ""  # F, V, U or S; without it IBM looks at the sizes
+        if mode in ("U", "S") or mode == "F" and lo != hi:
+            raise Unsupported("RECORDING MODE (IBM)", f["line"])
+        if f["depending"] and lo == hi and not self.ibm:  # GnuCOBOL still checks the size
+            raise Unsupported("RECORD DEPENDING ON for records of one size", f["line"])
+        f["varying"] = lo if lo != hi or mode == "V" else 0
+        if f["varying"] and f["org"] != "sequential":
+            raise Unsupported("INDEXED with records of several sizes", f["line"])
+
+
+def redefined(it: Item, among: list[Item]) -> Item:
+    """The item that a chain of REDEFINES starts from."""
+    while it.redefines:
+        it = next(x for x in among if x.name == it.redefines)
+    return it
+
+
+def has_value(it: Item) -> bool:
+    return it.value is not None or any(map(has_value, it.children))
+
+
+def default_character(it: Item, line: int) -> str:
+    """The byte that fills `it` without VALUE. `line`: that of the SYNCHRONIZED field that follows."""
+    if it.children:
+        found = {default_character(x, line) for x in it.children}
+        if len(found) > 1 or it.occurs or any(x.cob == "FILLER" or x.redefines for x in it.children):
+            raise Unsupported("SYNCHRONIZED after a group", line)
+        return found.pop()
+    usage = it.kind[4] if it.kind[0] == "num" else it.kind[0]
+    if usage not in ("text", "disp", "comp", "comp5", "index") or it.mask:
+        raise Unsupported("SYNCHRONIZED after such a field", line)
+    return {"text": " ", "disp": "0"}.get(usage, "\0")

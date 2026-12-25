@@ -1,0 +1,27 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KASG12.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT OPTIONAL F1 ASSIGN TO NONE12
+           ORGANIZATION IS INDEXED ACCESS IS DYNAMIC
+           RECORD KEY IS K1 FILE STATUS IS S1.
+       DATA DIVISION.
+       FILE SECTION.
+       FD F1.
+       01 R1.
+           05 K1 PIC X(5).
+           05 FILLER PIC X(15).
+       WORKING-STORAGE SECTION.
+       01 S1 PIC XX.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KASG12'.
+           OPEN INPUT F1.
+           DISPLAY 'ASG0012 OPEN ' S1.
+           READ F1.
+           DISPLAY 'ASG0012 READ ' S1.
+           CLOSE F1.
+           DISPLAY 'ASG0012 CLOSE ' S1.
+           DISPLAY '*END KASG12'.
+           STOP RUN.

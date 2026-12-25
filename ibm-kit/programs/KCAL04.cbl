@@ -1,0 +1,153 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KCAL04.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 PA PIC S9(3)V9(2) COMP-3.
+       01 PB PIC S9(4) COMP.
+       01 PO PIC X.
+       01 PR PIC S9(9)V9(2) SIGN LEADING SEPARATE.
+       01 PT PIC X(8).
+       01 TG.
+           05 TN PIC S9(3) COMP-3 OCCURS 3.
+           05 TS PIC S9(4) COMP.
+           05 TM PIC X(3).
+       01 ZA PIC S9(3)V9(2) SIGN LEADING SEPARATE.
+       01 ZB PIC S9(4) SIGN LEADING SEPARATE.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KCAL04'.
+           MOVE 0 TO PB.
+           CALL 'SPLOC4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0121 ' ZB.
+           CALL 'SPLOC4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0122 ' ZB.
+           CALL 'SPLOC4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0123 ' ZB.
+           CALL 'SPGAR4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0124 ' ZB.
+           CALL 'SPGAR4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0125 ' ZB.
+           CALL 'SPGAR4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0126 ' ZB.
+           CALL 'SPLOC4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0127 ' ZB.
+           CALL 'SPLOC4' USING PB.
+           MOVE PB TO ZB.
+           DISPLAY 'CAL0128 ' ZB.
+           DISPLAY '*END KCAL04'
+           STOP RUN.
+       END PROGRAM KCAL04.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPCAL4.
+       DATA DIVISION.
+       LINKAGE SECTION.
+       01 A PIC S9(3)V9(2) COMP-3.
+       01 B PIC S9(4) COMP.
+       01 O PIC X.
+       01 R PIC S9(9)V9(2) SIGN LEADING SEPARATE.
+       PROCEDURE DIVISION USING A B O R.
+       MAIN.
+           EVALUATE O
+           WHEN '+' COMPUTE R = A + B
+           WHEN '-' COMPUTE R = A - B
+           WHEN OTHER COMPUTE R = A * B
+           END-EVALUATE.
+           MOVE 1 TO A.
+           MOVE 2 TO B.
+           GOBACK.
+       END PROGRAM SPCAL4.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPGAR4.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 N PIC S9(4) COMP VALUE 10.
+       LINKAGE SECTION.
+       01 B PIC S9(4) COMP.
+       PROCEDURE DIVISION USING B.
+       MAIN.
+           ADD 3 TO N.
+           MOVE N TO B.
+           EXIT PROGRAM.
+       END PROGRAM SPGAR4.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPLOC4.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 N PIC S9(4) COMP VALUE 10.
+       LINKAGE SECTION.
+       01 B PIC S9(4) COMP.
+       PROCEDURE DIVISION USING B.
+       MAIN.
+           ADD 3 TO N.
+           MOVE N TO B.
+           GOBACK.
+       END PROGRAM SPLOC4.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPGRP4.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 I PIC S9(4) COMP VALUE 0.
+       LINKAGE SECTION.
+       01 G.
+           05 N PIC S9(3) COMP-3 OCCURS 3.
+           05 S PIC S9(4) COMP.
+           05 M PIC X(3).
+       PROCEDURE DIVISION USING G.
+       MAIN.
+           MOVE 0 TO S.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 3
+           ADD N(I) TO S
+           END-PERFORM.
+           IF S < 0 MOVE 'NEG' TO M ELSE MOVE 'POS' TO M END-IF.
+           GOBACK.
+       END PROGRAM SPGRP4.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPTXT4.
+       DATA DIVISION.
+       LINKAGE SECTION.
+       01 T PIC X(8).
+       PROCEDURE DIVISION USING T.
+       MAIN.
+           MOVE T(5:4) TO T(1:4).
+           INSPECT T REPLACING ALL 'A' BY '*'.
+           GOBACK.
+       END PROGRAM SPTXT4.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPCHN4.
+       DATA DIVISION.
+       LINKAGE SECTION.
+       01 B PIC S9(4) COMP.
+       PROCEDURE DIVISION USING B.
+       MAIN.
+           ADD 1 TO B.
+           CALL 'SPDBL4' USING B.
+           ADD 1 TO B.
+           GOBACK.
+       END PROGRAM SPCHN4.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPDBL4.
+       DATA DIVISION.
+       LINKAGE SECTION.
+       01 B PIC S9(4) COMP.
+       PROCEDURE DIVISION USING B.
+       MAIN.
+           COMPUTE B = B * 2.
+           GOBACK.
+       END PROGRAM SPDBL4.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SPCOD4.
+       DATA DIVISION.
+       LINKAGE SECTION.
+       01 B PIC S9(4) COMP.
+       PROCEDURE DIVISION USING B.
+       MAIN.
+           MOVE B TO RETURN-CODE.
+           GOBACK.
+       END PROGRAM SPCOD4.

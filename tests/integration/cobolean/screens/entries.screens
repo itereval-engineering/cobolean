@@ -1,0 +1,157 @@
+--- start
+ 2|  Amount   0025
+  |  ^^^^^^ underlined
+ 3|           a_b__
+ 4|  Total      8
+cursor 2,12
+--- 1
+ 2|  Amount   1025
+  |  ^^^^^^ underlined
+ 3|           a_b__
+ 4|  Total      8
+cursor 2,13
+--- LEFT
+ 2|  Amount   1025
+  |  ^^^^^^ underlined
+ 3|           a_b__
+ 4|  Total      8
+cursor 2,12
+--- LEFT
+ 2|  Amount   1025
+  |  ^^^^^^ underlined
+ 3|           a_b__
+ 4|  Total      8
+cursor 3,16
+--- -
+ 2|  Amount   1025
+  |  ^^^^^^ underlined
+ 3|           a_b_-
+ 4|  Total      8
+cursor 3,16
+--- TAB
+ 2|  Amount   1025
+  |  ^^^^^^ underlined
+ 3|           a_b_-
+ 4|  Total      8
+cursor 2,12
+--- 7
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a_b_-
+ 4|  Total      8
+cursor 2,13
+--- 0
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a_b_-
+ 4|  Total      8
+cursor 2,14
+--- ENTER
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+cursor 6,3
+--- x
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  ***
+cursor 9,3
+--- LEFT
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  ***
+cursor 9,3
+--- LEFT
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  ***
+cursor 9,3
+--- 4
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  ***
+cursor 9,4
+--- 2
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  ***
+cursor 9,5
+--- 0
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  **0
+cursor 9,5
+--- ENTER
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  **0
+10|  7025
+cursor 10,3
+--- ENTER
+ 2|  Amount   7025
+  |  ^^^^^^ underlined
+ 3|           a b -
+ 4|  Total      8
+ 6|  x
+ 7|  onetwo
+  |  ^^^ underlined
+ 8|  three
+  |  ^^^^^ underlined
+ 9|  **0
+10|  7025
+12|  7025
+13|  a b -
+14|  420
+15|  x
+16|(waits for a key to close)
+cursor 16,44

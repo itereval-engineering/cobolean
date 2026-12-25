@@ -1,0 +1,29 @@
+.view { position: relative; display: flex; flex: 1; min-height: 0; font: 12.5px/20px var(--mono); font-variant-ligatures: none; }
+.gutter { position: relative; flex: none; width: 46px; overflow: hidden; border-right: 1px solid var(--rule); color: var(--c-margin); font-size: 12px; text-align: right; user-select: none; }
+.number { height: 20px; padding-right: 8px; }
+.number.active { background: var(--active); color: var(--ink); }
+.number.wrong { background: var(--red); color: var(--paper); font-weight: 600; }
+.number.follows { color: var(--red); }
+.paper { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.bands, .layer { position: absolute; top: 0; left: 0; pointer-events: none; }
+.bands { right: 0; }
+.band, .line { height: 20px; }
+#source .band.shaded { background: var(--band); }
+.band.active, #source .band.active { background: var(--active); }
+#source .band.wrong { background: var(--red-wash); }
+.layer { min-width: 100%; padding: 0 8px; white-space: pre; tab-size: 8; }
+.view textarea { position: absolute; inset: 0; width: 100%; height: 100%; padding: 8px; border: 0; outline: 0; resize: none; background: none; color: transparent; caret-color: var(--ink); font: inherit; font-variant-ligatures: none; tab-size: 8; white-space: pre; overflow: auto; }
+.view textarea::selection { background: var(--select); color: transparent; }
+.inline-note { margin-left: 3ch; padding: 1px 8px; border-radius: 4px; background: var(--red); color: var(--paper); font: 500 12px/18px Archivo, sans-serif; }
+
+.c-word { color: var(--c-word); }
+.c-text { color: var(--c-text); }
+.c-number { color: var(--c-number); }
+.c-note { color: var(--c-note); font-style: italic; }
+.c-margin { color: var(--c-margin); }
+.stale #target .layer { opacity: 0.45; transition: opacity 0.2s 0.25s; }
+
+/* Columns of the fixed format: 7 is the indicator, code ends at 72. */
+#ruler { position: relative; flex: none; height: 14px; margin-left: 46px; overflow: hidden; border-bottom: 1px solid var(--rule); font: 12.5px var(--mono); }
+#ruler::before { content: ""; position: absolute; inset: 0; transform: translateX(var(--shift, 0)); margin-left: 8px; background: repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px 10ch) 0 7px / 100% 7px no-repeat, linear-gradient(90deg, transparent 6ch, var(--green) 6ch 7ch, transparent 7ch 7ch, var(--green-wash) 7ch 72ch, transparent 72ch); width: 80ch; }
+#ruler.free { display: none; }

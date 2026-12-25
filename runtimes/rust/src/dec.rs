@@ -1,0 +1,287 @@
+//! An exact decimal number: coefficient * 10^-scale, in an `i128` while it fits, else in a `BigInt`.
+//!
+//! Twin of `V.num v s` in Cobol/Runtime.lean. A number of scale 0 is an integer (subscripts, lengths...).
+use crate::numbers;
+use num_bigint::{BigInt, Sign};
+use num_traits::{Signed, ToPrimitive};
+use std::cmp::Ordering;
+use std::ops::{Add, Mul, Neg, Sub};
+
+/// `Small` never holds `i128::MIN`, so that its opposite always exists.
+#[derive(Clone, Debug)]
+enum Coef {
+    Small(i128),
+    Big(BigInt),
+}
+use Coef::{Big, Small};
+
+#[derive(Clone, Debug)]
+pub struct Dec {
+    coef: Coef,
+    scale: u32,
+}
+
+/// A number as it is written in the source, if it has at most 38 digits.
+#[doc(hidden)]
+pub const fn parse_small(s: &str) -> Option<(i128, u32)> {
+    let s = s.as_bytes();
+    let (mut i, mut coef, mut scale) = (0, 0i128, 0);
+    let (mut negative, mut point, mut digits) = (false, false, false);
+    while i < s.len() {
+        match s[i] {
+            b' ' if !digits && !point => (),
+            b'+' | b'-' if !digits && !point && !negative => negative = s[i] == b'-',
+            b'.' if !point => point = true,
+            c @ b'0'..=b'9' => {
+                digits = true;
+                scale += point as u32;
+                match coef.checked_mul(10) {
+                    Some(v) if v <= i128::MAX - 9 => coef = v + (c - b'0') as i128,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+        i += 1;
+    }
+    if !digits {
+        return None;
+    }
+    Some((if negative { -coef } else { coef }, scale))
+}
+
+/// A number of any size, as it is written: `dec!(3.25)`, `dec!(-5)`. Its scale is the number of digits after the point.
+#[macro_export]
+macro_rules! dec {
+    ($($t:tt)+) => {{
+        const SMALL: Option<(i128, u32)> = $crate::parse_small(stringify!($($t)+));
+        match SMALL {
+            Some((coef, scale)) => $crate::Dec::new(coef, scale),
+            None => $crate::Dec::parse(stringify!($($t)+)),
+        }
+    }};
+}
+
+fn pow10(n: u32) -> Option<i128> {
+    10i128.checked_pow(n)
+}
+
+pub(crate) fn big10(n: u32) -> BigInt {
+    BigInt::from(10).pow(n)
+}
+
+impl Dec {
+    pub fn new(coef: i128, scale: u32) -> Dec {
+        Dec { coef: if coef == i128::MIN { Big(coef.into()) } else { Small(coef) }, scale }
+    }
+
+    pub fn from_big(coef: BigInt, scale: u32) -> Dec {
+        match coef.to_i128() {
+            Some(c) => Dec::new(c, scale),
+            None => Dec { coef: Big(coef), scale },
+        }
+    }
+
+    /// For `dec!`: a literal too large for `parse_small`.
+    #[doc(hidden)]
+    pub fn parse(s: &str) -> Dec {
+        let s = s.replace(' ', "");
+        let scale = s.split_once('.').map_or(0, |(_, d)| d.len());
+        match s.replace('.', "").parse() {
+            Ok(coef) => Dec::from_big(coef, scale as u32),
+            Err(_) => panic!("dec!({s}): not a number"),
+        }
+    }
+
+    /// The number of decimals.
+    pub fn scale(&self) -> u32 {
+        self.scale
+    }
+
+    /// The coefficient, whatever its size.
+    pub fn big(&self) -> BigInt {
+        match &self.coef {
+            Small(c) => (*c).into(),
+            Big(b) => b.clone(),
+        }
+    }
+
+    /// The coefficient if it is small.
+    pub fn small(&self) -> Option<i128> {
+        match self.coef {
+            Small(c) => Some(c),
+            Big(_) => None,
+        }
+    }
+
+    pub fn is_integer(&self) -> bool {
+        self.scale() == 0
+    }
+
+    /// -1, 0 or 1.
+    pub fn sign(&self) -> i32 {
+        match &self.coef {
+            Small(c) => c.signum() as i32,
+            Big(b) => match b.sign() {
+                Sign::Minus => -1,
+                Sign::NoSign => 0,
+                Sign::Plus => 1,
+            },
+        }
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.sign() == 0
+    }
+
+    /// The coefficient at a scale that is not smaller.
+    fn up_small(&self, scale: u32) -> Option<i128> {
+        match self.coef {
+            Small(c) if scale == self.scale => Some(c),
+            Small(c) => c.checked_mul(pow10(scale - self.scale)?),
+            Big(_) => None,
+        }
+    }
+
+    fn up_big(&self, scale: u32) -> BigInt {
+        self.big() * big10(scale - self.scale)
+    }
+
+    /// `shift` of the model: the same number at another scale, extra decimals dropped.
+    pub fn to_scale(&self, scale: u32) -> Dec {
+        if scale >= self.scale {
+            return match self.up_small(scale) {
+                Some(c) => Dec::new(c, scale),
+                None => Dec::from_big(self.up_big(scale), scale),
+            };
+        }
+        let drop = self.scale - scale;
+        match &self.coef {
+            Small(c) => Dec::new(pow10(drop).map_or(0, |p| c / p), scale), // 10^drop > |c| when it overflows
+            Big(b) => Dec::from_big(b / big10(drop), scale),
+        }
+    }
+
+    /// ROUNDED: nearest, ties away from zero.
+    pub fn rounded(&self, scale: u32) -> Dec {
+        numbers::rounded(self, scale)
+    }
+
+    /// `|coefficient| mod 10^digits`, for at most 38 digits.
+    pub fn low_digits(&self, digits: u32) -> u128 {
+        match (&self.coef, 10u128.checked_pow(digits)) {
+            (Small(c), Some(p)) => c.unsigned_abs() % p,
+            (Small(c), None) => c.unsigned_abs(),
+            (Big(b), _) => (b.abs() % big10(digits)).to_u128().unwrap_or_else(|| unreachable!("38 digits fit")),
+        }
+    }
+
+    /// The absolute value of the coefficient in decimal.
+    pub fn abs_digits(&self) -> Vec<u8> {
+        match &self.coef {
+            Small(c) => c.unsigned_abs().to_string(),
+            Big(b) => b.magnitude().to_string(),
+        }
+        .into_bytes()
+    }
+
+    fn combine(&self, o: &Dec, small: fn(i128, i128) -> Option<i128>, big: fn(BigInt, BigInt) -> BigInt) -> Dec {
+        let scale = self.scale.max(o.scale);
+        if let (Some(a), Some(b)) = (self.up_small(scale), o.up_small(scale)) {
+            if let Some(c) = small(a, b) {
+                return Dec::new(c, scale);
+            }
+        }
+        Dec::from_big(big(self.up_big(scale), o.up_big(scale)), scale)
+    }
+}
+
+impl From<i64> for Dec {
+    fn from(v: i64) -> Dec {
+        Dec::new(v.into(), 0)
+    }
+}
+
+impl Add for Dec {
+    type Output = Dec;
+    fn add(self, o: Dec) -> Dec {
+        self.combine(&o, i128::checked_add, |a, b| a + b)
+    }
+}
+impl Sub for Dec {
+    type Output = Dec;
+    fn sub(self, o: Dec) -> Dec {
+        self.combine(&o, i128::checked_sub, |a, b| a - b)
+    }
+}
+impl Mul for Dec {
+    type Output = Dec;
+    fn mul(self, o: Dec) -> Dec {
+        let scale = self.scale + o.scale;
+        if let (Small(a), Small(b)) = (&self.coef, &o.coef) {
+            if let Some(c) = a.checked_mul(*b) {
+                return Dec::new(c, scale);
+            }
+        }
+        Dec::from_big(self.big() * o.big(), scale)
+    }
+}
+impl Neg for Dec {
+    type Output = Dec;
+    fn neg(self) -> Dec {
+        match self.coef {
+            Small(c) => Dec::new(-c, self.scale),
+            Big(b) => Dec::from_big(-b, self.scale),
+        }
+    }
+}
+impl Add<i64> for Dec {
+    type Output = Dec;
+    fn add(self, o: i64) -> Dec {
+        self + Dec::from(o)
+    }
+}
+impl Sub<i64> for Dec {
+    type Output = Dec;
+    fn sub(self, o: i64) -> Dec {
+        self - Dec::from(o)
+    }
+}
+impl Mul<i64> for Dec {
+    type Output = Dec;
+    fn mul(self, o: i64) -> Dec {
+        self * Dec::from(o)
+    }
+}
+
+/// By value: 1.0 equals 1.
+impl PartialEq for Dec {
+    fn eq(&self, o: &Dec) -> bool {
+        self.cmp(o) == Ordering::Equal
+    }
+}
+impl Eq for Dec {}
+impl Ord for Dec {
+    fn cmp(&self, o: &Dec) -> Ordering {
+        let scale = self.scale.max(o.scale);
+        match (self.up_small(scale), o.up_small(scale)) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            _ => self.up_big(scale).cmp(&o.up_big(scale)),
+        }
+    }
+}
+impl PartialOrd for Dec {
+    fn partial_cmp(&self, o: &Dec) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl PartialEq<i64> for Dec {
+    fn eq(&self, o: &i64) -> bool {
+        self.cmp(&Dec::from(*o)) == Ordering::Equal
+    }
+}
+impl PartialOrd<i64> for Dec {
+    fn partial_cmp(&self, o: &i64) -> Option<Ordering> {
+        self.partial_cmp(&Dec::from(*o))
+    }
+}

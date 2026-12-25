@@ -1,0 +1,29 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KVAL01.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HXI PIC X(16).
+       01 HXT PIC X(7).
+       01 HXN PIC 9(4).
+       01 HXK PIC 9(4).
+       01 HXO PIC 9(4).
+       01 HXQ PIC 9(4).
+       01 HXR PIC 9(4).
+       01 HXD PIC X(16) VALUE '0123456789ABCDEF'.
+       01 HXS PIC X(32).
+       01 A-0 PIC S9(9)V99 COMP-3 VALUE 12024546.51.
+       01 B-0 PIC S9(9)V99 COMP-3 VALUE 11674330.16.
+       01 R-0 PIC S9(3)V999 SIGN LEADING SEPARATE.
+       01 R-1 PIC S9(9)V9(2) SIGN LEADING SEPARATE.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KVAL01'.
+      *TEST VAL0001
+           COMPUTE R-0 ROUNDED = ( ( A-0 / B-0 ) - 1.0 ) * 100
+           DISPLAY 'VAL0001 ' R-0.
+      *TEST VAL0002
+           COMPUTE R-1 = ( ( 399 / 100 ) - ( 211 / 100 ) ) * 100
+           DISPLAY 'VAL0002 ' R-1.
+      *ENDTESTS
+           DISPLAY '*END KVAL01'
+           STOP RUN.

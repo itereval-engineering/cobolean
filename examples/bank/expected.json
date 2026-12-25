@@ -1,0 +1,69 @@
+{
+ "READACCT": {
+  "code": 0,
+  "screen": "1fb35eebb1d31db7387462d6ffd1702babb5f0c9892a9f22e6fac6fceef86705",
+  "files": {
+   "ACCT.ARRAY": "94302592086c37bd34a23e8ec5c29601f6ca2c87a0f09a85789bf6f2e220e3f6",
+   "ACCT.FLAT": "a276bfdde78c64de1187b0ba54bceee93ae1e9338f731c6ab7964e73a06d0487",
+   "ACCT.VAR": "e94512462f708143b73863e6672eadbc699e050c35f9eec2aa39fea821f945ed"
+  }
+ },
+ "READCARD": {
+  "code": 0,
+  "screen": "49fee7f32ca60ee73a9a518f5db3422e94c2553256b09423b3fd60e48cab15dd",
+  "files": {}
+ },
+ "READXREF": {
+  "code": 0,
+  "screen": "2abe3f2da28f77aa229835c7e3c035daffb144d08ae4997ce5f7262ff034ee3e",
+  "files": {}
+ },
+ "READCUST": {
+  "code": 0,
+  "screen": "4113c6194ef8bedfdba73240a97cb9ffaaec619952887c26528139b378386ad9",
+  "files": {}
+ },
+ "CHECKTRN": {
+  "code": 0,
+  "screen": "1c8be38ffd61238ddb69b8f0b0a0c4e080ccaf6b8a5eca35d3e55cc0570da22e",
+  "files": {}
+ },
+ "WAITSTEP": {
+  "code": 1,
+  "screen": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "files": {}
+ },
+ "POSTTRAN": {
+  "code": 4,
+  "screen": "185cb77e9b4ac1a98d8e5f6eccfc6dc29edad40949859570eaf0c8664c39c19e",
+  "files": {
+   "ACCT": "f8dfda6e7b749ced757a7fc42b99f968b6cf01a3d3405b7f0d9130549c26e558",
+   "REJS": "42c8df20262c281549ee1c461c2554ae0ddfc88e1736a5edc07ff7b22b449379",
+   "TCAT": "95b36069a2570e01fef4e0fed55bf5c7463a1d4a910d169555bdd34389c460ac",
+   "TRAN": "3ee1cae699ba368c9b6fcc2c385be8fae8bcc12c0d719ea4124add704965af8e"
+  }
+ },
+ "INTCALC": {
+  "code": 0,
+  "screen": "6a4cfe572889b1323539ce3d7e56722679e61855fb9eb80a0c2c1a806da002c3",
+  "files": {
+   "ACCT": "dbeba66b016757bcccfb8e602b6b8a0f8a632d7f8361fc147be31ba7c21c21e1",
+   "INTEREST": "9b7d529d42d41ae615b7a4b5002c7c57d2e6bb06f22f86f645dbf32850851833"
+  }
+ },
+ "TRANREPT": {
+  "code": 0,
+  "screen": "09903d9d4685cd4319013c3639b0c4ad9133db75ff1e51debe91098e0a98b032",
+  "files": {
+   "REPORT": "4bde8d7fafb136dad694b403531bd577dc8652cf2db7ef584c0f5d08926438bd"
+  }
+ },
+ "CREASTMT": {
+  "code": 0,
+  "screen": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "files": {
+   "STATEMENT.HTML": "fec01ac033358d66795fff98a1e1aaff7f1109287c8cf62ce285b6a41e2de50b",
+   "STATEMENT.TXT": "1a08d135e6540812e8f29e5a5fd1b506f6cf3fe46835aee6927af27f41825550"
+  }
+ }
+}

@@ -1,0 +1,26 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KASG11.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT OPTIONAL F1 ASSIGN TO NONE11 FILE STATUS IS S1.
+       DATA DIVISION.
+       FILE SECTION.
+       FD F1.
+       01 R1.
+           05 K1 PIC X(5).
+           05 FILLER PIC X(15).
+       WORKING-STORAGE SECTION.
+       01 S1 PIC XX.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KASG11'.
+           OPEN EXTEND F1.
+           DISPLAY 'ASG0011 OPEN ' S1.
+           MOVE 'AAAAA' TO R1.
+           WRITE R1.
+           DISPLAY 'ASG0011 WRITE ' S1.
+           CLOSE F1.
+           DISPLAY 'ASG0011 CLOSE ' S1.
+           DISPLAY '*END KASG11'.
+           STOP RUN.

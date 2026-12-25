@@ -1,0 +1,35 @@
+name = "cobolean"
+version = "0.1.0"
+defaultTargets = ["Proof", "JavaProof", "RustProof"]
+
+# Trusted: the runtime model and the two semantics.
+[[lean_lib]]
+name = "Cobol"
+
+[[lean_lib]]
+name = "Python"
+
+# The translator and its correctness proof (checked by Lean, not trusted).
+[[lean_lib]]
+name = "Proof"
+
+# Runs the Lean semantics on real inputs (checks/lean_vs_cobol.py).
+[[lean_lib]]
+name = "LeanRun"
+
+[[lean_lib]]
+name = "Java"
+
+[[lean_lib]]
+name = "JavaProof"
+
+[[lean_lib]]
+name = "Rust"
+
+[[lean_lib]]
+name = "RustProof"
+
+# Answers the cases of checks/numbers_vs_python.py with the model.
+[[lean_exe]]
+name = "numbersrun"
+root = "NumbersRun"

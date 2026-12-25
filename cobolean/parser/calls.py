@@ -1,0 +1,123 @@
+"""CALL."""
+
+from __future__ import annotations
+
+from cobolean.parser.model import ENDS, VERBS
+from cobolean.parser.state import ParserState
+from cobolean.parser.trees import SLEEP
+from cobolean.source import Unsupported
+
+
+class CallParser(ParserState):
+    """CALL."""
+
+    def s_call(self, out: list, ln: int) -> None:
+        self.opt("STATIC", "STDCALL")
+        name, var = self.called_name(ln)
+        if name.strip().upper() in SLEEP and self.up() == "USING":
+            out.append(self.wait_routine(SLEEP[name.strip().upper()], ln))
+            return
+        args, bad = self.arguments(ln) if self.opt("USING") else ([], None)
+        ret = None
+        if self.opt("RETURNING", "GIVING"):
+            self.opt("INTO")
+            ret = self.ref()
+            if not self.is_num(ret):
+                raise Unsupported("CALL RETURNING", ln)
+        on, no = self.overflow("END-CALL", ("EXCEPTION", "OVERFLOW"))
+        if name in ("SYSTEM", "system") and var is None and not self.ibm:
+            out.append(self.shell_command(name, args, ret, no, ln))
+            return
+        binds = [] if bad else [self.passed(out, mode, v, ln) for mode, v in args]
+        self.passed_on(binds)
+        out.append(("callref", name, binds, ret, var, ln, on or [], no or [], on is not None, bad))
+
+    def passed_on(self, binds: list[tuple]) -> None:
+        """The program called may need that two arguments share no bytes: so does this one, for its own arguments."""
+        if any(a and getattr(a[0], "external", False) for a in map(self.area, binds)):
+            raise self.bad("CALL with an EXTERNAL record as argument")  # the program called may know it under its own name
+        given = {a[0].cob for a in map(self.area, binds) if a and a[0].section == "LINKAGE"}
+        self.p.distinct |= {frozenset((x, y)) for x in given for y in given if x < y}
+
+    def called_name(self, ln: int) -> tuple[str, tuple | None]:
+        """The name of the program ("" if only the run tells it), and the field that holds it."""
+        if self.token().kind == "str":
+            return self.next().text, None
+        if self.up() in self.programs and self.up() not in self.p.by:
+            return self.programs[self.next().text], None
+        it, subs, part = self.ref()
+        if part or it.kind[0] != "text":
+            raise Unsupported("CALL variable", ln)
+        constant = not subs and it.value and it.value[0] == "str" and it.section == "WORKING-STORAGE"
+        return it.value[1].rstrip(" ") if constant else "", ("load", "text", it.name, tuple(subs))
+
+    def arguments(self, ln: int) -> tuple[list[tuple], Unsupported | None]:
+        """The arguments after USING, each with BY REFERENCE or BY CONTENT, and why this call cannot be made if it is run."""
+        args, mode, bad = [], "REFERENCE", None
+        while not self.arguments_end():
+            self.opt("BY")
+            if self.at("REFERENCE", "CONTENT", "VALUE") and self.up() not in self.p.by:
+                mode = self.next().text
+                continue
+            if self.at("OMITTED", "ADDRESS", "NULL") or mode == "VALUE":
+                bad = Unsupported("CALL BY VALUE" if mode == "VALUE" else "CALL OMITTED", ln)
+                if self.at("ADDRESS"):
+                    raise bad
+                if self.opt("OMITTED", "NULL"):
+                    continue
+            args.append((mode, self.value()))
+        return args, bad
+
+    def arguments_end(self) -> bool:
+        t = self.peek()
+        if t is None or t.kind == "dot":
+            return True
+        return t.kind == "word" and t.text not in self.p.by and (t.text in VERBS or t.text in ENDS or t.text in ("RETURNING", "GIVING"))
+
+    def passed(self, out: list, mode: str, v: tuple, ln: int) -> tuple:
+        """What the called program receives: the field itself, or a copy made before the call."""
+        if v[0] == "ref" and mode == "REFERENCE":
+            return self.loc(v[1])
+        copied = v[0] == "ref" and v[1][2] is None
+        if copied:
+            size, content = v[1][0].size, ("load", "text", v[1][0].name, tuple(v[1][1]))
+        elif v[0] == "str":
+            size, content = len(v[1]), ("str", v[1])
+        elif v[0] == "num" and v[2] == 0 and 0 <= v[1] < 10**9 and not self.ibm:
+            return self.passed_number(out, v)
+        else:
+            raise Unsupported("CALL argument", ln)
+        copy = self.hidden("argument", ("text", size))
+        out.append(("assign", "raw", copy.name, (), content))
+        return ("load", "ref", copy.name, ())
+
+    def passed_number(self, out: list, v: tuple) -> tuple:
+        """What the called program receives for a number written in the call: GnuCOBOL passes a native integer of four bytes."""
+        copy = self.hidden("argument", ("num", 9, 0, True, "comp5"))
+        out.append(("assign", "move", copy.name, (), v))
+        return ("load", "ref", copy.name, ())
+
+    def wait_routine(self, per_second, ln):
+        """C$SLEEP and the like."""
+        self.next()
+        self.opt("BY")
+        self.opt("CONTENT", "REFERENCE")
+        v = self.value()
+        if not self.numeric_value(v):
+            raise Unsupported("CALL argument", ln)
+        self.overflow("END-CALL", ("EXCEPTION", "OVERFLOW"))
+        return ("eff", "sleep", (self.as_num(v, ln), ("num", per_second, 0)))
+
+    def shell_command(self, name, args, ret, no, ln):
+        """CALL "SYSTEM": GnuCOBOL never runs ON EXCEPTION. In lower case, it is the function of the
+        C library, that reads a field past its end."""
+        if len(args) != 1 or args[0][0] == "VALUE":
+            raise Unsupported("CALL argument", ln)
+        if no:
+            raise Unsupported("CALL SYSTEM with NOT ON EXCEPTION", ln)
+        command = args[0][1]
+        if command[0] == "text" and name == "SYSTEM" or command[0] == "ref" and name == "SYSTEM" and not self.is_num(command[1]):
+            command = self.as_text(command, ln)
+        elif command[0] != "str" or not command[1].strip(" \0"):
+            raise Unsupported("CALL argument", ln)
+        return ("eff", "run_command", (self.loc(ret) if ret else ("load", "ref", self.rc().name, ()), command))

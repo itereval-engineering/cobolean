@@ -1,0 +1,21 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KRIS16.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HXI PIC X(16).
+       01 HXT PIC X(7).
+       01 HXN PIC 9(4).
+       01 HXK PIC 9(4).
+       01 HXO PIC 9(4).
+       01 HXQ PIC 9(4).
+       01 HXR PIC 9(4).
+       01 HXD PIC X(16) VALUE '0123456789ABCDEF'.
+       01 HXS PIC X(32).
+       01 A-0 PIC X VALUE 'F'.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KRIS16'.
+      *TEST RIS0016
+           DISPLAY 'RIS0016 <' A-0 '>'.
+      *ENDTESTS
+           DISPLAY '*END KRIS16'.

@@ -1,0 +1,8 @@
+[
+  {"key": "ENTER", "fields": {"NUM": "999999"}},
+  {"key": "ENTER", "fields": {"NUM": "100200"}},
+  {"key": "PF5", "fields": {"AMT": "000010050"}},
+  {"key": "PF5", "fields": {"AMT": "ABC"}},
+  {"key": "PF1"},
+  {"key": "PF3"}
+]

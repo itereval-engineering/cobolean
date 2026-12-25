@@ -1,0 +1,22 @@
+[package]
+name = "cobol"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Runtime library of the Rust programs translated from COBOL by Cobolean"
+
+[dependencies]
+num-bigint = "0.4"
+num-traits = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+overflow-checks = true
+
+# each case is a whole program, which ends its process
+[[test]]
+name = "programs"
+harness = false

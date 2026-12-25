@@ -1,0 +1,2 @@
+# Third-party files keep their bytes, line endings included, even in a patch.
+examples/bank/carddemo/** binary linguist-vendored

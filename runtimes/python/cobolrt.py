@@ -1,0 +1,3090 @@
+"""Runtime of Python programs translated from COBOL. GnuCOBOL 3.1.2 is the reference of their behaviour.
+
+TRUSTED: modelled in Lean by Cobol/Runtime.lean and tested against GnuCOBOL (tests/).
+Programs only use native Python for control flow, `+ - *`, comparisons and and/or/not;
+everything about COBOL storage (PICTURE, groups, REDEFINES, files) lives here.
+"""
+
+import bisect
+import calendar
+import datetime
+import decimal
+import functools
+import importlib
+import math
+import os
+import re
+import sys
+import time
+from decimal import Decimal
+
+TYPE_CHECKING = False  # as in typing, whose import would slow every start
+if TYPE_CHECKING:
+    from typing import Any
+
+decimal.setcontext(decimal.Context(prec=decimal.MAX_PREC, Emax=decimal.MAX_EMAX, Emin=decimal.MIN_EMIN))
+sys.setrecursionlimit(20000)
+sys.set_int_max_str_digits(0)  # intermediate results have no limit
+
+
+class CobolError(Exception):
+    """Behaviour outside the model (invalid digits, subscript out of range...): stop, never guess."""
+
+
+class SizeError(ArithmeticError):
+    """ON SIZE ERROR: division by zero, or a value that does not fit its PICTURE."""
+
+
+class StopRun(BaseException):
+    pass
+
+
+class GoBack(BaseException):
+    pass
+
+
+class GoTo(BaseException):
+    def __init__(self, target):
+        self.target = target
+
+
+# -- literals ------------------------------------------------------------------------------------
+class ALL:
+    """Figurative constant: a pattern repeated to the size of the receiving field."""
+
+    def __init__(self, s):
+        self.s = s
+
+
+SPACES, ZEROS, HIGH_VALUES, LOW_VALUES, QUOTES = ALL(" "), ALL("0"), ALL("\xff"), ALL("\0"), ALL('"')
+EBCDIC_HIGH_VALUES = ALL("\x9f")  # the character of the EBCDIC byte FF
+
+
+# -- pictures --------------------------------------------------------------------------------------
+class Num:
+    """`usage`: disp, lead, sepT, sepL (sign separate), comp3, comp, comp5, index. With a `z` in front, the
+    same formats of IBM Enterprise COBOL: EBCDIC sign zones, big-endian binary of 2, 4 or 8 bytes."""
+
+    def __init__(self, digits, scale=0, signed=False, usage="disp"):
+        self.digits, self.scale, self.signed, self.usage = digits, scale, signed, usage
+        self.size = (
+            digits
+            if usage in ("disp", "lead", "zdisp", "zlead")
+            else digits + 1
+            if usage in ("sepT", "sepL")
+            else digits // 2 + 1
+            if usage in ("comp3", "zcomp3")
+            else (2 if digits <= 4 else 4 if digits <= 9 else 8)
+            if usage in ("zcomp", "zcomp5")
+            else 1
+            if digits <= 2
+            else 2
+            if digits <= 4
+            else 4
+            if digits <= 9
+            else 8
+        )
+
+
+class Text:
+    def __init__(self, size, right=False):
+        self.size, self.right = size, right
+
+
+class Edited:
+    """`comma`: DECIMAL-POINT IS COMMA."""
+
+    def __init__(self, pic, blank_when_zero=False, comma=False):
+        self.pic, self.bwz, self.comma = pic, blank_when_zero, comma
+        self.size = len(pic) - pic.count("V")
+
+
+class Item:
+    def __init__(self, name, kind=None, children=(), occurs=0, redefines=None, value=None):
+        self.name, self.kind, self.children = name, kind, children
+        self.occurs, self.redefines, self.value = occurs, redefines, value
+
+
+class File:
+    def __init__(
+        self,
+        name,
+        assign,
+        record,
+        org="line",
+        access="sequential",
+        key=None,
+        alt=(),
+        varying=0,
+        depending=None,
+        status=None,
+        assign_to=None,
+        optional=False,
+        declared=False,
+    ):
+        self.name, self.assign, self.assign_to, self.record = name, assign, assign_to, record
+        self.org, self.access, self.key, self.alt = org, access, key, alt
+        self.varying, self.depending = varying, depending  # smallest record size (0: fixed size)
+        self.status, self.optional = status, optional
+        self.declared, self.opened = declared, ""  # a USE procedure handles the errors; mode of the last OPEN
+        self.handle, self.path, self.mode, self.eof, self.code, self.recs = None, None, None, False, "00", None
+        self.bof = self.done = self.absent = self.newline = self.lost = False
+
+
+# -- storage ---------------------------------------------------------------------------------------
+class _Info:
+    __slots__ = ("name", "off", "size", "kind", "dims", "children", "redefines", "top", "end")
+
+
+class Loc:
+    """The address of a field, for statements that write into it."""
+
+    __slots__ = ("info", "off")
+
+    def __init__(self, info, off):
+        self.info, self.off = info, off
+
+
+class _View:
+    """ws.text, ws.show, ws.digits, ws.ref (reads); ws.raw, ws.rounded, ws.checked... (writes)."""
+
+    __slots__ = ()
+
+
+class _Table:
+    __slots__ = ("info", "load", "store")
+
+    def __init__(self, info, load, store):
+        self.info, self.load, self.store = info, load, store
+
+    def _off(self, ix):
+        ix = ix if isinstance(ix, tuple) else (ix,)
+        dims = self.info.dims
+        if len(ix) != len(dims):
+            raise CobolError("number of subscripts")
+        off = self.info.off
+        for i, (n, stride) in zip(ix, dims, strict=False):
+            if type(i) is not int or not 1 <= i <= n:
+                raise CobolError("subscript out of range")
+            off += (i - 1) * stride
+        return off
+
+    def __getitem__(self, ix):
+        return self.load(self._off(ix))
+
+    def __setitem__(self, ix, v):
+        self.store(self, v, self._off(ix))
+
+
+def _row(st, info, mode):
+    """A table with one subscript, at a fixed address. Its class is made for it, so that an access is one call."""
+    load, store = st._access(info, mode)
+    ((count, stride),) = info.dims
+    base = info.off - stride
+
+    def __getitem__(self, i):
+        return load(base + i * stride if type(i) is int and 0 < i <= count else self._off(i))
+
+    def __setitem__(self, i, v):
+        store(self, v, base + i * stride if type(i) is int and 0 < i <= count else self._off(i))
+
+    return type("_Row", (_Table,), {"__slots__": (), "__getitem__": __getitem__, "__setitem__": __setitem__})(info, load, store)
+
+
+_MODES = ("text", "show", "zoned", "digits", "ref", "raw", "rounded", "checked", "checked_rounded")
+_WRITES = ("value", "rounded", "checked", "checked_rounded")
+
+
+class Storage:
+    """WORKING-STORAGE: one block of bytes; attributes read and write fields through their PICTURE.
+
+    `_load` and `_store` say what an access does. `_access` gives functions that do the same faster, because they
+    remember the last number of each field; the attributes of `_fields` classes use them."""
+
+    __slots__ = ("_comma", "_ibm", "_items", "_mem", "_tops", "_linked", "_files", "_last")
+
+    def __init__(self, items, linkage=(), files=(), comma=False, ibm=False):
+        """`ibm`: EBCDIC order and files, no initial value for the fields without VALUE."""
+        s = object.__setattr__
+        s(self, "_comma", comma)
+        s(self, "_ibm", ibm)
+        s(self, "_items", {})
+        s(self, "_mem", bytearray())
+        off = 0
+        tops = {}
+        for it in items:
+            if it.redefines:
+                self._lay(it, tops[it.redefines], ())
+            else:
+                tops[it.name] = off
+                size = self._lay(it, off, ())
+                off += size
+        s(self, "_mem", bytearray(off))
+        s(self, "_tops", {it.name: it for it in items})
+        s(self, "_last", {})
+        records = {f.record for f in files}  # records of files are not initialised
+        for it in items:
+            if not it.redefines and it.name not in records:
+                info = self._items[it.name]
+                self._init(it, info.off, True)  # GnuCOBOL: only the first occurrence at level 01
+        s(self, "_linked", {})
+        for it in linkage:
+            before = set(self._items)
+            self._lay(it, 0, ())
+            mine = [self._items[n] for n in self._items if n not in before]
+            self._linked[it.name] = mine, [i.off for i in mine], mine[0].size * max(1, it.occurs)
+            for i in mine:
+                i.top, i.end = it.name, None  # no address yet
+        for it in items:
+            t = self._items[it.name]
+            self._mark(it, it.name, t.off + t.size * max(1, it.occurs))
+        s(self, "_files", {f.name: f for f in files})
+        self.__class__ = self._fields(Storage, "value")
+
+    def _fields(self, base, mode):
+        """A class whose attributes are the fields, read and written with `mode`."""
+        return type(
+            base.__name__,
+            (base,),
+            {"__slots__": (), "__setattr__": object.__setattr__, **{name: self._field(info, mode) for name, info in self._items.items()}},
+        )
+
+    def _field(self, info, mode):
+        if info.dims:
+            table = None
+
+            def read(_):
+                nonlocal table
+                if table is None:
+                    fixed = len(info.dims) == 1 and info.top not in self._linked
+                    table = _row(self, info, mode) if fixed else _Table(info, *self._access(info, mode))
+                return table
+
+            def write(_, v):
+                raise CobolError("table without subscript")
+
+            return property(read, write)
+        load, store = self._access(info, mode)
+        if info.end is None or info.top in self._linked:  # LINKAGE: the address changes
+            return property(lambda _: load(info.off), lambda _, v: store(None, v, info.off))
+        mem, off, end = self._mem, info.off, info.off + info.size
+        if mode == "text":
+            return property(lambda _: mem[off:end].decode("latin-1"), store)
+        return property(lambda _: load(off), store)
+
+    def _access(self, info, mode):
+        """The functions load(off) and store(_, v, off): a property calls the second one itself, `off` is then the field's."""
+        k, mem, size, home = info.kind, self._mem, info.size, info.off
+        last = self._last.setdefault(info.name, [b"", None])
+
+        def load(off):
+            return self._load(info, off, mode)
+
+        def store(_, v, off=home):
+            self._store(info, off, mode, v)
+
+        if mode == "text":
+
+            def load(off):
+                return mem[off : off + size].decode("latin-1")
+
+        elif mode == "value" and isinstance(k, Num):
+            load = _reader(k, mem, last) or load
+        elif mode == "digits" and isinstance(k, Num) and k.usage == "disp":
+
+            def load(off):
+                b = mem[off : off + size]
+                return b.decode() if b.isdigit() else self._load(info, off, mode)
+
+        if mode in _WRITES and isinstance(k, Num):
+            store = _writer(k, mem, last, mode, store, home) or store
+        elif mode == "raw" or mode == "value" and isinstance(k, Text) and not k.right:
+            seen, kept = object(), b""  # the last text and its bytes: a program often writes the same constant again
+
+            def store(_, v, off=home):
+                nonlocal seen, kept
+                if v != seen:
+                    kept = (v if len(v) == size else v[:size].ljust(size)).encode("latin-1") if type(v) is str else _fit(v, size)
+                    seen = v
+                mem[off : off + size] = kept
+
+        return self._addressed(info, load, store) if info.top in self._linked else (load, store)
+
+    def _addressed(self, info, load, store):
+        """The same functions for a LINKAGE item, which may have no address."""
+
+        def check():
+            if info.end is None:
+                raise CobolError("LINKAGE item without address")
+
+        return lambda off: check() or load(off), lambda _, v, off: check() or store(None, v, off)
+
+    def _lay(self, it, off, dims):
+        """Registers an item (and its children); returns the bytes it occupies."""
+        info = _Info()
+        self._items[it.name] = info
+        info.name, info.off, info.kind, info.children = it.name, off, it.kind, it.children
+        info.redefines = it.redefines
+        if it.kind is not None:
+            info.size = it.kind.size
+        else:
+            info.size = sum(self._size(c) for c in it.children if not c.redefines)
+        info.dims = dims + ((it.occurs, info.size),) if it.occurs else dims
+        o, at = off, {}
+        for c in it.children:
+            if c.redefines:
+                at[c.name] = at[c.redefines]
+                self._lay(c, at[c.redefines], info.dims)
+            else:
+                at[c.name] = o
+                o += self._lay(c, o, info.dims)
+        return info.size * max(1, it.occurs)
+
+    def _mark(self, it, top, end):
+        i = self._items[it.name]
+        i.top, i.end = top, end
+        for c in it.children:
+            self._mark(c, top, end)
+
+    def _bind(self, name, loc):
+        """Gives the LINKAGE item `name` the address of an argument."""
+        infos, offs, size = self._linked[name]
+        end = loc.info.end
+        if end is None:
+            raise CobolError("LINKAGE item without address")
+        if loc.off + size > end:
+            raise CobolError("LINKAGE item larger than the argument")
+        for i, o in zip(infos, offs, strict=False):
+            i.off, i.end = loc.off + o, end
+
+    def _size(self, it):
+        s = it.kind.size if it.kind is not None else sum(self._size(c) for c in it.children if not c.redefines)
+        return s * max(1, it.occurs)
+
+    def _init(self, it, off, values):
+        """VALUE clauses (values=True) or INITIALIZE (values=False)."""
+        size = self._items[it.name].size
+        if values and it.value is not None:
+            if isinstance(it.kind, (Num, Text)) or isinstance(it.value, (int, Decimal)):
+                self._put(it.kind, off, it.value, "value")
+            else:
+                self._mem[off : off + size] = _fit(it.value, size)
+        elif values and self._ibm and it.kind is not None:
+            pass
+        elif isinstance(it.kind, Num):
+            if values or it.name[:7] != "filler_":
+                self._put(it.kind, off, 0, "value")
+        elif it.kind is None:
+            o = off
+            for c in it.children:
+                if c.redefines:
+                    continue
+                n = self._items[c.name].size
+                for _ in range(max(1, c.occurs)):
+                    self._init(c, o, values)
+                    o += n
+        elif values or it.name[:7] != "filler_":
+            if isinstance(it.kind, Edited):
+                self._put(it.kind, off, 0, "value")
+            else:
+                self._mem[off : off + size] = b" " * size
+
+    # reads
+    def _load(self, info, off, mode):
+        if info.end is None:
+            raise CobolError("LINKAGE item without address")
+        if mode == "ref":
+            return Loc(info, off)
+        k = info.kind
+        if mode == "text":
+            return self._mem[off : off + info.size].decode("latin-1")
+        if not self._ibm and isinstance(k, Num) and k.usage == "disp" and (mode == "show" or mode == "digits" and not k.signed):
+            b = self._mem[off : off + k.size]
+            if 32 in b and b.replace(b" ", b"0").isdigit():  # spaces, copied as they are before the point
+                t = b.decode()
+                if k.scale and mode == "show":
+                    t = t[: k.digits - k.scale] + t[k.digits - k.scale :].replace(" ", "0")
+                return t if mode == "digits" else _swap(_dress(k, t, False)) if self._comma else _dress(k, t, False)
+        v = _get_num(k, self._mem[off : off + k.size])
+        if mode == "value":
+            return Decimal(v).scaleb(-k.scale) if k.scale else v
+        if mode == "digits":
+            if k.usage in ("comp5", "index", "zcomp5"):
+                raise CobolError("COMP-5 as text")
+            if k.usage == "comp" and abs(v) >= 10**k.digits:
+                raise CobolError("binary field over its PICTURE")
+            return str(abs(v)).rjust(k.digits, "0")
+        if mode == "zoned":
+            return _zoned(k, v, self._mem[off : off + k.size])
+        if mode == "show":
+            return _swap(_show(k, v)) if self._comma else _show(k, v)
+        raise CobolError("mode " + mode)
+
+    # writes
+    def _store(self, info, off, mode, v):
+        if info.end is None:
+            raise CobolError("LINKAGE item without address")
+        if mode == "raw":
+            self._mem[off : off + info.size] = _fit(v, info.size)
+        else:
+            self._put(info.kind, off, v, mode)
+
+    def _put(self, k, off, v, mode):
+        if isinstance(k, Text):
+            self._mem[off : off + k.size] = _fit(v, k.size, k.right)
+            return
+        n, s = _num(v)
+        if isinstance(k, Edited):
+            if mode in ("rounded", "checked_rounded"):
+                below = n < 0
+                n, s = _round(n, s, (_scale_ibm if self._ibm else _edit_scale)(_swap(k.pic) if k.comma else k.pic))
+                if self._ibm and below and n == 0 and any(c in k.pic for c in "+-CD"):
+                    raise CobolError("negative number edited as zero")
+            t = _edited(k.pic, k.bwz, k.comma, self._ibm)(n, s)
+            self._mem[off : off + k.size] = t.encode("latin-1")
+            return
+        neg = n < 0
+        if mode in ("rounded", "checked_rounded"):
+            n, s = _round(n, s, k.scale)
+        n = n * 10 ** (k.scale - s) if s <= k.scale else _tdiv(n, 10 ** (s - k.scale))
+        if mode in ("checked", "checked_rounded") and not _fits(k, n):
+            raise SizeError()
+        if (
+            neg
+            and k.signed
+            and k.usage not in ("comp", "comp5", "index", "zcomp", "zcomp5")
+            and abs(n) % 10**k.digits == 0
+            and (mode == "value" or mode == "rounded" and n)
+        ):
+            raise CobolError("negative zero")
+        if k.usage == "comp" and mode == "value" and abs(n) >= 2**64:
+            raise CobolError("binary overflow")
+        self._mem[off : off + k.size] = _put_num(k, n)
+
+
+def _view(mode):
+    def view(st):
+        v = st._fields(_View, mode)()
+        setattr(type(st), mode, v)  # the class of `st` is its own: the next access finds the view at once
+        return v
+
+    return property(view)
+
+
+for _m in _MODES:
+    setattr(Storage, _m, _view(_m))
+
+
+def _swap(s):
+    return s.translate({44: 46, 46: 44})
+
+
+def _pointed(s):
+    """The text as the numeric conversions see it: with DECIMAL-POINT IS COMMA, `.` and `,` swap roles."""
+    s = _text(s)
+    return _swap(s) if W.ws._comma else s
+
+
+def _tdiv(a, b):
+    if a >= 0 and b > 0:
+        return a // b
+    q = abs(a) // abs(b)
+    return q if (a < 0) == (b < 0) else -q
+
+
+def _num(v):
+    """int / Decimal -> (coefficient, scale)."""
+    if type(v) is int:
+        return v, 0
+    if isinstance(v, Decimal):
+        whole, point, decimals = str(v).partition(".")
+        if point and decimals.isdigit():
+            return int(whole + decimals), len(decimals)
+        e = v.as_tuple()[2]  # no decimals, or an exponent
+        return (int(v), 0) if e > 0 else (int(v.scaleb(-e)), -e)
+    raise CobolError("number expected")
+
+
+def _dec(n, s):
+    return Decimal(n).scaleb(-s) if s else n
+
+
+def _text(v):
+    if isinstance(v, str):
+        return v
+    if isinstance(v, ALL):
+        return v.s
+    raise CobolError("text expected")
+
+
+def _fit(v, size, right=False):
+    if type(v) is str and not right:
+        return v[:size].ljust(size).encode("latin-1")
+    if isinstance(v, ALL):
+        return (v.s * (size // len(v.s) + 1))[:size].encode("latin-1")
+    if not isinstance(v, str):
+        raise CobolError("text expected")
+    return v.rjust(size)[len(v.rjust(size)) - size :].encode("latin-1")
+
+
+def _chop(n, d):
+    """n / d without its fraction, toward zero."""
+    q = abs(n) // abs(d)
+    return q if (n < 0) == (d < 0) else -q
+
+
+def _tidy(n, s):
+    """The same number at its smallest scale."""
+    while s > 0 and n % 10 == 0:
+        n //= 10
+        s -= 1
+    return n, s
+
+
+def _near(n, d):
+    """n / d to the nearest whole number, ties up; n and d positive."""
+    return (2 * n + d) // (2 * d)
+
+
+def _round(n, s, t):
+    """ROUNDED (nearest, ties away from zero): n / 10**s at t decimals."""
+    if s <= t:
+        return n, s
+    unit = 10 ** (s - t)
+    q = _near(abs(n), unit)
+    return (-q if n < 0 else q), t
+
+
+def _fits(k, n):
+    if k.usage in ("comp5", "index", "zcomp5"):
+        m = n if k.signed else abs(n)
+        return m.bit_length() <= k.size * 8 - k.signed
+    return abs(n) < 10**k.digits
+
+
+# In the IBM mode the storage holds, for each EBCDIC byte, the Latin-1 character it stands for: only
+# the order of characters, binary fields seen as text and files need the real byte.
+_TO_EBCDIC = bytes(range(256)).decode("latin-1").encode("cp037")
+_OF_EBCDIC = bytes(range(256)).decode("cp037").encode("latin-1")
+_PLUS, _MINUS = b"{ABCDEFGHI", b"}JKLMNOPQR"  # +0..9 and -0..9 in an EBCDIC sign zone
+
+
+def _get_num(k, b):
+    if not isinstance(k, Num):
+        raise CobolError("number expected")
+    if k.usage in ("zcomp", "zcomp5"):
+        n = int.from_bytes(b.translate(_TO_EBCDIC), "big", signed=k.signed)
+        if k.usage == "zcomp" and abs(n) >= 10**k.digits:  # TRUNC(STD) does not say what is read then
+            raise CobolError("binary field over its PICTURE")
+        return n
+    if k.usage in ("comp", "comp5", "index"):
+        return int.from_bytes(b, "big" if k.usage == "comp" else "little", signed=k.signed)
+    if k.usage in ("comp3", "zcomp3"):
+        h = (b.translate(_TO_EBCDIC) if k.usage == "zcomp3" else b).hex()
+        if not h[:-1].isdigit() or h[-1] not in "cdf":
+            raise CobolError("invalid packed data")
+        if k.digits % 2 == 0 and h[0] != "0":
+            raise CobolError("invalid packed data")
+        if h[-1] == "d" and not k.signed and k.usage == "zcomp3":
+            raise CobolError("negative packed data without S")
+        return -int(h[:-1]) if h[-1] == "d" and k.signed else int(h[:-1])
+    neg = False
+    b = bytearray(b)
+    if k.usage in ("sepT", "sepL"):
+        c = b.pop(-1 if k.usage == "sepT" else 0)
+        if c not in b"+-":
+            raise CobolError("invalid sign")
+        neg = c == 45
+    elif k.usage in ("zdisp", "zlead"):
+        i = 0 if k.usage == "zlead" else -1
+        if k.signed and b[i] in _PLUS + _MINUS:  # NUMPROC(NOPFD): zones C, D or F
+            neg = b[i] in _MINUS
+            b[i] = 48 + (_MINUS if neg else _PLUS).index(b[i])
+    elif k.signed:
+        i = 0 if k.usage == "lead" else -1
+        if 0x70 <= b[i] <= 0x79:
+            neg = True
+            b[i] -= 0x40
+    for c in b:
+        if not 48 <= c <= 57:
+            raise CobolError("invalid digits")
+    return -int(b) if neg else int(b)
+
+
+def _put_num(k, n):
+    neg = n < 0 and k.signed
+    if k.usage == "zcomp5":
+        m = (n if k.signed else abs(n)) % 256**k.size
+        return m.to_bytes(k.size, "big").translate(_OF_EBCDIC)
+    if k.usage in ("comp5", "index"):
+        m = (n if k.signed else abs(n)) % 256**k.size
+        return m.to_bytes(k.size, "little")
+    m = abs(n) % 10**k.digits
+    if k.usage == "comp":
+        return (-m if neg else m).to_bytes(k.size, "big", signed=k.signed)
+    if k.usage == "zcomp":
+        return (-m if neg else m).to_bytes(k.size, "big", signed=k.signed).translate(_OF_EBCDIC)
+    if k.usage in ("comp3", "zcomp3"):
+        neg = neg and m != 0
+        b = bytes.fromhex(str(m).rjust(k.size * 2 - 1, "0") + ("d" if neg else "c" if k.signed else "f"))
+        return b.translate(_OF_EBCDIC) if k.usage == "zcomp3" else b
+    neg = neg and m != 0
+    d = str(m).rjust(k.digits, "0")
+    if k.usage == "sepT":
+        return (d + ("-" if neg else "+")).encode()
+    if k.usage == "sepL":
+        return (("-" if neg else "+") + d).encode()
+    b = bytearray(d.encode())
+    if k.usage in ("zdisp", "zlead"):
+        if k.signed:
+            i = 0 if k.usage == "zlead" else -1
+            b[i] = (_MINUS if neg else _PLUS)[b[i] - 48]
+        return bytes(b)
+    if neg:
+        b[0 if k.usage == "lead" else -1] += 0x40
+    return bytes(b)
+
+
+# The functions below repeat _get_num, _put and _put_num for the usual formats, with all that can be known from the
+# PICTURE computed once. Anything unusual (invalid digits...) goes back to them. tests/unit/cobolean/test_field_access.py compares the two.
+# `last` holds the bytes and the value of the number that the field held at its last access: programs often read a field
+# several times, or just after they have written it. The value depends on the bytes only, so they may have moved since.
+_SIGNED_LAST = {48 + d: (1, d) for d in range(10)} | {0x70 + d: (-1, d) for d in range(10)}
+_ZONE_LAST = {48 + d: (1, d) for d in range(10)} | {c: (1, d) for d, c in enumerate(_PLUS)} | {c: (-1, d) for d, c in enumerate(_MINUS)}
+
+
+def _reader(k, mem, last):
+    """load(off) for the value of a number, or None."""
+    value, size = _value_of(k), k.size
+    if value is None:
+        return None
+
+    def load(off):
+        b = mem[off : off + size]
+        if b != last[0]:
+            last[1] = value(b)
+            last[0] = b
+        return last[1]
+
+    return load
+
+
+def _value_of(k):
+    """The function that gives the value of a number from its bytes, or None."""
+    size, scale = k.size, k.scale
+    exponent = f"E-{scale}" if scale > 0 else None
+    if k.usage in ("comp3", "zcomp3"):
+        pad, order = k.digits % 2 == 0, _TO_EBCDIC if k.usage == "zcomp3" else None
+        signs = "cdf" if k.signed else "cf"
+
+        def whole(b):
+            h = (b.translate(order) if order else b).hex()
+            d, sign = h[:-1], h[-1]
+            if not d.isdigit() or pad and d[0] != "0" or sign not in signs:
+                return _get_num(k, b)
+            if exponent and sign != "d":
+                return Decimal(d + exponent)
+            return -int(d) if sign == "d" else int(d)
+
+    elif k.usage in ("comp", "comp5", "index"):
+        whole = functools.partial(int.from_bytes, byteorder="big" if k.usage == "comp" else "little", signed=k.signed)
+    elif k.usage in ("disp", "zdisp", "lead", "zlead"):
+        lasts = {} if not k.signed or k.usage[-4:] == "lead" else _SIGNED_LAST if k.usage == "disp" else _ZONE_LAST
+
+        def whole(b):
+            if b.isdigit():
+                return Decimal(b.decode() + exponent) if exponent else int(b)
+            if (last := lasts.get(b[-1])) and (size == 1 or b[:-1].isdigit()):
+                return last[0] * (int(b[:-1] or b"0") * 10 + last[1])
+            return _get_num(k, b)
+
+    else:
+        return None
+    if not scale:
+        return whole
+
+    def value(b):
+        n = whole(b)
+        return Decimal(n).scaleb(-scale) if type(n) is int else n
+
+    return value
+
+
+def _binary_writer(k, mem, last, slow, home):
+    size = k.size
+    order, room = ("big", 10**k.digits) if k.usage == "comp" else ("little", 2 ** (8 * size - k.signed))
+
+    def store(_, v, off=home):
+        if type(v) is int and 0 <= v < room:
+            mem[off : off + size] = last[0] = v.to_bytes(size, order)
+            last[1] = v
+        else:
+            slow(None, v, off)
+
+    return store
+
+
+def _writer(k, mem, last, mode, slow, home):
+    """store(_, v, off) for a number, or None. `slow` is the general way to do the same."""
+    size, scale, digits, signed = k.size, k.scale, k.digits, k.signed
+    if k.usage in ("comp", "comp5", "index") and not scale:
+        return _binary_writer(k, mem, last, slow, home)
+    if k.usage not in ("disp", "zdisp", "comp3") or scale < 0:
+        return None
+    plain = str if scale <= 6 else "{:f}".format  # beyond, str may write an exponent
+    packed, zoned, width = k.usage == "comp3", k.usage == "zdisp" and signed, 2 * size - 1
+    plus, unit, cut = "c" if signed else "f", Decimal(1).scaleb(-scale), -scale - 1
+    rounding = decimal.ROUND_HALF_UP if mode[-7:] == "rounded" else decimal.ROUND_DOWN
+
+    def store(_, v, off=home):
+        if scale:
+            if type(v) is int:
+                v = Decimal(v)
+            elif type(v) is not Decimal:
+                return slow(None, v, off)
+            n = v.quantize(unit, rounding)
+            d = plain(n)
+            neg = d[0] == "-"
+            d = d[neg:cut].lstrip("0") + d[-scale:]
+        elif type(v) is int:
+            n, neg = v, v < 0
+            d = str(v)[neg:]
+        else:
+            return slow(None, v, off)
+        if len(d) > digits or neg and not (signed and n):
+            return slow(None, v, off)
+        if packed:
+            b = bytes.fromhex(d.zfill(width) + ("d" if neg else plus))
+        else:
+            b = d.zfill(size).encode()
+            if zoned:
+                b = b[:-1] + (_MINUS if neg else _PLUS)[b[-1] - 48 : b[-1] - 47]
+            elif neg:
+                b = b[:-1] + bytes((b[-1] + 0x40,))
+        mem[off : off + size] = last[0] = b
+        last[1] = n
+
+    return store
+
+
+_ZONED = ("disp", "lead", "sepT", "sepL", "zdisp", "zlead")
+
+
+COMP5_WIDTH = {1: 3, 2: 5, 4: 10, 8: 20}
+INDEX_WIDTH = 9
+
+
+def _show(k, v):
+    """What DISPLAY prints for a numeric field holding the integer v."""
+    if k.usage == "index":
+        return ("-" if v < 0 else "+") + str(abs(v)).rjust(INDEX_WIDTH, "0")
+    if k.usage == "comp5":
+        if k.scale:
+            raise CobolError("DISPLAY of a COMP-5 field with decimals")
+        return _dress(k, str(abs(v)).rjust(COMP5_WIDTH[k.size], "0"), v < 0)
+    kept = abs(v) % 10**k.digits
+    # Measured on COMP fields: the minus sign goes when the digit above the kept ones is zero too.
+    neg = v < 0 and v % 10 ** (k.digits + 1) != 0
+    return _dress(k, str(kept).rjust(k.digits, "0"), neg)
+
+
+def _dress(k, d, neg):
+    """Digits d with the decimal point and the sign that DISPLAY shows for field k."""
+    if k.scale:
+        d = d.rjust(k.scale, "0")
+        cut = len(d) - k.scale
+        d = d[:cut] + "." + d[cut:]
+    if not k.signed:
+        return d
+    sign = "-" if neg else "+"
+    return d + sign if k.usage == "sepT" else sign + d
+
+
+def _zoned(k, v, b):
+    """DISPLAY on IBM, DISPSIGN(COMPAT): the digits without decimal point; the zone of the last digit
+    shows a negative sign, and both signs if the field is itself zoned."""
+    if k.usage in _ZONED:
+        return b.decode("latin-1")
+    digits = k.digits
+    if k.usage in ("comp5", "index", "zcomp5"):
+        digits = {1: 3, 2: 5, 4: 10, 8: 19 if k.signed else 20}[k.size]
+    d = str(abs(v)).rjust(digits, "0")
+    return d[:-1] + chr(_MINUS[int(d[-1])]) if v < 0 else d
+
+
+SIGNS = "+-"
+DIGIT_CELLS = "9Z*+-$"
+
+
+def _run(cells: str) -> list[int]:
+    """Indices of the floating symbols; empty when the PICTURE has none."""
+    for symbol in "$+-":
+        if cells.count(symbol) > 1:
+            return [i for i, c in enumerate(cells) if c == symbol]
+    return []
+
+
+def _closing(cells: str) -> bool:
+    """A fixed sign or currency symbol in the last position."""
+    return len(cells) > 1 and cells[-1] in "+-$" and cells.count(cells[-1]) == 1
+
+
+def _edit_scale(pic: str) -> int:
+    """Decimals that ROUNDED keeps. Measured: a floating currency symbol counts for none."""
+    body = pic[:-1] if _closing(pic) else pic
+    point = next((i for i, c in enumerate(body) if c in ".V"), len(body))
+    return sum(c in "9Z*+-" for c in body[point:])
+
+
+def _scale_ibm(pic):
+    """The decimals of an edited field: every digit position after the point, a floating symbol being one."""
+    after = pic.replace("V", ".").partition(".")[2]
+    return sum(c in "9Z*" or c in "+-$" and pic.count(c) > 1 for c in after)
+
+
+@functools.lru_cache(4096)
+def _edited(pic, bwz, comma, ibm):
+    """The function that edits a number n / 10**s. For a sign and a number of leading zeros, the same positions show the same
+    digits and the others never change: `_edit` and `_edit_ibm` are asked once for each such form, then only the digits move."""
+    edit, pic = _edit_ibm if ibm else _edit, _swap(pic) if comma else pic
+    if ibm and re.search(r"9.*([Z*]|([-+$]).*\2)", pic):  # zeros are suppressed after a 9: the form depends on more digits
+        return lambda n, s: _swap(edit(pic, bwz, n, s)) if comma else edit(pic, bwz, n, s)
+    whole, decimals = (_places_ibm if ibm else _places_of)(pic)
+    places, forms = whole + decimals, {}
+    over, unit = 10**places, 10**decimals
+
+    def form(zeros, below):
+        """The constant characters, and where to find each character of the result in them followed by the digits."""
+
+        def ask(digit):
+            n = int("1" + "0" * zeros + "".join(str(digit(i) % 9 + 1) for i in range(zeros, places)))  # the 1 does not fit
+            t = edit(pic, bwz, -n if below else n, decimals)
+            return _swap(t) if comma else t
+
+        a, b, c = ask(lambda i: i), ask(lambda i: i // 9), ask(lambda i: i + 1)
+        spots = [i if x == z else len(a) + int(x) - 1 + 9 * (int(y) - 1) for i, (x, y, z) in enumerate(zip(a, b, c, strict=False))]
+        return a, spots
+
+    def text(n, s):
+        d = str(abs(n) * unit // 10**s % over).rjust(places, "0") if places else ""
+        key = places - len(d.lstrip("0")), n < 0
+        if key not in forms:
+            forms[key] = form(*key)
+        fixed, spots = forms[key]
+        d = fixed + d
+        return "".join([d[i] for i in spots])
+
+    return text
+
+
+def _places_ibm(pic):
+    """The number of digits before and after the point."""
+    floating = next((c for c in "+-$" if pic.count(c) > 1), None)
+    before, _, after = pic.replace("V", ".").partition(".")
+    whole, decimals = (sum(c in "9Z*" or c == floating for c in part) for part in (before, after))
+    return whole - (floating is not None), decimals
+
+
+def _edit_ibm(pic, bwz, n, s):
+    """The editing rules of the Language Reference of Enterprise COBOL (PICTURE clause editing)."""
+    floating = next((c for c in "+-$" if pic.count(c) > 1), None)
+    whole, scale = _places_ibm(pic)
+    x = abs(n) * 10 ** (scale - s) if s <= scale else abs(n) // 10 ** (s - scale)
+    x %= 10 ** (whole + scale)
+    if n < 0 and x == 0 and re.search("[-+CD]", pic):
+        raise CobolError("negative number edited as zero")
+    fill = "*" if "*" in pic else " "
+    if x == 0 and (bwz or "9" not in pic and (floating or re.search("[Z*]", pic))):
+        if bwz or fill == " ":
+            return " " * (len(pic) - pic.count("V"))
+        return "".join("." if c == "." else fill for c in pic if c != "V")
+    signs = {"+": "-" if n < 0 else "+", "-": "-" if n < 0 else " ", "$": "$"}
+    digits = iter(str(x).rjust(whole + scale, "0"))
+    out, zone, started = [], False, False  # zone: leading zeros are being suppressed
+
+    def significant():
+        nonlocal zone
+        if zone and floating:
+            out[-1] = signs[floating]
+        zone = False
+
+    for i, c in enumerate(pic):
+        if c == floating and not started or c in "Z*" and not started:
+            zone = started = True
+            if c == floating:
+                out.append(" ")
+                continue
+        if c in "9Z*" or c == floating:
+            d = next(digits)
+            if c == "9" or d != "0":
+                significant()
+            out.append(fill if zone else d)
+        elif c in ".V":
+            significant()
+            out.append(c if c == "." else "")
+        elif c in ",0B/" and pic[i - 1 : i + 1] != "DB":
+            out.append(fill if zone else " " if c == "B" else c)
+        elif c in "+-$":
+            out.append(signs[c])
+        else:  # CR, DB
+            out.append(c if n < 0 else " ")
+    return "".join(out)
+
+
+def _place_digits(cells: str, point: int, n: int, s: int) -> list[int]:
+    """The digit under each position, 0 under an insertion character."""
+    places = [i for i, c in enumerate(cells) if c in DIGIT_CELLS]
+    decimals = sum(i >= point for i in places)
+    v = abs(n) * 10**decimals // 10**s
+    under = [0] * len(cells)
+    for i in reversed(places):
+        v, under[i] = divmod(v, 10)
+    return under
+
+
+def _check(cells: str, pic: str, run: list[int]) -> None:
+    """Stop on the PICTUREs whose printed form was not established."""
+    tail = cells.rstrip("+-CRDB")
+    if len(tail) > 1 and tail != cells and tail[-1] == "$" and cells.count("$") == 1 and tail[:-1].strip("+-"):
+        raise CobolError("PICTURE with a currency symbol before a closing sign")
+    if run and run[0] > min(pic.find(c) % (len(pic) + 1) for c in ".V"):
+        raise CobolError("PICTURE floating after the decimal point only")
+
+
+def _layout(pic: str, cells: str, run: list[int]) -> tuple[bool, int]:
+    closing = _closing(cells)
+    # GnuCOBOL: a sign that closes a purely floating currency string holds a digit.
+    odd = closing and cells[run[0]] == "$" and not set(cells) & set("9Z*") if run else False
+    end = len(cells) - (closing and not odd)
+    return odd, min(next((i for i, c in enumerate(pic) if c in ".V"), end), len(cells))
+
+
+def _places_of(pic: str) -> tuple[int, int]:
+    """The number of digits before and after the point."""
+    cells = pic.replace("V", "")
+    _, point = _layout(pic, cells, _run(cells))
+    return sum(c in DIGIT_CELLS for c in cells[:point]), sum(c in DIGIT_CELLS for c in cells[point:])
+
+
+def _edit(pic: str, bwz: bool, n: int, s: int) -> str:
+    cells = pic.replace("V", "")
+    run = _run(cells)
+    _check(cells, pic, run)
+    odd, point = _layout(pic, cells, run)
+    under = _place_digits(cells, point, n, s)
+    star = "*" in cells
+    if not any(under) and (bwz or "9" not in cells):
+        return "".join("." if star and c == "." else "*" if star else " " for c in cells)
+    firm = next((i for i, c in enumerate(cells) if c == "9" or under[i]), len(cells))
+    firm = min(firm, point)
+    sign = _signs(cells, n < 0 and any(under))
+    out = [_cell(cells, i, under, firm, run, sign, odd, point) for i in range(len(cells))]
+    if run:
+        _float(cells, out, run, firm, sign, odd)
+    elif cells[0] in SIGNS and "$" in cells[:-1]:
+        out[0] = cells[0]
+    return "".join(out)
+
+
+def _signs(cells: str, negative: bool) -> dict[str, str]:
+    """What each editing symbol prints."""
+    return {
+        "$": "$",
+        "+": "-" if negative else "+",
+        "-": "-" if negative else " ",
+        "C": "C" if negative else " ",
+        "R": "R" if negative else " ",
+        "D": "D" if negative else " ",
+        "b": "B" if negative else " ",
+    }
+
+
+def _cell(cells: str, i: int, under: list[int], firm: int, run: list[int], sign: dict[str, str], odd: bool, point: int) -> str:
+    """One position, before the floating symbol is dropped in."""
+    c = cells[i]
+    quiet = i < firm
+    first = next((j for j, x in enumerate(cells) if x in "Z*9"), i)
+    fill = "*" if "*" in cells and i > first else " "
+    if c in "CRD" or cells[i - 1 : i + 1] == "DB":
+        return sign["b" if c == "B" else c]
+    if c in "0/.":
+        return c
+    if c in "B,":
+        if quiet:
+            return fill
+        late = i >= point and not any(under[:i]) and "9" not in cells[:i]
+        return "0" if late else " " if c == "B" else ","
+    if c in "9Z*":
+        return str(under[i]) if not quiet else "*" if c == "*" else " "
+    if i == 0 or (i == len(cells) - 1 and c in "+-$" and i not in run and not odd):
+        return sign[c]
+    if i in run or odd:
+        return " " if quiet else str(under[i])
+    return sign[c] if quiet else "\0"  # measured: a digit falls on the currency sign
+
+
+def _float(cells: str, out: list[str], run: list[int], firm: int, sign: dict[str, str], odd: bool) -> None:
+    """Drop the floating symbol next to the first printed position."""
+    symbol = cells[run[0]]
+    if run[0] == 0 and firm > 1:
+        out[0] = " "
+    spot = max(firm - 1, 0)
+    while spot > 0 and cells[spot] in "0/":
+        spot -= 1
+    if odd:
+        last = next(i for i in run if i + 1 not in run)
+        out[last] = "$"
+        spot -= spot == last
+    if spot >= run[0]:
+        out[spot] = sign[symbol]
+    elif spot and out[spot] == " " and cells[0] in "+-$":
+        out[spot] = sign[cells[0]]  # measured: the fixed symbol is repeated there
+    if symbol == "$" and cells[0] in SIGNS and spot:
+        out[0] = cells[0]  # measured: the sign is then printed as written
+
+
+# -- arithmetic -------------------------------------------------------------------------------------
+QUOTIENT_DECIMALS = 38
+
+
+_CUT = decimal.Context(prec=200, rounding=decimal.ROUND_DOWN)
+_UNIT = Decimal(1).scaleb(-QUOTIENT_DECIMALS)
+
+
+def div(a, b):
+    """Quotient cut at 38 decimals, plus one for each decimal the dividend has over the divisor."""
+    if type(a) is Decimal and type(b) is int and a and b and a.adjusted() < 60 and (s := -a.as_tuple()[2]) < 60:  # by the decimal module
+        q = _CUT.quantize(_CUT.divide(a, b), _UNIT.scaleb(-s) if s > 0 else _UNIT)
+        return q or q.copy_abs()
+    (n, s), (m, t) = _num(a), _num(b)
+    if m == 0:
+        raise SizeError()
+    if n == 0:
+        return 0
+    scale = QUOTIENT_DECIMALS + max(0, s - t)
+    return _dec(_chop(n * 10 ** (scale + t - s), m), scale)
+
+
+def quotient(a, b, decimals):
+    """IBM: an intermediate quotient keeps a number of decimals known at compile time."""
+    (x, s), (y, t) = _num(a), _num(b)
+    if y == 0:
+        raise SizeError()
+    return _dec(_tdiv(x * 10 ** (decimals + t), y * 10**s), decimals)
+
+
+def _low_digits(n: int, digits: int, decimals: int) -> int | Decimal:
+    """Drop the digits on the left that the field cannot hold."""
+    kept = abs(n) % 10**digits
+    return _dec(-kept if n < 0 else kept, decimals)
+
+
+def as_picture(a: int | Decimal, digits: int, decimals: int) -> int | Decimal:
+    n, s = _num(a)
+    q = abs(n) * 10**decimals // 10**s
+    return _low_digits(-q if n < 0 else q, digits, decimals)
+
+
+def as_picture_rounded(a: int | Decimal, digits: int, decimals: int) -> int | Decimal:
+    n, s = _num(a)
+    q = (2 * abs(n) * 10**decimals + 10**s) // (2 * 10**s)
+    return _low_digits(-q if n < 0 else q, digits, decimals)
+
+
+def cut(a, digits, decimals):
+    """IBM: an intermediate result cut to a number of digits known at compile time."""
+    n, s = _num(a)
+    n = n * 10 ** (decimals - s) if s <= decimals else _tdiv(n, 10 ** (s - decimals))
+    if abs(n) >= 10 ** (digits + decimals):
+        raise CobolError("intermediate result too large")
+    return _dec(n, decimals)
+
+
+def remainder(a, b, scale):
+    """REMAINDER of DIVIDE: a - q * b, q being the quotient cut to the decimals of its field."""
+    q, u = _num(div(a, b))
+    (n, s), (m, t) = _num(a), _num(b)
+    if u > scale:
+        q, u = _chop(q, 10 ** (u - scale)), scale
+    out = max(s, u + t)
+    return _dec(n * 10 ** (out - s) - q * m * 10 ** (out - u - t), out)
+
+
+MAX_EXPONENT = 9999
+
+
+def power(a, b):
+    """a ** b, exact, for a whole exponent from 0 to 9999."""
+    (n, s), (e, t) = _num(a), _num(b)
+    if n == 0 and e != 0:
+        return 0  # even for a negative or fractional exponent
+    e, t = _tidy(e, t)
+    if t or e < 0 or e > MAX_EXPONENT:
+        raise CobolError("exponent outside 0..9999 or not whole")
+    if e == 0:
+        if n == 0:
+            raise CobolError("0 ** 0")
+        return 1
+    n, s = _tidy(n, s)
+    return _dec(n**e, s * e)
+
+
+def _cmpdec(a, b):
+    (x, s), (y, t) = _num(a), _num(b)
+    m = max(s, t)
+    x, y = x * 10 ** (m - s), y * 10 ** (m - t)
+    return (x > y) - (x < y)
+
+
+def _integer(n):
+    if type(n) is not int:
+        raise CobolError("integer expected")
+    return n
+
+
+_DAY0 = 584388  # ordinal of 1600-12-31: day 1 is 1601-01-01
+
+
+def test_date(n):
+    """FUNCTION TEST-DATE-YYYYMMDD: 0, or 1, 2, 3 for a wrong year, month, day."""
+    s = -1 if _integer(n) < 0 else 1
+    y, m, d = s * (abs(n) // 10000), s * (abs(n) // 100 % 100), s * (abs(n) % 100)
+    if not 1601 <= y <= 9999:
+        return 1
+    if not 1 <= m <= 12:
+        return 2
+    return 0 if 1 <= d <= calendar.monthrange(y, m)[1] else 3
+
+
+def integer_of_date(n):
+    if test_date(n):
+        return 0
+    return datetime.date(n // 10000, n // 100 % 100, n % 100).toordinal() - _DAY0
+
+
+def integer_of_day(n):
+    """The number of the day of a date YYYYDDD, 0 if there is no such day."""
+    y, d = _integer(n) // 1000, n % 1000
+    if not 1601 <= y <= 9999 or not 1 <= d <= 365 + calendar.isleap(y):
+        return 0
+    return datetime.date(y, 1, 1).toordinal() - _DAY0 + d - 1
+
+
+ROOT_DIGITS = 96
+ROOT_WORDS = 6
+WORD = 64
+
+
+def sqrt(v):
+    """Square root rounded to 96 significant digits; 0 for a negative number.
+
+    Measured: the root is first cut to six 64-bit words, counted from the word that
+    holds its leading bit. That cut decides the last digit when it is close to a tie."""
+    n, s = _num(v)
+    if n <= 0:
+        return 0
+    d = 10**s
+    top = 0  # words before the binary point, negative when the root starts after it
+    while n >= d << (2 * WORD * top):
+        top += 1
+    while top <= 0 and n << (2 * WORD * (1 - top)) < d:
+        top -= 1
+    bits = WORD * (ROOT_WORDS - top)  # the root is a whole number of 2**-bits
+    root = math.isqrt((n << 2 * max(bits, 0)) // (d << 2 * max(-bits, 0)))
+    num, den = root << max(-bits, 0), 1 << max(bits, 0)
+    k = ROOT_DIGITS - len(str(num // den))  # decimals to keep, one too few below 0.1
+    while num * 10 ** max(k + 1, 0) < den * 10 ** (ROOT_DIGITS + max(-k - 1, 0)):
+        k += 1
+    if k < 0:
+        return _near(num, den * 10**-k) * 10**-k
+    return _dec(*_tidy(_near(num * 10**k, den), k))
+
+
+def date_of_integer(n):
+    if not 1 <= _integer(n) <= datetime.date.max.toordinal() - _DAY0:
+        return 0
+    d = datetime.date.fromordinal(n + _DAY0)
+    return d.year * 10000 + d.month * 100 + d.day
+
+
+def fmax(*v):
+    r = v[0]
+    for x in v[1:]:
+        if _cmpdec(x, r) > 0:
+            r = x
+    return r
+
+
+def fmin(*v):
+    r = v[0]
+    for x in v[1:]:
+        if _cmpdec(x, r) < 0:
+            r = x
+    return r
+
+
+def floor(a):
+    n, s = _num(a)
+    return n // 10**s
+
+
+def intpart(a):
+    n, s = _num(a)
+    return _tdiv(n, 10**s)
+
+
+def round_to(a, scale, mode):
+    """ROUNDED MODE: `a` with at most `scale` decimals."""
+    n, s = _num(a)
+    if s <= scale:
+        return a
+    unit = 10 ** (s - scale)
+    q, r = divmod(abs(n), unit)
+    more = {"even": 2 * r > unit or 2 * r == unit and q % 2 == 1, "near-zero": 2 * r > unit, "away": r > 0, "up": r > 0 and n > 0, "down": r > 0 and n < 0}[
+        mode
+    ]
+    return _dec((q + more) * (-1 if n < 0 else 1), scale)
+
+
+def within(a, digits):
+    """`a`, which must have at most `digits` digits before the point."""
+    n, s = _num(a)
+    if abs(n) >= 10 ** (digits + s):
+        raise CobolError("packed field over its PICTURE")
+    return a
+
+
+def fabs(a):
+    n, s = _num(a)
+    return _dec(abs(n), s)
+
+
+def fmod(a, b):
+    if type(a) is type(b) is int and b:
+        return a % b
+    (x, s), (y, t) = _num(a), _num(b)
+    if s or t:
+        raise CobolError("MOD of decimals")
+    if y == 0:
+        raise CobolError("MOD by zero")
+    return x - y * (x // y)
+
+
+def frem(a, b):
+    (x, s), (y, t) = _num(a), _num(b)
+    if s or t:
+        raise CobolError("REM of decimals")
+    if y == 0:
+        raise CobolError("REM by zero")
+    return x - y * _tdiv(x, y)
+
+
+_DIGITS = frozenset("0123456789")
+
+
+# -- text --------------------------------------------------------------------------------------------
+def compare_ebcdic(a, b):
+    """`compare` in the EBCDIC order."""
+    return _compare(a, b, _TO_EBCDIC)
+
+
+def compare(a, b):
+    if type(a) is str:
+        if type(b) is ALL and len(b.s) == 1:
+            b = b.s * len(a)
+        if type(b) is not str:
+            return _compare(a, b, None)
+        if len(a) != len(b):
+            n = max(len(a), len(b))
+            a, b = a.ljust(n), b.ljust(n)
+        return 0 if a == b else 1 if a > b else -1
+    return _compare(a, b, None)
+
+
+def _compare(a, b, order):
+    """Characters, the shorter side padded with spaces: -1, 0, 1."""
+    if type(a) is type(b) is str:
+        pass
+    elif isinstance(a, ALL) and isinstance(b, ALL):
+        raise CobolError("two figurative constants")
+    elif isinstance(b, ALL):
+        b = (b.s * (len(a) // len(b.s) + 1))[: len(a)]
+    elif isinstance(a, ALL):
+        a = (a.s * (len(b) // len(a.s) + 1))[: len(b)]
+    if len(_text(a)) != len(_text(b)):
+        n = max(len(a), len(b))
+        a, b = a.ljust(n), b.ljust(n)
+    if order:
+        a, b = a.encode("latin-1").translate(order), b.encode("latin-1").translate(order)
+    return (a > b) - (a < b)
+
+
+def part(s, start, length):
+    """Reference modification s(start:length)."""
+    s = _text(s)
+    if type(start) is not int or type(length) is not int or start < 1 or length < 1 or start - 1 + length > len(s):
+        raise CobolError("reference modification out of range")
+    return s[start - 1 : start - 1 + length]
+
+
+def overlay(s, start, length, v):
+    part(s, start, length)
+    return s[: start - 1] + _fit(v, length).decode("latin-1") + s[start - 1 + length :]
+
+
+def _ascii(s, f):
+    return "".join(f(c) if c < "\x80" else c for c in _text(s))
+
+
+def upper(s):
+    return _ascii(s, str.upper)
+
+
+def lower(s):
+    return _ascii(s, str.lower)
+
+
+def reverse(s):
+    return _text(s)[::-1]
+
+
+def trim(s):
+    return _text(s).strip(" ")
+
+
+def trim_left(s):
+    return _text(s).lstrip(" ")
+
+
+def trim_right(s):
+    return _text(s).rstrip(" ")
+
+
+def concatenate(*s):
+    return "".join(map(_text, s))
+
+
+def char_ebcdic(n):
+    return bytes([n - 1 if 1 <= _integer(n) <= 256 else 0]).translate(_OF_EBCDIC).decode("latin-1")
+
+
+def ord_ebcdic(s):
+    return _TO_EBCDIC[ord(_text(s)[:1] or " ")] + 1
+
+
+def char(n):
+    return chr(n - 1) if 1 <= _integer(n) <= 256 else "\0"
+
+
+def length(s):
+    return len(_text(s))
+
+
+def ord_(s):
+    return ord(_text(s)[:1] or " ") + 1
+
+
+BLANKS = " \t\n\v\f\r"
+BINARY_LIMIT = 2**63
+BINARY_ROOM = 38  # int_digits + scale that the caller gives for a binary or packed field
+
+
+def _digit(c: str) -> bool:
+    return "0" <= c <= "9"
+
+
+def _split_sign(s: str) -> tuple[bool, str]:
+    text = s.lstrip(BLANKS)
+    return text[:1] == "-", text[1:] if text[:1] in ("+", "-") else text
+
+
+def _is_plain(text: str) -> bool:
+    """Digits, spaces, commas and one point at most."""
+    return text.count(".") <= 1 and all(_digit(c) or c in BLANKS + ",." for c in text)
+
+
+def _fill(text: str, whole: int, scale: int) -> int:
+    """The digits of a field of whole + scale positions, as one integer.
+
+    The digits before the point are aligned on the units. Filling ends with the last position;
+    measured: a foreign character met on the way gives zero, one met before the first position
+    or after the last is not seen.
+    """
+    room = whole + scale
+    place = whole - sum(map(_digit, text.partition(".")[0]))
+    value, pointed = 0, False
+    for c in text:
+        if place >= room:
+            break
+        if _digit(c):
+            if place >= 0:
+                value += int(c) * 10 ** (room - 1 - place)
+            place += 1
+        elif c == "." and not pointed:
+            pointed = True
+        elif c not in BLANKS + "," and place >= 0:
+            return 0
+    return value
+
+
+def text_to_num(s: str, int_digits: int, scale: int) -> int | Decimal:
+    if type(s) is str and len(s) == int_digits < 19 and not scale and s.isascii() and s.isdigit():
+        return int(s)
+    s = _pointed(s)
+    if W.ws._ibm and not (s and all(map(_digit, s))):
+        raise CobolError("text that is not made of digits")
+    negative, text = _split_sign(s)
+    value = _fill(text, int_digits, scale)
+    if negative and value == 0:
+        raise CobolError("negative zero")
+    if int_digits + scale != BINARY_ROOM or W.ws._ibm:
+        return _dec(-value if negative else value, scale)
+    if _is_plain(text):
+        whole = "".join(filter(_digit, text.partition(".")[0]))
+        if int(whole or "0") * 10**scale >= BINARY_LIMIT:
+            raise CobolError("more digits than a binary field reads exactly")
+    elif value:
+        raise CobolError("text that a binary field may read as zero")
+    return _dec(-value if negative else value, scale)
+
+
+def _unedit(s: str) -> int | Decimal:
+    s = _pointed(s)
+    digits = "".join(filter(_digit, s))
+    decimals = sum(map(_digit, s.partition(".")[2]))
+    value = int(digits or "0")
+    negative = "-" in s or "C" in s  # measured: DB does not count
+    if value and "." in s and not decimals:
+        raise CobolError("point without decimals: the PICTURE would be needed")
+    if negative and value == 0:
+        raise CobolError("negative zero")
+    return _dec(-value if negative else value, decimals)
+
+
+def unedit(s):
+    v = _unedit(s)
+    if W.ws._ibm and "D" in s:  # DB is a negative sign too
+        if v == 0:
+            raise CobolError("negative zero")
+        return -v
+    if W.ws._ibm and not any(map(_digit, s)):
+        raise CobolError("edited field without digits")
+    return v
+
+
+DIGITS_MAX = 38
+
+
+class _Reader:
+    """Reads a NUMVAL argument one character at a time."""
+
+    def __init__(self, money: bool) -> None:
+        self.money = money
+        self.value = self.decimals = self.count = 0
+        self.started = self.gap = self.pointed = False
+        self.signed = self.negative = self.closed = False
+
+    def take(self, c: str) -> bool:
+        """Read one character; False when it cannot stand there."""
+        if c == " ":
+            self.gap = self.started
+        elif _digit(c) and not self.gap and self.count < DIGITS_MAX:
+            self.count, self.started = self.count + 1, True
+            if not self.closed:
+                self.value = self.value * 10 + int(c)
+                self.decimals += self.pointed
+        elif c == "." and not self.gap and not self.pointed:
+            self.pointed = self.started = True
+        elif c in "+-" and not self.signed:
+            self.signed, self.negative = True, c == "-"
+        else:
+            return self.money and self._takes_money(c)
+        return True
+
+    def _takes_money(self, c: str) -> bool:
+        if c == "$":
+            return not self.started
+        return c == "," and self.count > 0 and not self.gap and not self.pointed
+
+    def close(self, more: bool) -> None:
+        """Read CR or DB. Measured: at the very end of the text it leaves the number positive,
+        and the digits that follow it are checked but not read."""
+        self.signed, self.negative, self.closed = True, more, True
+
+
+def _read(s: str, money: bool) -> tuple[int, _Reader]:
+    """The position of the first fault, 0 when there is none, and what was read."""
+    r, i = _Reader(money), 0
+    while i < len(s):
+        if s[i] in "CD" and r.started and not r.signed:
+            if s[i + 1 : i + 2] != {"C": "R", "D": "B"}[s[i]]:
+                return i + 2, r
+            i += 1
+            r.close(i + 1 < len(s))
+        elif not r.take(s[i]):
+            return i + 1, r
+        i += 1
+    if r.count:
+        return 0, r
+    return len(s) + (s[-1:] != "$"), r
+
+
+def _value(r: _Reader) -> int | Decimal:
+    """Measured: the zeros that end the decimals are dropped."""
+    n, s = r.value, r.decimals
+    while s and n % 10 == 0:
+        n, s = n // 10, s - 1
+    return _dec(-n if r.negative else n, s)
+
+
+# IBM mode: the two formats of the manuals, [sign] [$] number and [$] number [sign, CR or DB],
+# with spaces between the parts and commas between digits only. Phases of the reading:
+START, SIGNED, MONEY, WHOLE, COMMA, DECIMALS, GAP, CLOSED = range(8)
+IBM_EXACT = 15  # digits that the default ARITH(COMPAT) converts exactly
+IBM_DIGITS = 18  # digits that it allows
+
+
+def _ibm_phase(phase: int, c: str, count: int, signed: bool, money: bool) -> int | None:
+    """The phase after `c` ("C" stands for CR or DB), None when `c` cannot stand there."""
+    read = count > 0 and phase in (WHOLE, DECIMALS, GAP)
+    if c == " ":
+        return phase if phase in (START, SIGNED, MONEY, CLOSED) else GAP if read else None
+    if _digit(c):
+        return DECIMALS if phase == DECIMALS else WHOLE if phase < DECIMALS else None
+    if c == ".":
+        return DECIMALS if phase <= WHOLE else None
+    if c in "+-" and phase == START:
+        return SIGNED
+    if c in "+-C":
+        return CLOSED if read and not signed else None
+    if money and c == "$":
+        return MONEY if phase <= SIGNED else None
+    return COMMA if money and c == "," and phase == WHOLE else None
+
+
+def _read_ibm(s: str, money: bool) -> tuple[int, _Reader]:
+    """As _read, by the formats above."""
+    r, phase, i = _Reader(money), START, 0
+    while i < len(s):
+        c = "C" if s[i : i + 2] in ("CR", "DB") else s[i] if s[i] != "C" else "?"
+        after = _ibm_phase(phase, c, r.count, r.signed, money)
+        if after is None:
+            if any(x in s.upper() and x not in s for x in ("CR", "DB")):
+                raise CobolError("CR or DB in lower case: the IBM rule was not established")
+            return i + 1, r
+        phase = after
+        if _digit(c):
+            r.count, r.value = r.count + 1, r.value * 10 + int(c)
+            r.decimals += phase == DECIMALS
+        elif c in "+-C":
+            r.signed, r.negative = True, c != "+"
+        i += 2 if c == "C" else 1
+    if r.count > IBM_DIGITS:
+        raise CobolError("more digits than ARITH(COMPAT) allows")
+    return 0 if r.count and phase != COMMA else len(s) + 1, r
+
+
+def _ibm_number(s: str, money: bool) -> int | Decimal:
+    fault, r = _read_ibm(s, money)
+    if fault:
+        raise CobolError("NUMVAL of a text that is not a number")
+    if r.count > IBM_EXACT:
+        raise CobolError("more digits than ARITH(COMPAT) converts exactly")
+    return _value(r)
+
+
+def numval(s: str) -> int | Decimal:
+    s = _pointed(s)
+    if W.ws._ibm:
+        return _ibm_number(s, False)
+    fault, r = _read(s, False)
+    return 0 if fault else _value(r)
+
+
+def numval_c(s: str) -> int | Decimal:
+    s = _pointed(s)
+    if W.ws._ibm:
+        return _ibm_number(s, True)
+    fault, r = _read(s, True)
+    if fault and not s.strip(" $"):
+        return 0  # measured: an amount left blank is zero
+    if fault:
+        raise CobolError("NUMVAL-C of a text that is not an amount")
+    return _value(r)
+
+
+def test_numval(s: str) -> int:
+    s = _pointed(s)
+    if not W.ws._ibm:
+        return _read(s, False)[0]
+    fault, _ = _read_ibm(s, False)
+    # IBM, APAR PH12484: a text without any digit is reported after its end
+    return len(s) + 1 if fault and not any(map(_digit, s)) else fault
+
+
+def numval_c_error(s: str) -> int:
+    s = _pointed(s)
+    return int((_read_ibm(s, True) if W.ws._ibm else _read(s, True))[0] != 0)
+
+
+def is_numeric(s):
+    s = _text(s)
+    return bool(s or not W.ws._ibm) and all("0" <= c <= "9" for c in s)
+
+
+def is_class(s, chars):
+    """SPECIAL-NAMES CLASS: all the characters are among `chars`."""
+    return all(c in chars for c in _text(s))
+
+
+def edit_text(v, mask):
+    """MOVE to an alphanumeric-edited field: `mask` is its picture, where B, 0 and / are inserted."""
+    s = iter(_fit(v, sum(c not in "B0/" for c in mask)).decode("latin-1"))
+    return "".join(" " if c == "B" else c if c in "0/" else next(s) for c in mask)
+
+
+def is_alpha(s):
+    return all(c == " " or "a" <= c <= "z" or "A" <= c <= "Z" for c in _text(s))
+
+
+def is_upper(s):
+    return all(c == " " or "A" <= c <= "Z" for c in _text(s))
+
+
+def is_lower(s):
+    return all(c == " " or "a" <= c <= "z" for c in _text(s))
+
+
+# -- program state ------------------------------------------------------------------------------------
+class _World:
+    ws: "Any" = None  # the storage of the program that runs
+    paras = []
+    now = date = None  # the instant of the run, and FUNCTION CURRENT-DATE
+    outside = None  # what answers EXEC SQL and EXEC CICS
+    terminal = None  # what answers a DISPLAY or an ACCEPT with a position (terminal.py)
+    line = b""  # the screen line in progress: see _Screen
+    whole = True  # is the start of that line still in `line`?
+    arg = 0  # the last argument of the command line that was read
+
+
+W = _World()
+
+
+def is_numeric_field(loc):
+    k = loc.info.kind
+    if isinstance(k, Num) and k.usage == "comp3":
+        h = W.ws._mem[loc.off : loc.off + k.size].hex()
+        return h[:-1].isdigit() and h[-1] in ("cd" if k.signed else "f")
+    try:
+        _get_num(k, W.ws._mem[loc.off : loc.off + k.size])
+        return True
+    except CobolError:
+        return False
+
+
+def _now():
+    """The clock is read once: a run sees a single instant."""
+    if W.now is None:
+        W.now = time.localtime()
+    return W.now
+
+
+def clock(u):
+    t = _now()
+    return {
+        "DATE8": time.strftime("%Y%m%d", t),
+        "DATE6": time.strftime("%y%m%d", t),
+        "DAY7": time.strftime("%Y%j", t),
+        "DAY5": time.strftime("%y%j", t),
+        "TIME": time.strftime("%H%M%S", t) + "00",
+        "DAY-OF-WEEK": str(t.tm_wday + 1),
+    }[u]
+
+
+def environment(name):
+    return os.environ.get(name.rstrip(" ")) or " "
+
+
+def command_line():
+    return " ".join(sys.argv[1:]) or " "
+
+
+def argument_count():
+    return len(sys.argv) - 1
+
+
+def accept_argument(loc):
+    """ACCEPT ... FROM ARGUMENT-VALUE: the next argument; without any, the field is unchanged."""
+    W.arg += 1
+    if W.arg < len(sys.argv):
+        _put_text(loc, sys.argv[W.arg])
+
+
+def argument_position(n):
+    """DISPLAY n UPON ARGUMENT-NUMBER: the argument that the next ACCEPT ... FROM ARGUMENT-VALUE gives."""
+    if 0 <= _integer(n) < len(sys.argv):
+        W.arg = n - 1
+
+
+RAND_MAX = 2**31 - 1
+
+
+def _rand_seed(seed):
+    """Last 31 terms of the additive generator x[i] = x[i-3] + x[i-31] mod 2**32, oldest first."""
+    x = [seed or 1]
+    while len(x) < 31:
+        x.append(16807 * x[-1] % RAND_MAX)
+    x = x[3:] + x[:3]
+    for _ in range(310):
+        x = _rand_next(x)
+    return x
+
+
+def _rand_next(x):
+    return x[1:] + [(x[28] + x[0]) % 2**32]
+
+
+_rand = []
+
+
+def draw(loc, seed):
+    """Store the next integer of the sequence in loc, restarting it when a seed is given."""
+    global _rand
+    if seed is not None:
+        n, s = _num(seed)
+        whole = max(0, _chop(n, 10**s))
+        if whole >= RAND_MAX:
+            raise CobolError("RANDOM seed too large")
+        _rand = _rand_seed(whole)
+    elif not _rand:
+        _rand = _rand_seed(1)
+    _rand = _rand_next(_rand)
+    _put_int(loc, _rand[-1] >> 1)
+
+
+def drawn(n):
+    """n / (2**31 - 1) as the nearest binary64 number, written out exactly."""
+    if n == 0:
+        return 0
+    m, e = n, 0
+    while m < RAND_MAX * 2**52:
+        m, e = 2 * m, e + 1
+    q, r = divmod(m, RAND_MAX)
+    if 2 * r > RAND_MAX:  # RAND_MAX is odd: no tie
+        q += 1
+    return _dec(*_tidy(q * 5**e, e))
+
+
+def sleep(n, per_second):
+    """C$SLEEP, CBL_OC_NANOSLEEP"""
+    sys.stdout.flush()
+    time.sleep(max(0, float(n) / per_second))
+
+
+#: commands that touch no file, and the characters that would let another command run
+_NO_FILES = {"clear", "cls", "color", "echo", "pause", "printf", "sleep", "stty", "tput"}
+_SHELL = set("<>|&;`$()\n")
+
+
+def _put_end(loc, n):
+    """The end of a command, cut to the digits of the field as by MOVE."""
+    if loc.info.kind.usage in ("comp5", "index"):
+        _put_int(loc, n)
+    else:
+        W.ws._store(loc.info, loc.off, "value", n)
+
+
+def run_command(loc, command):
+    """CALL "SYSTEM": runs a shell command, and stores in loc how it ended, as wait() says it (256 times the exit code)."""
+    c = _text(command).rstrip(" \0")
+    if not c:
+        _put_end(loc, 1)
+        return
+    if len(c) > 4096 or "\0" in c:
+        raise CobolError("shell command")
+    if c.lstrip(" ").partition(" ")[0] not in _NO_FILES or _SHELL & set(c):
+        if any(f.mode not in (None, "locked") for f in W.ws._files.values()):
+            raise CobolError("shell command while a file is open")
+    if not W.whole:
+        raise CobolError("shell command in the middle of a long screen line")
+    sys.stdout.flush()
+    if W.terminal:
+        W.terminal.leave()
+    _put_end(loc, os.system(c.encode("latin-1")))
+    if W.terminal:
+        W.terminal.back()
+
+
+def bind(name, loc):
+    W.ws._bind(name, loc)
+
+
+def unbind(name):
+    """The CALL has no argument for the LINKAGE item `name`."""
+    for i in W.ws._linked[name][0]:
+        i.end = None
+
+
+def current_date():
+    if W.date is None:
+        W.date = time.strftime("%Y%m%d%H%M%S", _now()) + "00" + time.strftime("%z", _now())
+    return W.date
+
+
+class _Screen:
+    """Standard output. As with GnuCOBOL, a line in progress only goes out at its end, or when a terminal waits for an
+    answer: a shell command run in the meantime writes before it."""
+
+    @staticmethod
+    def write(b):
+        _no_terminal()
+        b = W.line + b
+        end = b.rfind(b"\n") + 1
+        W.whole = W.whole or end > 0
+        if len(b) - end > 1000:  # the buffer of the C library would soon be full
+            W.whole, end = False, len(b)
+        sys.stdout.buffer.write(b[:end])
+        W.line = b[end:]
+
+    @staticmethod
+    def flush():
+        sys.stdout.buffer.write(W.line)
+        W.line = b""
+        sys.stdout.flush()
+
+
+def _print(s):
+    _Screen.write(s.encode("latin-1"))
+
+
+def _no_terminal():
+    if W.terminal and W.terminal.window:
+        raise CobolError("a statement for lines while a screen is shown")
+
+
+def _question():
+    """Before the program waits for a line: a person must see the question."""
+    _no_terminal()
+    if W.line and sys.stdout.isatty():
+        _Screen.flush()
+
+
+def display(*v):
+    try:
+        s = "".join(v)
+    except TypeError:  # a figurative constant
+        s = "".join(map(_text, v))
+    _print(s + "\n")
+
+
+def display_error(*v):
+    _no_terminal()
+    sys.stdout.flush()
+    sys.stderr.buffer.write(("".join(map(_text, v)) + "\n").encode("latin-1"))
+    sys.stderr.flush()
+
+
+def display_no_advancing(*v):
+    _print("".join(map(_text, v)))
+
+
+def _put_text(loc, s):
+    """MOVE of characters to any elementary field or group."""
+    k = loc.info.kind
+    if k is None or isinstance(k, Text):
+        W.ws._store(loc.info, loc.off, "raw" if k is None else "value", s or " ")
+    elif isinstance(k, Num):
+        i = k.digits - k.scale if k.usage in _ZONED else 38 - k.scale
+        empty = "0" if W.ws._ibm and k.usage in _ZONED else " "
+        W.ws._store(loc.info, loc.off, "value", text_to_num(s or empty, i, k.scale))
+    else:
+        raise CobolError("text into an edited field")
+
+
+def _put_int(loc, n):
+    """A counter or a position. GnuCOBOL and IBM do not say, or not alike, what is left of one that is too large."""
+    if not _fits(loc.info.kind, n * 10**loc.info.kind.scale):
+        raise CobolError("counter over its PICTURE")
+    W.ws._store(loc.info, loc.off, "value", n)
+
+
+def _get_int(loc):
+    v = W.ws._load(loc.info, loc.off, "value")
+    if type(v) is not int:
+        raise CobolError("integer expected")
+    if abs(v) >= 2**31:
+        raise CobolError("counter over 2^31")
+    return v
+
+
+def accept(loc):
+    _question()
+    line = sys.stdin.buffer.readline().decode("latin-1")
+    line = line[:-1] if line.endswith("\n") else line or " "
+    k = loc.info.kind
+    if isinstance(k, Num) and k.usage in _ZONED:
+        line = line[: k.size]
+    _put_text(loc, line)
+
+
+def accept_raw(loc):
+    """IBM: the characters of an 80-byte record, not converted."""
+    if loc.info.size > 80:
+        raise CobolError("ACCEPT of more than 80 characters")
+    _question()
+    line = sys.stdin.buffer.readline().rstrip(b"\n")
+    W.ws._mem[loc.off : loc.off + loc.info.size] = line[: loc.info.size].ljust(loc.info.size)
+
+
+def accept_omitted():
+    """ACCEPT OMITTED: waits for the end of a line."""
+    _question()
+    sys.stdin.buffer.readline()
+
+
+class Passed:
+    """An argument of a command: its bytes, and the field they come from (None for a literal or an expression)."""
+
+    def __init__(self, data, info=None):
+        self.data, self.info = data, info
+
+
+def exchange(command, n, *args):
+    """EXEC SQL, EXEC CICS, full-screen statements: sends a command with its `n` first arguments to `W.outside`, and fills the others with the
+    answer. Returns True if the program ends there. `W.outside.ask(command, arguments, areas)` returns
+    (ends, [bytes or None for each area]). It is made by the
+    `module:function` named in the environment variable COBOLEAN_OUTSIDE, unless the caller has set it."""
+    given = []
+    for a in args[:n]:
+        if isinstance(a, Loc):
+            given.append(Passed(bytes(W.ws._mem[a.off : a.off + a.info.size]), a.info))
+        elif isinstance(a, str):
+            given.append(Passed(a.encode("latin-1")))
+        elif type(a) is int:
+            given.append(Passed(b"%d" % a))
+        else:
+            raise CobolError("argument of a command")
+    if command.startswith("SCREEN "):
+        try:
+            W.terminal = W.terminal or importlib.import_module("terminal").Terminal()
+        except ImportError as e:  # not beside the program, or no curses, as on Windows
+            raise CobolError(f"no terminal for a full screen ({e})") from None
+    elif W.outside is None:
+        name = os.environ.get("COBOLEAN_OUTSIDE")
+        if not name:
+            raise CobolError("no answer to a command")
+        module, _, factory = name.partition(":")
+        W.outside = getattr(importlib.import_module(module), factory)()
+    world: Any = W.terminal if command.startswith("SCREEN ") else W.outside
+    ends, areas = world.ask(command, given, [a.info for a in args[n:]])
+    if len(areas) != len(args) - n:
+        raise CobolError("answer to a command")
+    for a, b in zip(args[n:], areas, strict=False):
+        if b is not None:
+            if len(b) > a.info.size:
+                raise CobolError("answer longer than the field")
+            W.ws._mem[a.off : a.off + len(b)] = b
+    return ends
+
+
+def past_end():
+    """IBM: a main program that runs past its last statement is terminated (IGZ0037S)."""
+    raise FatalError("the program ran past its last statement")
+
+
+def call_unknown():
+    """CALL of a name that is not among the literals of the source."""
+    raise CobolError("CALL of a program whose name is not in the source")
+
+
+def call_external(name):
+    """CALL of a program that was not translated: GnuCOBOL stops when it does not find it.
+    To run the program for real, replace this call by the Python function that does the work."""
+    raise FatalError(f"program {name!r} not found")
+
+
+def reset(*names):
+    """The initial values again (CANCEL, INITIAL, LOCAL-STORAGE)."""
+    for n in names:
+        W.ws._init(W.ws._tops[n], W.ws._items[n].off, True)
+
+
+def initialize(loc):
+    st = W.ws
+
+    def go(info, off):
+        k = info.kind
+        if k is None:
+            o = off
+            for c in info.children:
+                if c.redefines:
+                    continue
+                ci = st._items[c.name]
+                for _ in range(max(1, c.occurs)):
+                    go(ci, o)
+                    o += ci.size
+        elif info.name[:7] == "filler_":
+            pass
+        elif isinstance(k, Text):
+            st._mem[off : off + k.size] = b" " * k.size
+        else:
+            st._put(k, off, 0, "value")
+
+    go(loc.info, loc.off)
+
+
+# STRING / UNSTRING / INSPECT ------------------------------------------------------------------------
+def string_into(dst, ptr, *parts):
+    return _string(dst.off, dst.info.size, ptr, parts)
+
+
+def string_into_part(dst, start, length, ptr, *parts):
+    """STRING ... INTO field(start:length)."""
+    part(W.ws._load(dst.info, dst.off, "text"), start, length)
+    return _string(dst.off + start - 1, length, ptr, parts)
+
+
+def _string(at, size, ptr, parts):
+    first = off = 0 if ptr is None else _get_int(ptr) - 1
+    if not 0 <= off < size:
+        return False
+    ok, taken = True, []
+    for s, d in zip(parts[::2], parts[1::2], strict=False):
+        s = _text(s)
+        if d is not None:
+            i = s.find(_text(d))
+            s = s if i < 0 else s[:i]
+        t = s[: size - off]
+        taken.append(t)
+        off += len(t)
+        if len(t) < len(s):
+            ok = False
+            break
+    W.ws._mem[at + first : at + off] = "".join(taken).encode("latin-1")
+    if ptr is not None:
+        _put_int(ptr, off + 1)
+    return ok
+
+
+def unstring(src, ptr, tally, ndelims, *rest):
+    src = _text(src)
+    dl = [(rest[2 * i], _text(rest[2 * i + 1])) for i in range(ndelims)]
+    into = rest[2 * ndelims :]
+    off = 0 if ptr is None else _get_int(ptr) - 1
+    if not 0 <= off < len(src):
+        return False
+    n = 0
+    for k in range(0, len(into), 3):
+        dst, dlm, cnt = into[k : k + 3]
+        if off >= len(src):
+            break
+        if not dl:
+            kd = dst.info.kind
+            w = min(kd.digits if isinstance(kd, Num) and kd.usage in ("sepT", "sepL") else dst.info.size, len(src) - off)
+            piece, found = src[off : off + w], None
+            off += w
+        else:
+            found, end = None, len(src)
+            for al, d in dl:
+                p = src.find(d, off, end + len(d) - 1)  # only before the delimiter already found: at the same place, the first one wins
+                if p >= 0:
+                    found, every, end = d, al, p
+            piece, off = src[off:end], end
+            if found is not None:
+                off += len(found)
+                while every and src.startswith(found, off):
+                    off += len(found)
+        _put_text(dst, piece)
+        n += 1
+        if dlm is not None:
+            if found is not None:
+                _put_text(dlm, found)
+            elif isinstance(dlm.info.kind, Num):
+                _put_int(dlm, 0)
+            else:
+                W.ws._store(dlm.info, dlm.off, "raw", " ")
+        if cnt is not None:
+            _put_int(cnt, len(piece))
+    if tally is not None:
+        _put_int(tally, _get_int(tally) + n)
+    if ptr is not None:
+        _put_int(ptr, off + 1)
+    return off >= len(src)
+
+
+def _bounds(s, before, after):
+    a, b = 0, len(s)
+    if before is not None:
+        i = s.find(_text(before))
+        b = b if i < 0 else i
+    if after is not None:
+        i = s.find(_text(after), a, b)
+        a = b if i < 0 else i + len(_text(after))
+    return a, b
+
+
+def trailing(s: str, taken: list[bool], pattern: str, start: int, end: int) -> list[int]:
+    """Where `pattern` stands, repeated, at the end of s[start:end].
+
+    Positions marked in `taken` belong to an earlier clause: an occurrence there is passed over,
+    one character at a time, without being kept. The positions kept are marked in turn.
+
+    Measured: when the repeated pattern reaches the beginning of the area, the compiled program
+    compares once more, before the area, unless exactly one character is missing there. What it
+    finds depends on the neighbouring memory, so a comparison that could succeed stops here.
+    """
+    size = len(pattern)
+    if end - start < size:
+        return []
+    kept, at = [], end - size
+    while at >= start and s[at : at + size] == pattern:
+        if any(taken[at : at + size]):
+            at -= 1
+        else:
+            kept.append(at)
+            at -= size
+    if at < start - 1 and _may_match(s, pattern, at):
+        raise CobolError("INSPECT TRAILING whose pattern fills the area")
+    for i in kept:
+        taken[i : i + size] = [True] * size
+    return kept
+
+
+def _may_match(s: str, pattern: str, at: int) -> bool:
+    """Could `pattern` stand at `at`, the characters before the text being unknown?"""
+    return all(i < 0 or s[i] == c for i, c in enumerate(pattern, at))
+
+
+def _matches(s, mark, mode, pat, a, b):
+    """Positions where `pat` is found and not yet marked (marks them)."""
+    n, out = len(pat), []
+    if n > b - a:
+        return out
+    if mode == "characters":
+        out = [i for i in range(a, b) if not mark[i]]
+        mark[a:b] = [True] * (b - a)
+        return out
+    if mode == "trailing":
+        return trailing(s, mark, pat, a, b)
+    i = a
+    while i + n <= b:
+        if s[i : i + n] == pat:
+            if not any(mark[i : i + n]):
+                mark[i : i + n] = [True] * n
+                out.append(i)
+                i += n - 1
+                if mode == "first":
+                    break
+        elif mode == "leading":
+            break
+        i += 1
+    return out
+
+
+def inspect_tally(what, *args):
+    """`what`: a field, or a text (reference modification, function)."""
+    s = what if isinstance(what, str) else W.ws._load(what.info, what.off, "text")
+    mark = [False] * len(s)
+    for k in range(0, len(args), 5):
+        cnt, mode, pat, before, after = args[k : k + 5]
+        a, b = _bounds(s, before, after)
+        n = len(_matches(s, mark, mode, "" if pat is None else _text(pat), a, b))
+        if n:
+            _put_int(cnt, _get_int(cnt) + n)
+
+
+def _replace(s, args):
+    mark, out = [False] * len(s), list(s)
+    for k in range(0, len(args), 5):
+        mode, pat, by, before, after = args[k : k + 5]
+        a, b = _bounds(s, before, after)
+        pat = "" if pat is None else _text(pat)
+        if mode == "characters":
+            for i in _matches(s, mark, mode, "", a, b):
+                out[i] = _text(by)[0]
+            continue
+        if isinstance(by, ALL):
+            by = _fit(by, len(pat)).decode("latin-1")
+        if len(by) != len(pat):
+            raise CobolError("INSPECT REPLACING sizes")
+        for i in _matches(s, mark, mode, pat, a, b):
+            out[i : i + len(pat)] = by
+    return "".join(out).encode("latin-1")
+
+
+def inspect_replace(loc, *args):
+    s = W.ws._load(loc.info, loc.off, "text")
+    W.ws._mem[loc.off : loc.off + len(s)] = _replace(s, args)
+
+
+def inspect_replace_part(loc, start, length, *args):
+    """INSPECT of field(start:length)."""
+    s = part(W.ws._load(loc.info, loc.off, "text"), start, length)
+    a = loc.off + start - 1
+    W.ws._mem[a : a + length] = _replace(s, args)
+
+
+def _convert(s, frm, to, before, after):
+    frm = _text(frm)
+    to = _fit(to, len(frm)).decode("latin-1") if isinstance(to, ALL) else to
+    if len(frm) != len(to):
+        raise CobolError("INSPECT CONVERTING sizes")
+    a, b = _bounds(s, before, after)
+    table: dict[str, str] = {}
+    for x, y in zip(frm, to, strict=False):
+        table.setdefault(x, y)
+    return (s[:a] + "".join(table.get(c, c) for c in s[a:b]) + s[b:]).encode("latin-1")
+
+
+def inspect_convert(loc, frm, to, before, after):
+    s = W.ws._load(loc.info, loc.off, "text")
+    W.ws._mem[loc.off : loc.off + len(s)] = _convert(s, frm, to, before, after)
+
+
+def inspect_convert_part(loc, start, length, frm, to, before, after):
+    """INSPECT of field(start:length)."""
+    s = part(W.ws._load(loc.info, loc.off, "text"), start, length)
+    a = loc.off + start - 1
+    W.ws._mem[a : a + length] = _convert(s, frm, to, before, after)
+
+
+def sort_table(first, n, *keys):
+    """SORT of a table; `first`: its first element. The sort is stable, as the qsort of the GNU C library."""
+    z, a, mem = first.info.size, first.off, W.ws._mem
+    rows = [bytes(mem[a + i * z : a + i * z + z]) for i in range(n)]
+    for i in range(len(keys) - 2, -1, -2):
+        rows.sort(key=_key_of(keys[i + 1], a), reverse=keys[i] == "desc")
+    mem[a : a + n * z] = b"".join(rows)
+
+
+# files ----------------------------------------------------------------------------------------------
+class FatalError(CobolError):
+    """An I/O error that nobody handles: GnuCOBOL stops the program."""
+
+
+def _status(f, code, handled=""):
+    """`handled`: the class of errors that the statement handles (1: AT END, 2: INVALID KEY)."""
+    f.code = code
+    if f.status:
+        info = W.ws._items[f.status]
+        if info.size == 2 and info.end is not None:
+            W.ws._mem[info.off : info.off + 2] = code.encode()
+        else:
+            W.ws._store(info, info.off, "raw", code)
+    elif code[0] not in "0" + handled and not f.declared:
+        if W.ws._ibm and f.org == "indexed" and (f.mode in (None, "locked") or code == "41"):
+            raise CobolError("error on a closed VSAM file")  # IBM does not always stop there
+        raise FatalError("file status " + code)
+    return code[0] == "0"
+
+
+def at_end(name):
+    return _file(name).code[0] == "1"
+
+
+def invalid_key(name):
+    return _file(name).code[0] == "2"
+
+
+def failed(name):
+    return _file(name).code[0] != "0"
+
+
+def opened_as(name, mode):
+    return _file(name).opened == mode
+
+
+def several_files():
+    """An error on the last file of OPEN or CLOSE a b c, with USE procedures: GnuCOBOL runs one procedure per file."""
+    raise CobolError("error on a statement about several files")
+
+
+def file_error(name):
+    """No USE procedure for this error: it stops the program, unless the file has a FILE STATUS."""
+    f = _file(name)
+    if not f.status and f.code[0] != "0":
+        raise FatalError("file status " + f.code)
+
+
+def _file(name):
+    return W.ws._files[name]
+
+
+def _area(f):
+    return W.ws._items[f.record]
+
+
+def _path(s):
+    """File named by ASSIGN. It stops if GnuCOBOL would find the name of the file in an environment variable.
+
+    Two spellings of one path give the same text. A path that the model cannot place stops."""
+    if any(not " " <= c <= "~" for c in s):
+        raise CobolError("file name with a character outside printable ASCII")
+    parts = s.replace("\\", "/").split("/")
+    root = "/" if parts[0] == "" else ""
+    if parts[-1] in ("", ".", ".."):
+        raise CobolError("path without a file name")
+    first = "" if parts[0] in (".", "..") else parts[0].replace(".", "_")
+    for v in ("DD_" + first, "dd_" + first, first, "COB_FILE_PATH"):
+        if parts[0] and (first or v == "COB_FILE_PATH") and os.environ.get(v):
+            raise CobolError("the environment variable " + v + " changes the name of the file " + s)
+    parts = [p for p in parts if p not in ("", ".")]
+    if any(p.startswith("$") for p in parts):
+        raise CobolError("path that an environment variable can change")
+    climbs = 0
+    while parts[climbs] == "..":
+        climbs += 1
+    if ".." in parts[climbs:] or root and climbs:
+        raise CobolError("path with .. after its start")
+    if root and parts[0] == "dev":
+        raise CobolError("device")
+    return root + "/".join(parts)
+
+
+def _check_place(path, mode):
+    if os.path.isdir(path):
+        raise CobolError("open a directory")
+    folder = os.path.dirname(path)
+    while folder and folder != "/" and not os.path.exists(folder):
+        folder = os.path.dirname(folder)
+    if mode != "output" and folder and not os.path.isdir(folder):
+        raise CobolError("path through a file")
+
+
+def _make_empty(f, path):
+    if f.org == "indexed" and os.path.exists(path):
+        _Indexed(f, path, "input")  # it stops rather than destroy a file of another kind
+    open(path, "wb").close()
+
+
+def _open(name, mode, check):
+    f = _file(name)
+    handled = "" if check else "123456789"
+    if f.mode:
+        _status(f, "38" if f.mode == "locked" else "41", handled)
+        return
+    f.eof = f.bof = f.done = f.absent = f.newline = f.lost = False
+    f.first, f.last_key, f.opened = 2, None, mode
+    if f.assign in ("<stdin>", "<stdout>"):
+        if (mode == "input") != (f.assign == "<stdin>") or mode not in ("input", "output"):
+            _status(f, "30", handled)
+            return
+        f.handle, f.mode = sys.stdin.buffer if mode == "input" else _Screen, mode
+        _status(f, "00", handled)
+        return
+    if f.assign_to:
+        info = W.ws._items[f.assign_to]
+        path = W.ws._load(info, info.off, "text").rstrip(" \0")
+    else:
+        path = f.assign
+    if not path:
+        _status(f, "31", handled)
+        return
+    path = os.fsdecode(_path(path).encode("latin-1"))
+    _check_place(path, mode)
+    f.path, code = path, "00"
+    if mode == "output" and f.optional and f.org == "line" and not W.ws._ibm and not os.path.exists(path):
+        code = "05"
+    if not os.path.exists(path) and mode != "output":
+        if not f.optional:
+            _status(f, "35", handled)
+            return
+        code = "05"
+        if mode == "input":
+            f.handle, f.mode, f.absent = None, mode, True
+            _status(f, code, handled)
+            return
+    if mode == "io" and f.org == "line":
+        _status(f, "37", handled)
+        return
+    if not os.path.isdir(os.path.dirname(path) or "."):
+        if mode == "io":
+            raise CobolError("OPEN I-O of an optional file in a missing directory")
+        _status(f, "30", handled)
+        return
+    if any(
+        g is not f and g.mode not in (None, "locked") and not g.absent and g.path == path and (mode, g.mode) != ("input", "input") for g in W.ws._files.values()
+    ):
+        raise CobolError("two files open on the same path")
+    try:
+        if mode == "io" and code == "05" or f.org == "indexed" and (mode == "output" or code == "05"):
+            _make_empty(f, path)
+        if f.org == "indexed":
+            open(path, "rb" if mode == "input" else "r+b").close()  # the right to do so
+            f.handle = None
+            f.index = _Indexed(f, path, mode)
+        else:
+            f.handle = open(path, {"input": "rb", "output": "wb", "extend": "ab", "io": "r+b"}[mode])
+    except PermissionError:
+        _status(f, "30" if f.org == "indexed" else "37", handled)
+        return
+    except OSError:
+        raise CobolError("cannot open")
+    f.mode = mode
+    _status(f, code, handled)
+
+
+def open_input(name, check):
+    _open(name, "input", check)
+
+
+def open_output(name, check):
+    _open(name, "output", check)
+
+
+def open_extend(name, check):
+    _open(name, "extend", check)
+
+
+def open_io(name, check):
+    _open(name, "io", check)
+
+
+def _finish(f):
+    if f.org == "indexed":
+        if not f.absent and f.index.changed:
+            f.index.save()
+    elif f.handle:
+        if f.newline and f.assign != "<stdout>":  # the screen gets no end of line
+            f.handle.write(b"\n")
+        if f.assign[:1] != "<":
+            f.handle.close()
+    f.mode = None
+
+
+def _close(name, check, code="00", locked=False, stays=False):
+    f = _file(name)
+    f.done = False
+    if f.mode == "locked":
+        raise CobolError("CLOSE of a locked file")
+    if not f.mode:
+        _status(f, "42", "" if check else _ALL)
+        return
+    special = f.assign[:1] == "<"
+    if special or f.absent:
+        code = "00"
+    if not stays or special or f.absent:
+        _finish(f)
+        if locked and not special:
+            f.mode = "locked"
+    _status(f, code)
+
+
+def close(name, check=1):
+    _close(name, check)
+
+
+def close_lock(name, check=1):
+    """CLOSE ... LOCK: the program cannot open the file again."""
+    _close(name, check, locked=True)
+
+
+def close_no_rewind(name, check=1):
+    if _file(name).org == "indexed" and W.ws._ibm:
+        raise CobolError("CLOSE WITH NO REWIND of an indexed file")
+    _close(name, check, code="00" if _file(name).org == "indexed" else "07")
+
+
+def close_unit(name, check=1):
+    """CLOSE ... UNIT: nothing to change on a disk, the file stays open."""
+    _close(name, check, code="07", stays=True)
+
+
+def _depending(f, size):
+    if f.depending:
+        info = W.ws._items[f.depending]
+        W.ws._store(info, info.off, "value", size)
+
+
+def _header(f):
+    """The length before a record of variable size counts its own 4 bytes on IBM."""
+    return 4 if W.ws._ibm else 0
+
+
+def _read_next(f):
+    """The next record -> (status, record bytes, length)."""
+    size = _area(f).size
+    if f.org == "line":
+        if f.assign == "<stdin>":
+            _question()
+        line = f.handle.readline()
+        if not line.strip(b"\r"):  # carriage returns alone at the end of the file are no line
+            return "10", b"", 0
+        line = line.rstrip(b"\n").replace(b"\r", b"")[:size]
+        return "00", line.ljust(size), len(line)
+    if f.varying:
+        h = f.handle.read(4)
+        if len(h) not in (0, 4):
+            raise CobolError("short record")
+        if not h:
+            return "10", b"", 0
+        size = h[0] * 256 + h[1] - _header(f)
+        if size < 0:
+            raise CobolError("record descriptor")
+        if size > _area(f).size:
+            raise CobolError("record longer than its description")
+    b = f.handle.read(size)
+    if len(b) < size:
+        if b or f.varying:
+            raise CobolError("short record")
+        return "10", b"", 0
+    return "00", b.translate(_OF_EBCDIC) if W.ws._ibm else b, size
+
+
+def _read_common(f, back, handled):
+    f.done = False
+    if f.mode not in ("input", "io"):
+        return _status(f, "47", handled)
+    if f.absent:
+        if f.first == 0:
+            return _status(f, "46", handled)
+        f.first = 0
+        return _status(f, "10", handled)
+    if f.bof if back else f.eof:
+        return _status(f, "46", handled)
+    if f.lost:
+        raise CobolError("READ NEXT after a START or a READ that did not find its key")
+    if f.org == "indexed":
+        if f.first == 2 and f.index.changed and (back or f.bof):
+            raise CobolError("READ PREVIOUS and an update just after OPEN")
+        code, b, n = f.index.next(f, back)
+    else:
+        code, b, n = _read_next(f)
+    if code == "00":
+        info = _area(f)
+        W.ws._mem[info.off : info.off + len(b)] = b
+        f.first, f.done, f.eof, f.bof, f.length = 0, True, False, False, n
+        _depending(f, n)
+    elif code == "10":
+        if back:
+            f.bof = True
+        else:
+            f.eof = True
+    return _status(f, code, handled)
+
+
+def read(name):
+    return _read_common(_file(name), False, "")
+
+
+def read_at_end(name):
+    return _read_common(_file(name), False, "1")
+
+
+def read_previous(name, handled):
+    return _read_common(_file(name), True, "1" if handled else "")
+
+
+def read_key(name, k, handled):
+    """READ ... KEY IS the k-th key (0: RECORD KEY) of an indexed file."""
+    f = _file(name)
+    handled = "2" if handled else ""
+    f.done = False
+    if f.mode not in ("input", "io"):
+        return _status(f, "47", handled)
+    if f.absent:
+        code = "23" if f.first == 0 else "10"
+        f.first = 0
+        return _status(f, code, handled)
+    code, b = f.index.find(f, "eq", k, f.index.keys[k][1])
+    if code == "00":
+        info = _area(f)
+        W.ws._mem[info.off : info.off + info.size] = b
+        f.first, f.done, f.eof, f.bof = 0, True, False, False
+    f.lost = code != "00"
+    return _status(f, code, handled)
+
+
+def start(name, op, k, size, handled):
+    f = _file(name)
+    handled = "2" if handled else ""
+    f.done, f.first = False, 0
+    if f.mode not in ("input", "io") or f.access == "random":
+        return _status(f, "47", handled)
+    if f.absent:
+        return _status(f, "23", handled)
+    code, _ = f.index.find(f, op, k, size)
+    f.lost = code != "00"
+    f.eof, f.bof, f.first = f.lost and (f.eof or W.ws._ibm), False, 1
+    return _status(f, code, handled)
+
+
+def _writable(f):
+    return f.mode == "output" or f.mode == ("extend" if f.access == "sequential" else "io")
+
+
+def _write(f, rec, before=b"", after=b"\n", handled=""):
+    f.done = False
+    if not _writable(f):
+        return _status(f, "48", handled)
+    b = rec.encode("latin-1")
+    if f.depending:
+        info = W.ws._items[f.depending]
+        n = W.ws._load(info, info.off, "value")
+        if n < 0:
+            raise CobolError("negative record size")
+        b = b[:n]
+        if f.org != "line" and n < f.varying:
+            return _status(f, "44", handled)
+    if f.org == "indexed":
+        return _status(f, f.index.write(f, b), handled)
+    if W.ws._ibm and f.org == "sequential" and not before and not after:
+        b = b.translate(_TO_EBCDIC)  # a printed line stays readable
+    if f.org == "line":
+        f.handle.write(before + b.rstrip(b" ") + after)
+    elif f.varying:
+        f.handle.write(before + (len(b) + _header(f)).to_bytes(2, "big") + b"\0\0" + b + after)
+    else:
+        f.handle.write(before + b + after)
+    return _status(f, "00", handled)
+
+
+def write(name, rec):
+    f = _file(name)
+    if f.org == "line":
+        f.newline = f.newline and not _writable(f)
+    return _write(f, rec, after=b"\n" if f.org == "line" else b"")
+
+
+def write_or(name, rec):
+    """WRITE ... INVALID KEY"""
+    return _write(_file(name), rec, handled="2", after=b"")
+
+
+def _feed(n):
+    if n == "PAGE":
+        return b"\f"
+    if type(n) is not int or not 0 <= n < 65536:
+        raise CobolError("ADVANCING")
+    return b"\n" * n or b"\r"
+
+
+def write_after(name, rec, n):
+    f = _file(name)
+    f.newline = f.newline or _writable(f)
+    return _write(f, rec, _feed(n), b"")
+
+
+def write_before(name, rec, n):
+    f = _file(name)
+    f.newline = f.newline and not _writable(f)
+    return _write(f, rec, b"", _feed(n))
+
+
+def rewrite(name, rec, handled):
+    f = _file(name)
+    handled = "2" if handled else ""
+    done, f.done = f.done, False
+    if f.mode != "io":
+        return _status(f, "49", handled)
+    if f.access == "sequential" and not done:
+        return _status(f, "43", handled)
+    b = rec.encode("latin-1")
+    if f.org == "indexed":
+        return _status(f, f.index.rewrite(f, b), handled)
+    info = W.ws._items[f.depending] if f.depending else None
+    if f.length != len(b) or info and W.ws._load(info, info.off, "value") != len(b):
+        return _status(f, "44", handled)
+    f.handle.seek(-len(b), 1)
+    f.handle.write(b.translate(_TO_EBCDIC) if W.ws._ibm else b)
+    f.handle.seek(0, 1)
+    return _status(f, "00", handled)
+
+
+def delete(name, handled):
+    f = _file(name)
+    handled = "2" if handled else ""
+    done, f.done = f.done, False
+    if f.mode != "io":
+        return _status(f, "49", handled)
+    if f.access == "sequential" and not done:
+        return _status(f, "43", handled)
+    return _status(f, f.index.delete(f), handled)
+
+
+def _order(b):
+    """Characters as sort keys."""
+    return b.translate(_TO_EBCDIC) if W.ws._ibm else b
+
+
+class _Indexed:
+    """An indexed file: a dictionary by record key, and one sorted list per key. On disk: the
+    records in the order of their key. If there are alternate keys, the ranks of arrival, which order equal keys, come
+    after the last record: 4 bytes per record and key, then the number of alternate keys and `MARK`. A file without them,
+    loaded from elsewhere, is ranked in the order of its record key. On IBM the records are in EBCDIC."""
+
+    MARK = b"COBOLEAN"
+
+    def __init__(self, f, path, mode):
+        self.path = path
+        base = _area(f).off
+        self.keys = []  # (offset in the record, size, duplicates allowed)
+        for name, dup in [(f.key, False), *f.alt]:
+            i = W.ws._items[name]
+            self.keys.append((i.off - base, i.size, dup))
+        self.recs, self.order, self.count = {}, [[] for _ in self.keys], 0
+        size, alts = _area(f).size, len(f.alt)
+        if mode != "output":
+            with open(path, "rb") as h:
+                data = h.read()
+            n = int.from_bytes(data[-12:-8], "big") if data[-8:] == self.MARK else 0
+            ranked = n > 0
+            data = data[:-12] if ranked else data
+            if len(data) % (size + 4 * n):
+                raise CobolError("not an indexed file of cobolrt")
+            if ranked and n != alts and (alts or mode != "input"):
+                raise CobolError("indexed file with other alternate keys")
+            count = len(data) // (size + 4 * n)
+            before = None
+            for i in range(count):
+                t = count * size + 4 * n * i
+                ranks = [int.from_bytes(data[t + 4 * j : t + 4 * j + 4], "big") if ranked else i + 1 for j in range(alts)]
+                rec = data[i * size : i * size + size]
+                rec = rec.translate(_OF_EBCDIC) if W.ws._ibm else rec
+                p, stamps = self.key(rec, 0), [0, *ranks]
+                if before is not None and p <= before:
+                    raise CobolError("indexed file out of order")
+                before = p
+                self.recs[p] = rec, stamps
+                for k, s in enumerate(stamps):
+                    self.order[k].append((self.key(rec, k), s, p))
+                self.count = max(self.count, *stamps)
+            for x in self.order[1:]:
+                x.sort()
+        self.changed = False
+        self.place = 0  # where `last` was found by the last READ NEXT: often still true
+        self.ki, self.last, self.overtaken = 0, self.order[0][0] if self.order[0] else (b"", 0, b""), False
+
+    def key(self, rec, k):
+        o, n, _ = self.keys[k]
+        return _order(bytes(rec[o : o + n]))
+
+    def _add(self, rec, stamps):
+        p = self.key(rec, 0)
+        self.changed = True
+        self.recs[p] = rec, stamps
+        for k, s in enumerate(stamps):
+            bisect.insort(self.order[k], (self.key(rec, k), s, p))
+        self.count = max(self.count, *stamps)
+
+    def _drop(self, p):
+        self.changed = True
+        rec, stamps = self.recs.pop(p)
+        for k, s in enumerate(stamps):
+            x = self.order[k]
+            del x[bisect.bisect_left(x, (self.key(rec, k), s, p))]
+        return rec, stamps
+
+    def save(self):
+        with open(self.path, "wb") as h:
+            recs = [self.recs[p] for _, _, p in self.order[0]]
+            data = b"".join(rec for rec, _ in recs)
+            h.write(data.translate(_TO_EBCDIC) if W.ws._ibm else data)
+            if recs and len(self.keys) > 1:
+                h.write(b"".join(s.to_bytes(4, "big") for _, stamps in recs for s in stamps[1:]))
+                h.write((len(self.keys) - 1).to_bytes(4, "big") + self.MARK)
+
+    def _at(self, e):
+        self.last, self.overtaken = e, False
+        return "00", self.recs[e[2]][0]
+
+    def next(self, f, back):
+        x = self.order[self.ki]
+        if self.overtaken:
+            raise CobolError("READ NEXT after another record took the key")
+        if f.first == 2 and back or not x:
+            return "10", b"", 0
+        i = self.place
+        exact = i < len(x) and x[i] is self.last
+        if not exact:
+            i = bisect.bisect_left(x, self.last)
+            exact = i < len(x) and x[i] == self.last
+        if back:
+            i = len(x) - 1 if f.eof else i if f.first and exact else i - 1
+        else:
+            i = 0 if f.bof else i + 1 if exact and not f.first else i
+        if not 0 <= i < len(x):
+            return "10", b"", 0
+        self.place = i
+        b = self._at(x[i])[1]
+        return "00", b, len(b)
+
+    def find(self, f, op, k, size):
+        """START and READ KEY: the key in the record area, on its first `size` bytes."""
+        x, self.ki = self.order[k], k
+        at, n = _area(f).off + self.keys[k][0], self.keys[k][1]
+        v = _order(bytes(W.ws._mem[at : at + n]))[:size]
+        if op == "eq" and not k and size >= n:
+            return self._at((v, 0, v)) if v in self.recs else ("23", b"")
+        i = bisect.bisect_left(x, (v,))
+        same = i < len(x) and x[i][0][:size] == v
+        if op == "eq":
+            i = i if same else -1
+        elif op == "lt":
+            i -= 1
+        elif op == "le":
+            if same:
+                full = x[i][0]
+                while i + 1 < len(x) and x[i + 1][0] == full:
+                    i += 1
+            else:
+                i -= 1
+        elif op == "gt":
+            while i < len(x) and x[i][0][:size] == v:
+                i += 1
+        return self._at(x[i]) if 0 <= i < len(x) else ("23", b"")
+
+    def _taken(self, rec, p):
+        """Another record has the same value for a key without duplicates."""
+        for k in range(1, len(self.keys)):
+            if not self.keys[k][2]:
+                x, v = self.order[k], self.key(rec, k)
+                i = bisect.bisect_left(x, (v,))
+                while i < len(x) and x[i][0] == v:  # a file made elsewhere may already hold duplicates
+                    if x[i][2] != p:
+                        return True
+                    i += 1
+        return False
+
+    def _stamp(self, rec, k):
+        """-> (rank, is it a duplicate?)"""
+        if k == 0 or not self.keys[k][2]:
+            return 0, False
+        x, v = self.order[k], self.key(rec, k)
+        i = bisect.bisect_left(x, (v,))
+        self.count += 1
+        return self.count, i < len(x) and x[i][0] == v
+
+    def _put(self, rec, old=None):
+        """`old`: the record that this one replaces, with its ranks."""
+        stamps, dup = [], False
+        for k in range(len(self.keys)):
+            s, d = (old[1][k], False) if old and self.key(old[0], k) == self.key(rec, k) else self._stamp(rec, k)
+            stamps.append(s)
+            dup = dup or d
+        self._add(rec, stamps)
+        if self.ki and self.key(rec, self.ki) == self.last[0] and self.last not in self.order[self.ki]:
+            self.overtaken = True  # the last record read is gone, and this one has its key
+        return "02" if dup else "00"
+
+    def write(self, f, rec):
+        p = self.key(rec, 0)
+        if f.access == "sequential" and f.last_key is not None and f.last_key > p:
+            return "21"
+        f.last_key = p
+        if p in self.recs or self._taken(rec, None):
+            return "21" if f.access == "sequential" and f.mode == "output" else "22"
+        return self._put(rec)
+
+    def rewrite(self, f, rec):
+        p = self.key(rec, 0)
+        if f.access == "sequential" and p != self.last[2]:
+            raise CobolError("REWRITE with another key")
+        if f.access == "sequential" and not W.ws._ibm and not all(dup for _, _, dup in self.keys[1:]):
+            raise CobolError("sequential REWRITE with an alternate key without duplicates")  # GnuCOBOL 3.1.2 always fails
+        if self._taken(rec, p):
+            return "22"
+        if p not in self.recs:
+            return "23"
+        old, stamps = self.recs[p]
+        if not self.ki and all(self.key(old, k) == self.key(rec, k) for k in range(len(self.keys))):  # every list stays
+            self.changed, self.recs[p] = True, (rec, stamps)
+            return "00"
+        return self._put(rec, self._drop(p))
+
+    def delete(self, f):
+        info = _area(f)
+        p = self.last[2] if f.access == "sequential" else self.key(W.ws._mem[info.off : info.off + info.size], 0)
+        if p not in self.recs:
+            return "23"
+        self._drop(p)
+        return "00"
+
+
+# sort files -----------------------------------------------------------------------------------------
+def sort_begin(name):
+    f = _file(name)
+    f.recs, f.pos, f.eof = [], None, False
+
+
+def release(name, rec):
+    f = _file(name)
+    if f.recs is None or f.pos is not None:
+        raise CobolError("RELEASE outside SORT")
+    f.recs.append(rec.encode("latin-1").ljust(_area(f).size)[: _area(f).size])
+
+
+def _key_of(loc, base):
+    """The function that gives the sort key of a record."""
+    k, o = loc.info.kind, loc.off - base
+    end = o + loc.info.size
+    if isinstance(k, Num):
+        value = _value_of(k) or (lambda b: _get_num(k, b))
+        return lambda b: value(b[o:end])
+    return lambda b: _order(b[o:end])
+
+
+def sort_file(name, *keys):
+    """keys: "asc" or "desc", field, ... The sort is stable."""
+    f = _file(name)
+    for i in range(len(keys) - 2, -1, -2):
+        f.recs.sort(key=_key_of(keys[i + 1], _area(f).off), reverse=keys[i] == "desc")
+    f.pos = 0
+
+
+def return_(name):
+    f = _file(name)
+    if f.recs is None or f.pos is None or f.eof:
+        raise CobolError("RETURN outside SORT")
+    if f.pos == len(f.recs):
+        f.eof, f.code = True, "10"
+        return False
+    info = _area(f)
+    W.ws._mem[info.off : info.off + info.size] = f.recs[f.pos]
+    f.pos += 1
+    f.code = "00"
+    return True
+
+
+#: SORT ignores the errors of its USING and GIVING files
+_ALL = "123456789"
+
+
+def _sort_opened(g):
+    if W.ws._ibm and _file(g).code[0] != "0":
+        raise CobolError("SORT with a file that cannot be opened")
+
+
+def _status_field(g):
+    """GnuCOBOL leaves the FILE STATUS of the USING and GIVING files as it was -> what restores it."""
+    f = _file(g)
+    if W.ws._ibm or not f.status:
+        return lambda: None
+    info = W.ws._items[f.status]
+    old = W.ws._load(info, info.off, "text")
+    return lambda: W.ws._store(info, info.off, "raw", old)
+
+
+def _sort_area(f, rec):
+    """GnuCOBOL leaves the last record in the area of the files and of the sort."""
+    if not W.ws._ibm:
+        info = _area(f)
+        W.ws._mem[info.off : info.off + info.size] = rec.ljust(info.size)[: info.size]
+
+
+def sort_using(name, *files):
+    f = _file(name)
+    for g in files:
+        restore = _status_field(g)
+        _open(g, "input", 0)
+        _sort_opened(g)
+        while _read_common(_file(g), False, _ALL):
+            info = _area(_file(g))
+            release(name, W.ws._mem[info.off : info.off + info.size].decode("latin-1"))
+            _sort_area(f, f.recs[-1])
+        close(g, 0)
+        restore()
+
+
+def sort_giving(name, *files):
+    f, paths = _file(name), set()
+    for g in files:
+        if _file(g).newline and _file(g).mode:
+            raise CobolError("SORT GIVING to an open file after WRITE ADVANCING")
+        restore = _status_field(g)
+        _open(g, "output", 0)
+        _sort_opened(g)
+        g_file = _file(g)
+        if g_file.mode and g_file.path in paths:
+            raise CobolError("SORT GIVING twice to the same path")
+        if g_file.mode:
+            paths.add(g_file.path)
+        size = _area(g_file).size
+        for b in f.recs:
+            _write(g_file, b.ljust(size)[:size].decode("latin-1"), after=b"\n" if g_file.org == "line" else b"", handled=_ALL)
+        close(g, 0)
+        restore()
+        if f.recs:
+            _sort_area(g_file, f.recs[-1])
+    if f.recs:
+        _sort_area(f, f.recs[-1])
+    sort_end(name)
+
+
+def sort_end(name):
+    _file(name).recs = None
+
+
+# control -----------------------------------------------------------------------------------------------
+def perform(first, last):
+    """Paragraphs from `first` to the end of `last` following GO TO."""
+    i = W.paras.index(first)
+    while True:
+        if i >= len(W.paras):
+            raise StopRun()
+        f = W.paras[i]
+        try:
+            f()
+        except GoTo as g:
+            i = W.paras.index(g.target)
+            continue
+        if f is last:
+            return
+        i += 1
+
+
+def call(first, last):
+    """CALL of a COBOL program: its paragraphs, until the end or GOBACK."""
+    try:
+        perform(first, last)
+    except GoBack:
+        pass
+
+
+def _where(error):
+    """The statement that stopped the program: a paragraph has the name of its function."""
+    tb, found = error.__traceback__, None
+    while tb:
+        if tb.tb_frame.f_code.co_filename != __file__:
+            found = tb
+        tb = tb.tb_next
+    if not found:
+        return ""
+    code = found.tb_frame.f_code
+    return f"\n  at {os.path.basename(code.co_filename)}, line {found.tb_lineno}, in {code.co_name}"
+
+
+def run(ws, paras, main):
+    W.ws, W.paras = ws, paras
+    code = 0
+    try:
+        try:
+            main()
+        except (StopRun, GoBack):
+            if ws._ibm and any(f.recs is not None for f in ws._files.values()):
+                raise CobolError("end of the run inside a SORT") from None
+        for f in ws._files.values():
+            if f.mode and f.mode != "locked":
+                _finish(f)
+        if "return_code" in ws._items:
+            code = ws.return_code & 255
+        if W.terminal:
+            W.terminal.finish()
+    except FatalError as e:
+        if W.terminal:
+            W.terminal.finish()
+        for f in ws._files.values():
+            if f.mode and f.mode != "locked":
+                _finish(f)
+        _Screen.flush()
+        print("runtime error:", e, file=sys.stderr)
+        code = 1
+    except (CobolError, SizeError, RecursionError, MemoryError) as e:
+        if W.terminal:
+            W.terminal.close()
+        _Screen.flush()
+        # the line where a recursion stops depends on the version of Python
+        print("OUT OF MODEL:", type(e).__name__, f"{e}{'' if isinstance(e, RecursionError) else _where(e)}", file=sys.stderr)
+        code = 77
+    _Screen.flush()
+    sys.exit(code)

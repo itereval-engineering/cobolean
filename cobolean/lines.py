@@ -1,0 +1,110 @@
+"""COBOL source -> logical lines: columns, comments, debugging lines and compiler directives. TRUSTED."""
+
+from __future__ import annotations
+
+import re
+
+from cobolean.conditional import Conditional
+from cobolean.source import Unsupported
+
+COMMENT_ENTRY = re.compile(r"\s*(AUTHOR|INSTALLATION|DATE-WRITTEN|DATE-COMPILED|DATE-MODIFIED|SECURITY|REMARKS)\s*\.", re.I)
+AFTER_COMMENT_ENTRY = re.compile(r"\s*(ENVIRONMENT|DATA|PROCEDURE|CONFIGURATION|INPUT-OUTPUT|PROGRAM-ID)\b", re.I)
+DEBUG = re.compile(r".{6}[ dD].*\bDEBUGGING\s+MODE\b", re.I)
+#: options of $SET that change the words or the files of the program
+SET_OPTIONS = re.compile(r"\s*\$\s*SET\b.*\b(ASSIGN|CONSTANT|ADDRSV|ADDSYN|MAKESYN|OVERRIDE|REMOVE)\b", re.I)
+ASKED = re.compile(r"\bDEBUGGING(\s+MODE\b|\s*$)", re.I)
+#: a debugging line: compiled only on request (GnuCOBOL also ignores >>Dword)
+DEBUG_DIRECTIVE = re.compile(r"D|D(?!EFINE$|ISPLAY$)[A-Z]+")
+CONSTANT = re.compile(r"\s+CONSTANT\s+([\w-]+)\s+(?:AS\s+)?(\"[^\"]*\"|'[^']*'|\d+)\s*\.?\s*$", re.I)
+CONDITIONS = ("IF", "ELIF", "ELSE", "END-IF", "DEFINE")
+
+Line = tuple[int, str, bool]  # number, text, continues the literal or the word of the line before
+
+
+class LineReader:
+    """Reads the lines in order, because a directive or a comment entry changes how the next ones are read."""
+
+    def __init__(self, free: bool, debug: bool, asked: bool) -> None:
+        """`debug`: compile the lines with a D in column 7. `asked`: DEBUGGING MODE is there, in some form."""
+        self.free, self.debug, self.asked = free, debug, asked
+        self.in_comment_entry = False
+        self.conditional = Conditional()
+        self.constants: list[tuple[int, str, str]] = []  # (line, name, literal) of each >>DEFINE CONSTANT
+
+    def find_directive(self, raw: str) -> re.Match[str] | None:
+        """The directive of a line, unless it is inside a comment."""
+        d = re.match(r"\s*(>>|\$)\s*([\w-]+)(.*)" if self.free else r"(?:.{0,6})\s*(>>|\$)\s*([\w-]+)(.*)", raw)
+        if d is None:
+            return None
+        before = raw[: d.start(1)]
+        if d[1] == ">>" and DEBUG_DIRECTIVE.fullmatch(d[2].upper()):
+            return d
+        return None if "*>" in before or before.endswith("*") or not self.free and raw[6:7] in ("*", "/") else d
+
+    def follow(self, d: re.Match[str], raw: str, n: int) -> bool:
+        """Obey a directive. False if the line is an ordinary one after all."""
+        word, marked = d[2].upper(), d[1] == ">>"
+        if marked and DEBUG_DIRECTIVE.fullmatch(word):
+            if self.asked:
+                raise Unsupported("debugging lines", n)
+            return True
+        if marked and word == "DEFINE" and self.conditional.kept() and (m := CONSTANT.match(d[3])):
+            self.constants.append((n, m[1].upper(), m[2]))
+            return True
+        if not (marked or raw.strip().upper().startswith(("$SET", "$ SET")) or raw[6:7] == "$"):
+            return False
+        if self.conditional.kept() and SET_OPTIONS.match(raw):
+            raise Unsupported("directive $SET", n)
+        if marked and word in CONDITIONS or not self.conditional.kept():
+            self.conditional.directive(d[2], d[3], n)
+        elif "SOURCE" in raw.upper():
+            if not re.search(r"\b(FREE|FIXED)\b", raw.upper()):
+                raise Unsupported("directive SOURCE FORMAT", n)  # VARIABLE: the text goes on after column 72
+            self.free = "FREE" in raw.upper()
+        elif "$SET" not in raw.upper().replace(" ", ""):
+            raise Unsupported("directive >>", n)
+        return True
+
+    def read_free(self, text: str, n: int) -> Line | None:
+        """A line of free format, or None if it says nothing to the parser."""
+        if text.lstrip().startswith("*>") or text[:1] == "*":
+            return None
+        if COMMENT_ENTRY.match(text):
+            self.in_comment_entry = True
+            return None
+        if self.in_comment_entry and not AFTER_COMMENT_ENTRY.match(text):
+            return None
+        self.in_comment_entry = False
+        if len(text.encode("utf-8", "replace")) >= 512:  # GnuCOBOL cuts it there
+            raise Unsupported("line over 511 bytes", n)
+        return n, text, False
+
+    def read_fixed(self, text: str, n: int) -> Line | None:
+        """A line of fixed format: column 7 is the indicator, and the text ends at column 72."""
+        if len(text) < 7 or text[6] in "*/" or text[6] in "dD" and not self.debug:
+            return None
+        body = text[7:72]
+        if COMMENT_ENTRY.match(body):
+            self.in_comment_entry = True
+            return None
+        if self.in_comment_entry and not body[:4].strip():
+            return None  # the entry goes on until the next word in area A
+        self.in_comment_entry = False
+        return n, body, text[6] == "-"
+
+    def read(self, raw: str, n: int) -> Line | None:
+        """One line of the file."""
+        d = self.find_directive(raw)
+        if d and self.follow(d, raw, n) or not self.conditional.kept():
+            return None
+        text = raw.expandtabs(8)
+        return self.read_free(text, n) if self.free else self.read_fixed(text, n)
+
+
+def logical_lines(src: str, free: bool) -> tuple[list[Line], list[tuple[int, str, str]]]:
+    """The lines without comments, and the constants defined by directives."""
+    raws = src.split("\n")
+    asked = any((m := ASKED.search(x)) and "*" not in x[: m.start()] for x in raws)
+    reader = LineReader(free, not free and any(DEBUG.match(x) for x in raws), asked)
+    lines = [reader.read(raw.rstrip("\r"), n) for n, raw in enumerate(raws, 1)]
+    return [x for x in lines if x is not None], reader.constants

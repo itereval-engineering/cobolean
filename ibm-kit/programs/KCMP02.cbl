@@ -1,0 +1,619 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KCMP02.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HXI PIC X(16).
+       01 HXT PIC X(7).
+       01 HXN PIC 9(4).
+       01 HXK PIC 9(4).
+       01 HXO PIC 9(4).
+       01 HXQ PIC 9(4).
+       01 HXR PIC 9(4).
+       01 HXD PIC X(16) VALUE '0123456789ABCDEF'.
+       01 HXS PIC X(32).
+       01 A-0 PIC S9(3)V9(2) COMP VALUE -6.59.
+       01 B-0 PIC S9(1)V9(1) VALUE 0.9.
+       01 A-1 PIC S9(4)V9(2) COMP VALUE 1000.00.
+       01 B-1 PIC S9(3)V9(1) VALUE 980.6.
+       01 A-2 PIC S9(2)V9(1) COMP-3 VALUE -17.6.
+       01 B-2 PIC S9(2)V9(1) COMP-3 VALUE -17.6.
+       01 A-3 PIC S9(5)V9(2) COMP-3 VALUE 40114.76.
+       01 B-3 PIC S9(5)V9(2) COMP-3 VALUE 40114.76.
+       01 A-4 PIC S9(6)V9(1) COMP-3 VALUE -534748.9.
+       01 B-4 PIC S9(2)V9(2) COMP-3 VALUE -33.32.
+       01 A-5 PIC S9(2) VALUE 0.
+       01 B-5 PIC S9(6) COMP VALUE -219376.
+       01 A-6 PIC S9(5) VALUE 65748.
+       01 B-6 PIC S9(5) VALUE 65748.
+       01 A-7 PIC S9(1)V9(1) COMP VALUE 8.7.
+       01 B-7 PIC S9(3)V9(1) COMP-3 VALUE 999.9.
+       01 A-8 PIC S9(3) COMP-3 VALUE 891.
+       01 B-8 PIC S9(1) VALUE -1.
+       01 A-9 PIC S9(4) COMP VALUE 2672.
+       01 B-9 PIC S9(3) COMP VALUE 2.
+       01 A-10 PIC S9(1) VALUE -9.
+       01 B-10 PIC S9(1) VALUE -9.
+       01 A-11 PIC S9(4)V9(1) COMP VALUE 27.7.
+       01 B-11 PIC S9(5) COMP-3 VALUE -99999.
+       01 A-12 PIC S9(2)V9(1) COMP-3 VALUE -0.8.
+       01 B-12 PIC S9(6)V9(1) COMP VALUE 905315.1.
+       01 A-13 PIC S9(5) VALUE 14310.
+       01 B-13 PIC S9(4)V9(1) COMP VALUE 9999.9.
+       01 A-14 PIC S9(5)V9(1) COMP VALUE -99999.9.
+       01 B-14 PIC S9(4) VALUE 7.
+       01 A-15 PIC S9(1) COMP-3 VALUE 8.
+       01 B-15 PIC S9(5) COMP VALUE 61.
+       01 A-16 PIC S9(5)V9(1) VALUE -28623.8.
+       01 B-16 PIC S9(2) VALUE 6.
+       01 A-17 PIC S9(4)V9(2) COMP-3 VALUE -4271.61.
+       01 B-17 PIC S9(4)V9(2) COMP-3 VALUE -4271.61.
+       01 A-18 PIC S9(3)V9(1) VALUE 7.6.
+       01 B-18 PIC S9(1) COMP VALUE 0.
+       01 A-19 PIC S9(3)V9(2) VALUE 400.08.
+       01 B-19 PIC S9(2) COMP-3 VALUE -6.
+       01 A-20 PIC S9(3)V9(2) COMP VALUE -806.20.
+       01 B-20 PIC S9(4)V9(2) COMP VALUE 0.06.
+       01 A-21 PIC S9(2)V9(1) VALUE 0.9.
+       01 B-21 PIC S9(4)V9(2) VALUE 9154.21.
+       01 A-22 PIC S9(2)V9(1) COMP-3 VALUE -47.4.
+       01 B-22 PIC S9(6)V9(2) COMP VALUE 755698.19.
+       01 A-23 PIC S9(6)V9(2) COMP-3 VALUE 783067.36.
+       01 B-23 PIC S9(5)V9(2) COMP-3 VALUE 782.01.
+       01 A-24 PIC S9(3) VALUE -734.
+       01 B-24 PIC S9(6) COMP-3 VALUE 264903.
+       01 A-25 PIC S9(2)V9(1) VALUE -60.4.
+       01 B-25 PIC S9(5)V9(2) COMP-3 VALUE 32650.04.
+       01 A-26 PIC S9(5) VALUE 90195.
+       01 B-26 PIC S9(3)V9(1) COMP-3 VALUE -100.0.
+       01 A-27 PIC S9(6)V9(2) COMP VALUE 999999.99.
+       01 B-27 PIC S9(4)V9(2) COMP VALUE 8.53.
+       01 A-28 PIC S9(5)V9(1) COMP-3 VALUE -19299.1.
+       01 B-28 PIC S9(6)V9(1) VALUE -999999.9.
+       01 A-29 PIC S9(1) COMP-3 VALUE 4.
+       01 B-29 PIC S9(1) COMP-3 VALUE 4.
+       01 A-30 PIC S9(1)V9(1) COMP VALUE 8.1.
+       01 B-30 PIC S9(3) VALUE -65.
+       01 A-31 PIC S9(1)V9(1) COMP-3 VALUE -8.4.
+       01 B-31 PIC S9(1)V9(1) COMP-3 VALUE -8.4.
+       01 A-32 PIC S9(6) COMP-3 VALUE 0.
+       01 B-32 PIC S9(4)V9(2) COMP-3 VALUE 1456.38.
+       01 A-33 PIC S9(1) COMP VALUE 1.
+       01 B-33 PIC S9(2)V9(1) COMP-3 VALUE 99.9.
+       01 A-34 PIC S9(3)V9(2) COMP VALUE 496.00.
+       01 B-34 PIC S9(3)V9(1) COMP-3 VALUE 127.6.
+       01 A-35 PIC S9(2)V9(1) COMP-3 VALUE 6.0.
+       01 B-35 PIC S9(4)V9(1) VALUE -718.0.
+       01 A-36 PIC S9(3)V9(1) VALUE 0.8.
+       01 B-36 PIC S9(6) COMP VALUE 988796.
+       01 A-37 PIC S9(4)V9(1) COMP-3 VALUE 1031.6.
+       01 B-37 PIC S9(5)V9(1) COMP VALUE 159.8.
+       01 A-38 PIC S9(4)V9(1) COMP VALUE -159.2.
+       01 B-38 PIC S9(4)V9(1) COMP VALUE -159.2.
+       01 A-39 PIC S9(4) COMP-3 VALUE 8570.
+       01 B-39 PIC S9(3) COMP-3 VALUE -313.
+       01 A-40 PIC S9(4)V9(2) VALUE -0.35.
+       01 B-40 PIC S9(4)V9(2) VALUE -0.35.
+       01 A-41 PIC S9(1) COMP-3 VALUE 4.
+       01 B-41 PIC S9(3)V9(2) COMP VALUE -654.63.
+       01 A-42 PIC S9(1)V9(1) VALUE -9.7.
+       01 B-42 PIC S9(4)V9(2) VALUE 9999.99.
+       01 A-43 PIC S9(4)V9(1) COMP-3 VALUE 0.0.
+       01 B-43 PIC S9(1)V9(2) COMP VALUE 2.21.
+       01 A-44 PIC S9(1)V9(1) COMP VALUE 0.1.
+       01 B-44 PIC S9(1)V9(1) COMP VALUE 0.1.
+       01 A-45 PIC S9(2)V9(2) COMP-3 VALUE 99.07.
+       01 B-45 PIC S9(2)V9(2) COMP-3 VALUE 99.07.
+       01 A-46 PIC S9(6)V9(2) COMP VALUE 675835.29.
+       01 B-46 PIC S9(6)V9(2) COMP VALUE 675835.29.
+       01 A-47 PIC S9(5)V9(2) COMP-3 VALUE -29410.23.
+       01 B-47 PIC S9(4) COMP VALUE 1000.
+       01 A-48 PIC S9(3)V9(1) COMP-3 VALUE 837.3.
+       01 B-48 PIC S9(1) COMP-3 VALUE -9.
+       01 A-49 PIC S9(5) COMP VALUE 10000.
+       01 B-49 PIC S9(3)V9(1) VALUE 876.6.
+       01 A-50 PIC S9(4) COMP-3 VALUE -3797.
+       01 B-50 PIC S9(5) COMP-3 VALUE 99999.
+       01 A-51 PIC S9(2)V9(2) COMP-3 VALUE -8.90.
+       01 B-51 PIC S9(6)V9(1) COMP VALUE -60.8.
+       01 A-52 PIC S9(1)V9(2) VALUE 4.20.
+       01 B-52 PIC S9(6) COMP-3 VALUE 607.
+       01 A-53 PIC S9(2)V9(1) COMP-3 VALUE 47.4.
+       01 B-53 PIC S9(4)V9(1) VALUE 0.0.
+       01 A-54 PIC S9(5)V9(1) COMP VALUE -6036.3.
+       01 B-54 PIC S9(5)V9(1) COMP VALUE -6036.3.
+       01 A-55 PIC S9(6) COMP VALUE 528839.
+       01 B-55 PIC S9(5) COMP VALUE -69543.
+       01 A-56 PIC S9(2)V9(2) VALUE -99.99.
+       01 B-56 PIC S9(2)V9(2) VALUE -99.99.
+       01 A-57 PIC S9(5)V9(1) COMP-3 VALUE 99999.9.
+       01 B-57 PIC S9(4)V9(1) VALUE -1.7.
+       01 A-58 PIC S9(2) COMP-3 VALUE 73.
+       01 B-58 PIC S9(5)V9(2) COMP VALUE -43665.31.
+       01 A-59 PIC S9(1) VALUE 7.
+       01 B-59 PIC S9(3) COMP-3 VALUE -712.
+       01 A-60 PIC S9(5)V9(2) COMP VALUE 92964.45.
+       01 B-60 PIC S9(1)V9(1) COMP-3 VALUE 9.9.
+       01 A-61 PIC S9(4)V9(1) VALUE 5511.1.
+       01 B-61 PIC S9(2) VALUE -38.
+       01 A-62 PIC S9(1) VALUE 4.
+       01 B-62 PIC S9(1) VALUE 4.
+       01 A-63 PIC S9(5)V9(2) COMP-3 VALUE -19206.32.
+       01 B-63 PIC S9(2)V9(1) COMP-3 VALUE 4.9.
+       01 A-64 PIC S9(4) VALUE -820.
+       01 B-64 PIC S9(4) VALUE -820.
+       01 A-65 PIC S9(3)V9(1) VALUE -120.9.
+       01 B-65 PIC S9(3)V9(1) VALUE -120.9.
+       01 A-66 PIC S9(6) VALUE 28410.
+       01 B-66 PIC S9(6) VALUE 28410.
+       01 A-67 PIC S9(1) VALUE 9.
+       01 B-67 PIC S9(1) VALUE 9.
+       01 A-68 PIC S9(3)V9(2) COMP VALUE 342.06.
+       01 B-68 PIC S9(1) VALUE -9.
+       01 A-69 PIC S9(6)V9(2) COMP-3 VALUE -633725.22.
+       01 B-69 PIC S9(6)V9(2) COMP-3 VALUE -633725.22.
+       01 A-70 PIC S9(2) COMP VALUE 2.
+       01 B-70 PIC S9(6)V9(2) COMP-3 VALUE 48.10.
+       01 A-71 PIC S9(5)V9(2) VALUE -98092.12.
+       01 B-71 PIC S9(5)V9(2) VALUE -98092.12.
+       01 A-72 PIC S9(5)V9(2) COMP-3 VALUE 65990.31.
+       01 B-72 PIC S9(5) COMP VALUE 69335.
+       01 A-73 PIC S9(6)V9(2) COMP VALUE -247760.59.
+       01 B-73 PIC S9(1) VALUE 3.
+       01 A-74 PIC S9(6) COMP-3 VALUE -894533.
+       01 B-74 PIC S9(6) COMP-3 VALUE -894533.
+       01 A-75 PIC S9(1)V9(2) COMP-3 VALUE -3.86.
+       01 B-75 PIC S9(1)V9(2) COMP-3 VALUE -3.86.
+       01 A-76 PIC S9(1)V9(2) VALUE -4.32.
+       01 B-76 PIC S9(2)V9(2) VALUE 9.89.
+       01 A-77 PIC S9(5) COMP VALUE 0.
+       01 B-77 PIC S9(6) VALUE 90.
+       01 A-78 PIC S9(5)V9(1) COMP-3 VALUE -77757.9.
+       01 B-78 PIC S9(3)V9(1) VALUE 999.9.
+       01 A-79 PIC S9(4)V9(1) COMP-3 VALUE -9999.9.
+       01 B-79 PIC S9(4)V9(2) VALUE -0.07.
+       01 A-80 PIC S9(6)V9(1) COMP VALUE -588994.0.
+       01 B-80 PIC S9(4)V9(2) COMP-3 VALUE -9999.99.
+       01 A-81 PIC S9(3)V9(2) COMP VALUE 377.66.
+       01 B-81 PIC S9(5) COMP VALUE 0.
+       01 A-82 PIC S9(4)V9(2) COMP-3 VALUE -7754.62.
+       01 B-82 PIC S9(3)V9(2) COMP-3 VALUE 293.83.
+       01 A-83 PIC S9(2)V9(1) COMP VALUE 0.3.
+       01 B-83 PIC S9(4)V9(1) COMP-3 VALUE -51.2.
+       01 A-84 PIC S9(3)V9(2) VALUE 0.00.
+       01 B-84 PIC S9(1)V9(2) COMP VALUE -3.07.
+       01 A-85 PIC S9(1)V9(2) COMP VALUE -0.05.
+       01 B-85 PIC S9(2)V9(1) COMP VALUE 37.4.
+       01 A-86 PIC S9(1)V9(2) COMP-3 VALUE 8.16.
+       01 B-86 PIC S9(2)V9(2) COMP VALUE 63.32.
+       01 A-87 PIC S9(1) VALUE -2.
+       01 B-87 PIC S9(3) VALUE 871.
+       01 A-88 PIC S9(3) COMP-3 VALUE 694.
+       01 B-88 PIC S9(1)V9(1) COMP-3 VALUE -0.1.
+       01 A-89 PIC S9(6)V9(2) VALUE 792850.58.
+       01 B-89 PIC S9(6)V9(2) VALUE 792850.58.
+       01 A-90 PIC S9(1)V9(1) VALUE -8.6.
+       01 B-90 PIC S9(1)V9(1) VALUE -8.6.
+       01 A-91 PIC S9(1) COMP-3 VALUE 3.
+       01 B-91 PIC S9(3)V9(1) COMP-3 VALUE -100.0.
+       01 A-92 PIC S9(6) VALUE -590.
+       01 B-92 PIC S9(6) VALUE -590.
+       01 A-93 PIC S9(6) VALUE 199990.
+       01 B-93 PIC S9(6) VALUE 199990.
+       01 A-94 PIC S9(6)V9(1) VALUE -359380.4.
+       01 B-94 PIC S9(6) VALUE -45791.
+       01 A-95 PIC S9(6)V9(1) COMP VALUE -231889.8.
+       01 B-95 PIC S9(3)V9(1) VALUE 688.2.
+       01 A-96 PIC S9(6) COMP-3 VALUE -689.
+       01 B-96 PIC S9(6) COMP-3 VALUE -689.
+       01 A-97 PIC S9(4)V9(1) VALUE -95.7.
+       01 B-97 PIC S9(4)V9(1) VALUE -95.7.
+       01 A-98 PIC S9(4) COMP-3 VALUE 5989.
+       01 B-98 PIC S9(4) COMP-3 VALUE 5989.
+       01 A-99 PIC S9(1)V9(2) COMP VALUE 3.59.
+       01 B-99 PIC S9(3)V9(2) COMP-3 VALUE 0.45.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KCMP02'.
+      *TEST CMP0101
+           IF ( A-0 * 2 ) < B-0 DISPLAY 'CMP0101 <' ELSE
+           IF ( A-0 * 2 ) > B-0 DISPLAY 'CMP0101 >' ELSE
+           DISPLAY 'CMP0101 =' END-IF END-IF.
+      *TEST CMP0102
+           IF ( A-1 * 2 ) < B-1 DISPLAY 'CMP0102 <' ELSE
+           IF ( A-1 * 2 ) > B-1 DISPLAY 'CMP0102 >' ELSE
+           DISPLAY 'CMP0102 =' END-IF END-IF.
+      *TEST CMP0103
+           IF A-2 < B-2 DISPLAY 'CMP0103 <' ELSE
+           IF A-2 > B-2 DISPLAY 'CMP0103 >' ELSE
+           DISPLAY 'CMP0103 =' END-IF END-IF.
+      *TEST CMP0104
+           IF A-3 < B-3 DISPLAY 'CMP0104 <' ELSE
+           IF A-3 > B-3 DISPLAY 'CMP0104 >' ELSE
+           DISPLAY 'CMP0104 =' END-IF END-IF.
+      *TEST CMP0105
+           IF ( A-4 * 2 ) < B-4 DISPLAY 'CMP0105 <' ELSE
+           IF ( A-4 * 2 ) > B-4 DISPLAY 'CMP0105 >' ELSE
+           DISPLAY 'CMP0105 =' END-IF END-IF.
+      *TEST CMP0106
+           IF A-5 < B-5 DISPLAY 'CMP0106 <' ELSE
+           IF A-5 > B-5 DISPLAY 'CMP0106 >' ELSE
+           DISPLAY 'CMP0106 =' END-IF END-IF.
+      *TEST CMP0107
+           IF ( A-6 - 1.5 ) < B-6 DISPLAY 'CMP0107 <' ELSE
+           IF ( A-6 - 1.5 ) > B-6 DISPLAY 'CMP0107 >' ELSE
+           DISPLAY 'CMP0107 =' END-IF END-IF.
+      *TEST CMP0108
+           IF A-7 < B-7 DISPLAY 'CMP0108 <' ELSE
+           IF A-7 > B-7 DISPLAY 'CMP0108 >' ELSE
+           DISPLAY 'CMP0108 =' END-IF END-IF.
+      *TEST CMP0109
+           IF A-8 < B-8 DISPLAY 'CMP0109 <' ELSE
+           IF A-8 > B-8 DISPLAY 'CMP0109 >' ELSE
+           DISPLAY 'CMP0109 =' END-IF END-IF.
+      *TEST CMP0110
+           IF ( A-9 * 2 ) < B-9 DISPLAY 'CMP0110 <' ELSE
+           IF ( A-9 * 2 ) > B-9 DISPLAY 'CMP0110 >' ELSE
+           DISPLAY 'CMP0110 =' END-IF END-IF.
+      *TEST CMP0111
+           IF A-10 < B-10 DISPLAY 'CMP0111 <' ELSE
+           IF A-10 > B-10 DISPLAY 'CMP0111 >' ELSE
+           DISPLAY 'CMP0111 =' END-IF END-IF.
+      *TEST CMP0112
+           IF ( A-11 - 1.5 ) < B-11 DISPLAY 'CMP0112 <' ELSE
+           IF ( A-11 - 1.5 ) > B-11 DISPLAY 'CMP0112 >' ELSE
+           DISPLAY 'CMP0112 =' END-IF END-IF.
+      *TEST CMP0113
+           IF ( A-12 - 1.5 ) < B-12 DISPLAY 'CMP0113 <' ELSE
+           IF ( A-12 - 1.5 ) > B-12 DISPLAY 'CMP0113 >' ELSE
+           DISPLAY 'CMP0113 =' END-IF END-IF.
+      *TEST CMP0114
+           IF A-13 < B-13 DISPLAY 'CMP0114 <' ELSE
+           IF A-13 > B-13 DISPLAY 'CMP0114 >' ELSE
+           DISPLAY 'CMP0114 =' END-IF END-IF.
+      *TEST CMP0115
+           IF ( A-14 - 1.5 ) < B-14 DISPLAY 'CMP0115 <' ELSE
+           IF ( A-14 - 1.5 ) > B-14 DISPLAY 'CMP0115 >' ELSE
+           DISPLAY 'CMP0115 =' END-IF END-IF.
+      *TEST CMP0116
+           IF ( A-15 * 2 ) < B-15 DISPLAY 'CMP0116 <' ELSE
+           IF ( A-15 * 2 ) > B-15 DISPLAY 'CMP0116 >' ELSE
+           DISPLAY 'CMP0116 =' END-IF END-IF.
+      *TEST CMP0117
+           IF ( A-16 + B-16 ) < B-16 DISPLAY 'CMP0117 <' ELSE
+           IF ( A-16 + B-16 ) > B-16 DISPLAY 'CMP0117 >' ELSE
+           DISPLAY 'CMP0117 =' END-IF END-IF.
+      *TEST CMP0118
+           IF A-17 < B-17 DISPLAY 'CMP0118 <' ELSE
+           IF A-17 > B-17 DISPLAY 'CMP0118 >' ELSE
+           DISPLAY 'CMP0118 =' END-IF END-IF.
+      *TEST CMP0119
+           IF ( A-18 * 2 ) < B-18 DISPLAY 'CMP0119 <' ELSE
+           IF ( A-18 * 2 ) > B-18 DISPLAY 'CMP0119 >' ELSE
+           DISPLAY 'CMP0119 =' END-IF END-IF.
+      *TEST CMP0120
+           IF A-19 < B-19 DISPLAY 'CMP0120 <' ELSE
+           IF A-19 > B-19 DISPLAY 'CMP0120 >' ELSE
+           DISPLAY 'CMP0120 =' END-IF END-IF.
+      *TEST CMP0121
+           IF ( A-20 * 2 ) < B-20 DISPLAY 'CMP0121 <' ELSE
+           IF ( A-20 * 2 ) > B-20 DISPLAY 'CMP0121 >' ELSE
+           DISPLAY 'CMP0121 =' END-IF END-IF.
+      *TEST CMP0122
+           IF ( A-21 * 2 ) < B-21 DISPLAY 'CMP0122 <' ELSE
+           IF ( A-21 * 2 ) > B-21 DISPLAY 'CMP0122 >' ELSE
+           DISPLAY 'CMP0122 =' END-IF END-IF.
+      *TEST CMP0123
+           IF ( A-22 - 1.5 ) < B-22 DISPLAY 'CMP0123 <' ELSE
+           IF ( A-22 - 1.5 ) > B-22 DISPLAY 'CMP0123 >' ELSE
+           DISPLAY 'CMP0123 =' END-IF END-IF.
+      *TEST CMP0124
+           IF A-23 < B-23 DISPLAY 'CMP0124 <' ELSE
+           IF A-23 > B-23 DISPLAY 'CMP0124 >' ELSE
+           DISPLAY 'CMP0124 =' END-IF END-IF.
+      *TEST CMP0125
+           IF A-24 < B-24 DISPLAY 'CMP0125 <' ELSE
+           IF A-24 > B-24 DISPLAY 'CMP0125 >' ELSE
+           DISPLAY 'CMP0125 =' END-IF END-IF.
+      *TEST CMP0126
+           IF ( A-25 * 2 ) < B-25 DISPLAY 'CMP0126 <' ELSE
+           IF ( A-25 * 2 ) > B-25 DISPLAY 'CMP0126 >' ELSE
+           DISPLAY 'CMP0126 =' END-IF END-IF.
+      *TEST CMP0127
+           IF ( A-26 + B-26 ) < B-26 DISPLAY 'CMP0127 <' ELSE
+           IF ( A-26 + B-26 ) > B-26 DISPLAY 'CMP0127 >' ELSE
+           DISPLAY 'CMP0127 =' END-IF END-IF.
+      *TEST CMP0128
+           IF A-27 < B-27 DISPLAY 'CMP0128 <' ELSE
+           IF A-27 > B-27 DISPLAY 'CMP0128 >' ELSE
+           DISPLAY 'CMP0128 =' END-IF END-IF.
+      *TEST CMP0129
+           IF ( A-28 - 1.5 ) < B-28 DISPLAY 'CMP0129 <' ELSE
+           IF ( A-28 - 1.5 ) > B-28 DISPLAY 'CMP0129 >' ELSE
+           DISPLAY 'CMP0129 =' END-IF END-IF.
+      *TEST CMP0130
+           IF ( A-29 * 2 ) < B-29 DISPLAY 'CMP0130 <' ELSE
+           IF ( A-29 * 2 ) > B-29 DISPLAY 'CMP0130 >' ELSE
+           DISPLAY 'CMP0130 =' END-IF END-IF.
+      *TEST CMP0131
+           IF ( A-30 - 1.5 ) < B-30 DISPLAY 'CMP0131 <' ELSE
+           IF ( A-30 - 1.5 ) > B-30 DISPLAY 'CMP0131 >' ELSE
+           DISPLAY 'CMP0131 =' END-IF END-IF.
+      *TEST CMP0132
+           IF ( A-31 - 1.5 ) < B-31 DISPLAY 'CMP0132 <' ELSE
+           IF ( A-31 - 1.5 ) > B-31 DISPLAY 'CMP0132 >' ELSE
+           DISPLAY 'CMP0132 =' END-IF END-IF.
+      *TEST CMP0133
+           IF ( A-32 + B-32 ) < B-32 DISPLAY 'CMP0133 <' ELSE
+           IF ( A-32 + B-32 ) > B-32 DISPLAY 'CMP0133 >' ELSE
+           DISPLAY 'CMP0133 =' END-IF END-IF.
+      *TEST CMP0134
+           IF A-33 < B-33 DISPLAY 'CMP0134 <' ELSE
+           IF A-33 > B-33 DISPLAY 'CMP0134 >' ELSE
+           DISPLAY 'CMP0134 =' END-IF END-IF.
+      *TEST CMP0135
+           IF ( A-34 - 1.5 ) < B-34 DISPLAY 'CMP0135 <' ELSE
+           IF ( A-34 - 1.5 ) > B-34 DISPLAY 'CMP0135 >' ELSE
+           DISPLAY 'CMP0135 =' END-IF END-IF.
+      *TEST CMP0136
+           IF A-35 < B-35 DISPLAY 'CMP0136 <' ELSE
+           IF A-35 > B-35 DISPLAY 'CMP0136 >' ELSE
+           DISPLAY 'CMP0136 =' END-IF END-IF.
+      *TEST CMP0137
+           IF ( A-36 * 2 ) < B-36 DISPLAY 'CMP0137 <' ELSE
+           IF ( A-36 * 2 ) > B-36 DISPLAY 'CMP0137 >' ELSE
+           DISPLAY 'CMP0137 =' END-IF END-IF.
+      *TEST CMP0138
+           IF ( A-37 + B-37 ) < B-37 DISPLAY 'CMP0138 <' ELSE
+           IF ( A-37 + B-37 ) > B-37 DISPLAY 'CMP0138 >' ELSE
+           DISPLAY 'CMP0138 =' END-IF END-IF.
+      *TEST CMP0139
+           IF ( A-38 + B-38 ) < B-38 DISPLAY 'CMP0139 <' ELSE
+           IF ( A-38 + B-38 ) > B-38 DISPLAY 'CMP0139 >' ELSE
+           DISPLAY 'CMP0139 =' END-IF END-IF.
+      *TEST CMP0140
+           IF ( A-39 + B-39 ) < B-39 DISPLAY 'CMP0140 <' ELSE
+           IF ( A-39 + B-39 ) > B-39 DISPLAY 'CMP0140 >' ELSE
+           DISPLAY 'CMP0140 =' END-IF END-IF.
+      *TEST CMP0141
+           IF A-40 < B-40 DISPLAY 'CMP0141 <' ELSE
+           IF A-40 > B-40 DISPLAY 'CMP0141 >' ELSE
+           DISPLAY 'CMP0141 =' END-IF END-IF.
+      *TEST CMP0142
+           IF ( A-41 * 2 ) < B-41 DISPLAY 'CMP0142 <' ELSE
+           IF ( A-41 * 2 ) > B-41 DISPLAY 'CMP0142 >' ELSE
+           DISPLAY 'CMP0142 =' END-IF END-IF.
+      *TEST CMP0143
+           IF ( A-42 - 1.5 ) < B-42 DISPLAY 'CMP0143 <' ELSE
+           IF ( A-42 - 1.5 ) > B-42 DISPLAY 'CMP0143 >' ELSE
+           DISPLAY 'CMP0143 =' END-IF END-IF.
+      *TEST CMP0144
+           IF ( A-43 * 2 ) < B-43 DISPLAY 'CMP0144 <' ELSE
+           IF ( A-43 * 2 ) > B-43 DISPLAY 'CMP0144 >' ELSE
+           DISPLAY 'CMP0144 =' END-IF END-IF.
+      *TEST CMP0145
+           IF A-44 < B-44 DISPLAY 'CMP0145 <' ELSE
+           IF A-44 > B-44 DISPLAY 'CMP0145 >' ELSE
+           DISPLAY 'CMP0145 =' END-IF END-IF.
+      *TEST CMP0146
+           IF ( A-45 - 1.5 ) < B-45 DISPLAY 'CMP0146 <' ELSE
+           IF ( A-45 - 1.5 ) > B-45 DISPLAY 'CMP0146 >' ELSE
+           DISPLAY 'CMP0146 =' END-IF END-IF.
+      *TEST CMP0147
+           IF ( A-46 - 1.5 ) < B-46 DISPLAY 'CMP0147 <' ELSE
+           IF ( A-46 - 1.5 ) > B-46 DISPLAY 'CMP0147 >' ELSE
+           DISPLAY 'CMP0147 =' END-IF END-IF.
+      *TEST CMP0148
+           IF A-47 < B-47 DISPLAY 'CMP0148 <' ELSE
+           IF A-47 > B-47 DISPLAY 'CMP0148 >' ELSE
+           DISPLAY 'CMP0148 =' END-IF END-IF.
+      *TEST CMP0149
+           IF ( A-48 + B-48 ) < B-48 DISPLAY 'CMP0149 <' ELSE
+           IF ( A-48 + B-48 ) > B-48 DISPLAY 'CMP0149 >' ELSE
+           DISPLAY 'CMP0149 =' END-IF END-IF.
+      *TEST CMP0150
+           IF ( A-49 - 1.5 ) < B-49 DISPLAY 'CMP0150 <' ELSE
+           IF ( A-49 - 1.5 ) > B-49 DISPLAY 'CMP0150 >' ELSE
+           DISPLAY 'CMP0150 =' END-IF END-IF.
+      *TEST CMP0151
+           IF ( A-50 - 1.5 ) < B-50 DISPLAY 'CMP0151 <' ELSE
+           IF ( A-50 - 1.5 ) > B-50 DISPLAY 'CMP0151 >' ELSE
+           DISPLAY 'CMP0151 =' END-IF END-IF.
+      *TEST CMP0152
+           IF ( A-51 - 1.5 ) < B-51 DISPLAY 'CMP0152 <' ELSE
+           IF ( A-51 - 1.5 ) > B-51 DISPLAY 'CMP0152 >' ELSE
+           DISPLAY 'CMP0152 =' END-IF END-IF.
+      *TEST CMP0153
+           IF ( A-52 * 2 ) < B-52 DISPLAY 'CMP0153 <' ELSE
+           IF ( A-52 * 2 ) > B-52 DISPLAY 'CMP0153 >' ELSE
+           DISPLAY 'CMP0153 =' END-IF END-IF.
+      *TEST CMP0154
+           IF ( A-53 * 2 ) < B-53 DISPLAY 'CMP0154 <' ELSE
+           IF ( A-53 * 2 ) > B-53 DISPLAY 'CMP0154 >' ELSE
+           DISPLAY 'CMP0154 =' END-IF END-IF.
+      *TEST CMP0155
+           IF A-54 < B-54 DISPLAY 'CMP0155 <' ELSE
+           IF A-54 > B-54 DISPLAY 'CMP0155 >' ELSE
+           DISPLAY 'CMP0155 =' END-IF END-IF.
+      *TEST CMP0156
+           IF A-55 < B-55 DISPLAY 'CMP0156 <' ELSE
+           IF A-55 > B-55 DISPLAY 'CMP0156 >' ELSE
+           DISPLAY 'CMP0156 =' END-IF END-IF.
+      *TEST CMP0157
+           IF A-56 < B-56 DISPLAY 'CMP0157 <' ELSE
+           IF A-56 > B-56 DISPLAY 'CMP0157 >' ELSE
+           DISPLAY 'CMP0157 =' END-IF END-IF.
+      *TEST CMP0158
+           IF ( A-57 + B-57 ) < B-57 DISPLAY 'CMP0158 <' ELSE
+           IF ( A-57 + B-57 ) > B-57 DISPLAY 'CMP0158 >' ELSE
+           DISPLAY 'CMP0158 =' END-IF END-IF.
+      *TEST CMP0159
+           IF ( A-58 + B-58 ) < B-58 DISPLAY 'CMP0159 <' ELSE
+           IF ( A-58 + B-58 ) > B-58 DISPLAY 'CMP0159 >' ELSE
+           DISPLAY 'CMP0159 =' END-IF END-IF.
+      *TEST CMP0160
+           IF ( A-59 - 1.5 ) < B-59 DISPLAY 'CMP0160 <' ELSE
+           IF ( A-59 - 1.5 ) > B-59 DISPLAY 'CMP0160 >' ELSE
+           DISPLAY 'CMP0160 =' END-IF END-IF.
+      *TEST CMP0161
+           IF ( A-60 - 1.5 ) < B-60 DISPLAY 'CMP0161 <' ELSE
+           IF ( A-60 - 1.5 ) > B-60 DISPLAY 'CMP0161 >' ELSE
+           DISPLAY 'CMP0161 =' END-IF END-IF.
+      *TEST CMP0162
+           IF A-61 < B-61 DISPLAY 'CMP0162 <' ELSE
+           IF A-61 > B-61 DISPLAY 'CMP0162 >' ELSE
+           DISPLAY 'CMP0162 =' END-IF END-IF.
+      *TEST CMP0163
+           IF ( A-62 - 1.5 ) < B-62 DISPLAY 'CMP0163 <' ELSE
+           IF ( A-62 - 1.5 ) > B-62 DISPLAY 'CMP0163 >' ELSE
+           DISPLAY 'CMP0163 =' END-IF END-IF.
+      *TEST CMP0164
+           IF ( A-63 - 1.5 ) < B-63 DISPLAY 'CMP0164 <' ELSE
+           IF ( A-63 - 1.5 ) > B-63 DISPLAY 'CMP0164 >' ELSE
+           DISPLAY 'CMP0164 =' END-IF END-IF.
+      *TEST CMP0165
+           IF ( A-64 - 1.5 ) < B-64 DISPLAY 'CMP0165 <' ELSE
+           IF ( A-64 - 1.5 ) > B-64 DISPLAY 'CMP0165 >' ELSE
+           DISPLAY 'CMP0165 =' END-IF END-IF.
+      *TEST CMP0166
+           IF A-65 < B-65 DISPLAY 'CMP0166 <' ELSE
+           IF A-65 > B-65 DISPLAY 'CMP0166 >' ELSE
+           DISPLAY 'CMP0166 =' END-IF END-IF.
+      *TEST CMP0167
+           IF ( A-66 - 1.5 ) < B-66 DISPLAY 'CMP0167 <' ELSE
+           IF ( A-66 - 1.5 ) > B-66 DISPLAY 'CMP0167 >' ELSE
+           DISPLAY 'CMP0167 =' END-IF END-IF.
+      *TEST CMP0168
+           IF ( A-67 * 2 ) < B-67 DISPLAY 'CMP0168 <' ELSE
+           IF ( A-67 * 2 ) > B-67 DISPLAY 'CMP0168 >' ELSE
+           DISPLAY 'CMP0168 =' END-IF END-IF.
+      *TEST CMP0169
+           IF ( A-68 + B-68 ) < B-68 DISPLAY 'CMP0169 <' ELSE
+           IF ( A-68 + B-68 ) > B-68 DISPLAY 'CMP0169 >' ELSE
+           DISPLAY 'CMP0169 =' END-IF END-IF.
+      *TEST CMP0170
+           IF ( A-69 - 1.5 ) < B-69 DISPLAY 'CMP0170 <' ELSE
+           IF ( A-69 - 1.5 ) > B-69 DISPLAY 'CMP0170 >' ELSE
+           DISPLAY 'CMP0170 =' END-IF END-IF.
+      *TEST CMP0171
+           IF ( A-70 * 2 ) < B-70 DISPLAY 'CMP0171 <' ELSE
+           IF ( A-70 * 2 ) > B-70 DISPLAY 'CMP0171 >' ELSE
+           DISPLAY 'CMP0171 =' END-IF END-IF.
+      *TEST CMP0172
+           IF ( A-71 + B-71 ) < B-71 DISPLAY 'CMP0172 <' ELSE
+           IF ( A-71 + B-71 ) > B-71 DISPLAY 'CMP0172 >' ELSE
+           DISPLAY 'CMP0172 =' END-IF END-IF.
+      *TEST CMP0173
+           IF A-72 < B-72 DISPLAY 'CMP0173 <' ELSE
+           IF A-72 > B-72 DISPLAY 'CMP0173 >' ELSE
+           DISPLAY 'CMP0173 =' END-IF END-IF.
+      *TEST CMP0174
+           IF ( A-73 - 1.5 ) < B-73 DISPLAY 'CMP0174 <' ELSE
+           IF ( A-73 - 1.5 ) > B-73 DISPLAY 'CMP0174 >' ELSE
+           DISPLAY 'CMP0174 =' END-IF END-IF.
+      *TEST CMP0175
+           IF A-74 < B-74 DISPLAY 'CMP0175 <' ELSE
+           IF A-74 > B-74 DISPLAY 'CMP0175 >' ELSE
+           DISPLAY 'CMP0175 =' END-IF END-IF.
+      *TEST CMP0176
+           IF ( A-75 + B-75 ) < B-75 DISPLAY 'CMP0176 <' ELSE
+           IF ( A-75 + B-75 ) > B-75 DISPLAY 'CMP0176 >' ELSE
+           DISPLAY 'CMP0176 =' END-IF END-IF.
+      *TEST CMP0177
+           IF ( A-76 + B-76 ) < B-76 DISPLAY 'CMP0177 <' ELSE
+           IF ( A-76 + B-76 ) > B-76 DISPLAY 'CMP0177 >' ELSE
+           DISPLAY 'CMP0177 =' END-IF END-IF.
+      *TEST CMP0178
+           IF ( A-77 + B-77 ) < B-77 DISPLAY 'CMP0178 <' ELSE
+           IF ( A-77 + B-77 ) > B-77 DISPLAY 'CMP0178 >' ELSE
+           DISPLAY 'CMP0178 =' END-IF END-IF.
+      *TEST CMP0179
+           IF ( A-78 * 2 ) < B-78 DISPLAY 'CMP0179 <' ELSE
+           IF ( A-78 * 2 ) > B-78 DISPLAY 'CMP0179 >' ELSE
+           DISPLAY 'CMP0179 =' END-IF END-IF.
+      *TEST CMP0180
+           IF ( A-79 + B-79 ) < B-79 DISPLAY 'CMP0180 <' ELSE
+           IF ( A-79 + B-79 ) > B-79 DISPLAY 'CMP0180 >' ELSE
+           DISPLAY 'CMP0180 =' END-IF END-IF.
+      *TEST CMP0181
+           IF ( A-80 - 1.5 ) < B-80 DISPLAY 'CMP0181 <' ELSE
+           IF ( A-80 - 1.5 ) > B-80 DISPLAY 'CMP0181 >' ELSE
+           DISPLAY 'CMP0181 =' END-IF END-IF.
+      *TEST CMP0182
+           IF ( A-81 + B-81 ) < B-81 DISPLAY 'CMP0182 <' ELSE
+           IF ( A-81 + B-81 ) > B-81 DISPLAY 'CMP0182 >' ELSE
+           DISPLAY 'CMP0182 =' END-IF END-IF.
+      *TEST CMP0183
+           IF ( A-82 - 1.5 ) < B-82 DISPLAY 'CMP0183 <' ELSE
+           IF ( A-82 - 1.5 ) > B-82 DISPLAY 'CMP0183 >' ELSE
+           DISPLAY 'CMP0183 =' END-IF END-IF.
+      *TEST CMP0184
+           IF ( A-83 - 1.5 ) < B-83 DISPLAY 'CMP0184 <' ELSE
+           IF ( A-83 - 1.5 ) > B-83 DISPLAY 'CMP0184 >' ELSE
+           DISPLAY 'CMP0184 =' END-IF END-IF.
+      *TEST CMP0185
+           IF ( A-84 * 2 ) < B-84 DISPLAY 'CMP0185 <' ELSE
+           IF ( A-84 * 2 ) > B-84 DISPLAY 'CMP0185 >' ELSE
+           DISPLAY 'CMP0185 =' END-IF END-IF.
+      *TEST CMP0186
+           IF ( A-85 * 2 ) < B-85 DISPLAY 'CMP0186 <' ELSE
+           IF ( A-85 * 2 ) > B-85 DISPLAY 'CMP0186 >' ELSE
+           DISPLAY 'CMP0186 =' END-IF END-IF.
+      *TEST CMP0187
+           IF A-86 < B-86 DISPLAY 'CMP0187 <' ELSE
+           IF A-86 > B-86 DISPLAY 'CMP0187 >' ELSE
+           DISPLAY 'CMP0187 =' END-IF END-IF.
+      *TEST CMP0188
+           IF ( A-87 + B-87 ) < B-87 DISPLAY 'CMP0188 <' ELSE
+           IF ( A-87 + B-87 ) > B-87 DISPLAY 'CMP0188 >' ELSE
+           DISPLAY 'CMP0188 =' END-IF END-IF.
+      *TEST CMP0189
+           IF A-88 < B-88 DISPLAY 'CMP0189 <' ELSE
+           IF A-88 > B-88 DISPLAY 'CMP0189 >' ELSE
+           DISPLAY 'CMP0189 =' END-IF END-IF.
+      *TEST CMP0190
+           IF ( A-89 * 2 ) < B-89 DISPLAY 'CMP0190 <' ELSE
+           IF ( A-89 * 2 ) > B-89 DISPLAY 'CMP0190 >' ELSE
+           DISPLAY 'CMP0190 =' END-IF END-IF.
+      *TEST CMP0191
+           IF ( A-90 + B-90 ) < B-90 DISPLAY 'CMP0191 <' ELSE
+           IF ( A-90 + B-90 ) > B-90 DISPLAY 'CMP0191 >' ELSE
+           DISPLAY 'CMP0191 =' END-IF END-IF.
+      *TEST CMP0192
+           IF ( A-91 - 1.5 ) < B-91 DISPLAY 'CMP0192 <' ELSE
+           IF ( A-91 - 1.5 ) > B-91 DISPLAY 'CMP0192 >' ELSE
+           DISPLAY 'CMP0192 =' END-IF END-IF.
+      *TEST CMP0193
+           IF ( A-92 * 2 ) < B-92 DISPLAY 'CMP0193 <' ELSE
+           IF ( A-92 * 2 ) > B-92 DISPLAY 'CMP0193 >' ELSE
+           DISPLAY 'CMP0193 =' END-IF END-IF.
+      *TEST CMP0194
+           IF ( A-93 * 2 ) < B-93 DISPLAY 'CMP0194 <' ELSE
+           IF ( A-93 * 2 ) > B-93 DISPLAY 'CMP0194 >' ELSE
+           DISPLAY 'CMP0194 =' END-IF END-IF.
+      *TEST CMP0195
+           IF A-94 < B-94 DISPLAY 'CMP0195 <' ELSE
+           IF A-94 > B-94 DISPLAY 'CMP0195 >' ELSE
+           DISPLAY 'CMP0195 =' END-IF END-IF.
+      *TEST CMP0196
+           IF A-95 < B-95 DISPLAY 'CMP0196 <' ELSE
+           IF A-95 > B-95 DISPLAY 'CMP0196 >' ELSE
+           DISPLAY 'CMP0196 =' END-IF END-IF.
+      *TEST CMP0197
+           IF ( A-96 * 2 ) < B-96 DISPLAY 'CMP0197 <' ELSE
+           IF ( A-96 * 2 ) > B-96 DISPLAY 'CMP0197 >' ELSE
+           DISPLAY 'CMP0197 =' END-IF END-IF.
+      *TEST CMP0198
+           IF ( A-97 - 1.5 ) < B-97 DISPLAY 'CMP0198 <' ELSE
+           IF ( A-97 - 1.5 ) > B-97 DISPLAY 'CMP0198 >' ELSE
+           DISPLAY 'CMP0198 =' END-IF END-IF.
+      *TEST CMP0199
+           IF A-98 < B-98 DISPLAY 'CMP0199 <' ELSE
+           IF A-98 > B-98 DISPLAY 'CMP0199 >' ELSE
+           DISPLAY 'CMP0199 =' END-IF END-IF.
+      *TEST CMP0200
+           IF A-99 < B-99 DISPLAY 'CMP0200 <' ELSE
+           IF A-99 > B-99 DISPLAY 'CMP0200 >' ELSE
+           DISPLAY 'CMP0200 =' END-IF END-IF.
+      *ENDTESTS
+           DISPLAY '*END KCMP02'
+           STOP RUN.

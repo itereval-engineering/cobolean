@@ -1,0 +1,114 @@
+"""IF and EVALUATE."""
+
+from __future__ import annotations
+
+from functools import reduce
+
+from cobolean.parser.state import ParserState
+from cobolean.source import Unsupported
+
+
+class ControlParser(ParserState):
+    """IF and EVALUATE."""
+
+    # control ----------------------------------------------------------------------------------------
+    def s_if(self, out: list[tuple], ln: int) -> None:
+        c = self.full_cond()
+        self.opt("THEN")
+        a = self.stmts({"ELSE"})
+        b = []
+        if self.opt("ELSE"):
+            b = self.stmts(set())
+        self.opt("END-IF")
+        out.append(("if", c, a, b))
+
+    def s_next(self, out: list[tuple], ln: int) -> None:
+        self.need("SENTENCE")
+        out.append(("nextsent", ln))
+
+    def s_continue(self, out: list, ln: int) -> None:
+        if self.at("AFTER"):
+            raise self.bad("CONTINUE AFTER")
+
+    def s_evaluate(self, out: list[tuple], ln: int) -> None:
+        subjects = [self.subject()]
+        while self.opt("ALSO"):
+            subjects.append(self.subject())
+        arms, other = [], []
+        while self.at("WHEN"):
+            condition = self.when_phrases(subjects)
+            body = self.stmts({"WHEN"})
+            if condition is None:
+                other = body
+                if self.at("WHEN"):
+                    raise self.bad("WHEN after OTHER")
+                break
+            arms.append((condition, body))
+        self.opt("END-EVALUATE")
+        for condition, body in reversed(arms):
+            other = [("if", condition, body, other)]
+        out.extend(other)
+
+    def subject(self) -> tuple:
+        """What EVALUATE compares: TRUE, FALSE or a value. A condition is refused."""
+        if self.at("TRUE", "FALSE"):
+            return ("bool", self.next().text == "TRUE")
+        save = self.i
+        try:
+            v = self.cvalue()
+            if not self.at("ALSO", "WHEN"):
+                raise self.bad("condition")
+            return v
+        except Unsupported:
+            self.i = save
+            named = self.token().kind == "word" and self.token().text in self.p.conds
+            raise self.bad("EVALUATE condition-name" if named else "EVALUATE condition")
+
+    def when_phrases(self, subjects: list[tuple]) -> tuple | None:
+        """The condition of the WHEN phrases that share the same statements; None if one of them always holds."""
+        conditions, always = [], False
+        while self.opt("WHEN"):
+            c = None if self.opt("OTHER") else self.when_objects(subjects)
+            if c is None:
+                always = True
+            else:
+                conditions.append(c)
+        return None if always else reduce(lambda a, b: ("or", a, b), conditions)
+
+    def when_objects(self, subjects: list[tuple]) -> tuple | None:
+        """One object per subject; None if all of them are ANY."""
+        parts = []
+        for k, s in enumerate(subjects):
+            if k:
+                self.need("ALSO")
+            c = self.when_object(s)
+            if c is not None:
+                parts.append(c)
+        return reduce(lambda a, b: ("and", a, b), parts) if parts else None
+
+    def when_object(self, s: tuple) -> tuple | None:
+        ln = self.line
+        if self.opt("ANY"):
+            return None
+        if s[0] == "bool":
+            if self.at("TRUE", "FALSE"):
+                raise self.bad("WHEN TRUE")
+            c = self.full_cond()
+            return c if s[1] else ("not", c)
+        neg = self.opt("NOT")
+        self.subj, self.lastop = s, "eq"
+        op = self.relop()
+        a = self.cvalue()
+        if op:
+            c = self.compare(s, op, a, ln)
+            self.lastop = op
+            while self.at("OR", "AND") and not neg and not self.ibm:  # abbreviated: the subject of EVALUATE again
+                if self.at("AND"):
+                    raise self.bad("AND in a WHEN")
+                self.next()
+                c = ("or", c, self.cond_and())
+        elif self.opt("THRU", "THROUGH"):
+            c = self.between(s, a, self.cvalue(), ln)
+        else:
+            c = self.compare(s, "eq", a, ln)
+        return ("not", c) if neg else c

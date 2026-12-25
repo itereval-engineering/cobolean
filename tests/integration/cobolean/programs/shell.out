@@ -1,0 +1,20 @@
+one
+hello
+rc +000000768
+rc +000000005 r +0000001280
+r2 001280
+blank 000001
+low +000000001
+grp 12
+lower
+g +000000512
+before the prompt
+prompt [l1   ]
+open
+2
+abc       
+def       
+fs 35
+nx +000032512
++2512 +512 +2512 12.0 +32512
+tail

@@ -1,0 +1,46 @@
+      * Written for this demo: loads a flat file into an indexed file
+      * of GnuCOBOL (L), or writes it back (U). engines.py fills the
+      * places in braces, once per record layout.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. LOADER.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT F ASSIGN TO FLAT ORGANIZATION SEQUENTIAL.
+           SELECT X ASSIGN TO KEYED ORGANIZATION INDEXED
+               ACCESS SEQUENTIAL RECORD KEY K-REC{ALTERNATE}
+               FILE STATUS ST.
+       DATA DIVISION.
+       FILE SECTION.
+       FD  F.
+       01  F-REC PIC X({SIZE}).
+       FD  X.
+       01  X-REC.
+{FIELDS}
+       WORKING-STORAGE SECTION.
+       01  ST PIC XX.
+       01  ACTION PIC X.
+       01  DONE PIC X VALUE 'N'.
+       PROCEDURE DIVISION.
+           ACCEPT ACTION.
+           IF ACTION = 'L'
+               OPEN INPUT F OUTPUT X
+               PERFORM UNTIL DONE = 'Y'
+                   READ F AT END MOVE 'Y' TO DONE
+                   NOT AT END WRITE X-REC FROM F-REC
+                       IF ST NOT = '00' DISPLAY 'LOAD ' ST
+                           STOP RUN RETURNING 9 END-IF
+                   END-READ
+               END-PERFORM
+           ELSE
+               OPEN INPUT X OUTPUT F
+               IF ST NOT = '00' DISPLAY 'UNLOAD ' ST
+                   STOP RUN RETURNING 9 END-IF
+               PERFORM UNTIL DONE = 'Y'
+                   READ X NEXT AT END MOVE 'Y' TO DONE
+                   NOT AT END WRITE F-REC FROM X-REC
+                   END-READ
+               END-PERFORM
+           END-IF.
+           CLOSE F X.
+           STOP RUN.

@@ -1,0 +1,13 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ORDER1.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 LETTER      PIC X VALUE "A".
+       01 DIGIT       PIC X VALUE "1".
+       PROCEDURE DIVISION.
+           IF LETTER < DIGIT
+              DISPLAY "LETTERS COME FIRST"
+           ELSE
+              DISPLAY "DIGITS COME FIRST"
+           END-IF.
+           STOP RUN.

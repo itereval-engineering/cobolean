@@ -1,0 +1,70 @@
+"""Functions inside an expression whose result does not depend on how IBM keeps the intermediate results.
+
+IBM publishes the number of digits of these results for some functions only, and may use floating point for others. An expression
+made of whole numbers that all stay below 10 ** 15 is exact in every one of these representations: nothing has to be assumed."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cobolean.parser.model import Item
+
+EXACT = 10**15  # long hexadecimal floating point holds every whole number up to 2 ** 56
+Range = tuple[int, int]
+
+
+def of_field(it: Item) -> Range | None:
+    """The values of a whole number, from its picture, or from its size when the picture does not limit it."""
+    kind, digits, scale, signed, usage = it.kind
+    if kind != "num" or scale:
+        return None
+    top = 2 ** (8 * it.size) if usage in ("zcomp5", "comp5", "index") else 10**digits
+    return (-top if signed else 0), top
+
+
+def of_quotient(e: tuple, items: dict[str, Item]) -> Range | None:
+    """The whole part of a positive number divided by a literal: the decimals that IBM drops do not change it."""
+    a, b = whole_range(e[1], items), e[2]
+    if a is None or a[0] < 0 or b[0] != "num" or b[2] or b[1] <= 0:
+        return None
+    return 0, a[1]
+
+
+def of_function(e: tuple, items: dict[str, Item]) -> Range | None:
+    name, args = e[1], e[2]
+    if name in ("floor", "intpart") and args[0][0] == "div":
+        return of_quotient(args[0], items)
+    if name not in ("floor", "intpart", "fabs", "fmax", "fmin", "fmod", "frem"):
+        return None
+    ranges = [whole_range(x, items) for x in args]
+    known = [r for r in ranges if r is not None]
+    if len(known) < len(ranges):
+        return None
+    if name in ("fmod", "frem"):
+        return (0, known[1][1]) if known[0][0] >= 0 and args[1][0] == "num" and known[1][0] > 0 else None
+    if name == "fabs":
+        return 0, max(abs(known[0][0]), abs(known[0][1]))
+    return min(r[0] for r in known), max(r[1] for r in known)
+
+
+def whole_range(e: tuple, items: dict[str, Item]) -> Range | None:
+    """The smallest and largest values of `e`, if it and all that it computes are whole numbers below EXACT; else None."""
+    if e[0] == "num":
+        found = None if e[2] else (int(e[1]), int(e[1]))
+    elif e[0] == "load":
+        found = of_field(items[e[2]]) if e[1] == "value" and e[2] in items else None
+    elif e[0] == "prim":
+        found = of_function(e, items)
+    elif e[0] in ("neg", "add", "sub", "mul"):
+        a, b = whole_range(e[1], items), (0, 0) if e[0] == "neg" else whole_range(e[2], items)
+        if a is None or b is None:
+            return None
+        if e[0] == "mul":
+            ends = [x * y for x in a for y in b]
+            found = min(ends), max(ends)
+        else:
+            found = (a[0] + b[0], a[1] + b[1]) if e[0] == "add" else (a[0] - b[1], a[1] - b[0]) if e[0] == "sub" else (-a[1], -a[0])
+    else:
+        return None
+    return found if found and max(abs(found[0]), abs(found[1])) <= EXACT else None

@@ -1,0 +1,24 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KRIS06.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HXI PIC X(16).
+       01 HXT PIC X(7).
+       01 HXN PIC 9(4).
+       01 HXK PIC 9(4).
+       01 HXO PIC 9(4).
+       01 HXQ PIC 9(4).
+       01 HXR PIC 9(4).
+       01 HXD PIC X(16) VALUE '0123456789ABCDEF'.
+       01 HXS PIC X(32).
+       01 A-0 PIC S9(18) COMP-3 VALUE 999999999999999999.
+       01 R-0 PIC S9(18) SIGN LEADING SEPARATE.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KRIS06'.
+      *TEST RIS0006
+           COMPUTE R-0 = A-0 * A-0 / A-0
+           DISPLAY 'RIS0006 ' R-0.
+      *ENDTESTS
+           DISPLAY '*END KRIS06'
+           STOP RUN.

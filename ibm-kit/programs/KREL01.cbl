@@ -1,0 +1,233 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KREL01.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HXI PIC X(16).
+       01 HXT PIC X(7).
+       01 HXN PIC 9(4).
+       01 HXK PIC 9(4).
+       01 HXO PIC 9(4).
+       01 HXQ PIC 9(4).
+       01 HXR PIC 9(4).
+       01 HXD PIC X(16) VALUE '0123456789ABCDEF'.
+       01 HXS PIC X(32).
+       01 A0-0 PIC S9(3)V9(4) COMP VALUE -388.4827.
+       01 A1-0 PIC S9(2)V9(2) VALUE 37.16.
+       01 A2-0 PIC S9(5)V9(2) COMP VALUE 21007.71.
+       01 R-0 PIC S9(16)V9(2) SIGN LEADING SEPARATE.
+       01 A0-1 PIC S9(4)V9(3) COMP VALUE -9999.999.
+       01 A1-1 PIC S9(4) COMP VALUE 7258.
+       01 A2-1 PIC S9(3)V9(1) COMP-3 VALUE 16.3.
+       01 A3-1 PIC S9(2)V9(2) COMP VALUE 47.53.
+       01 R-1 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-2 PIC S9(4)V9(4) VALUE 9999.9999.
+       01 A1-2 PIC S9(1) COMP-3 VALUE 2.
+       01 R-2 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-3 PIC S9(4)V9(1) COMP-3 VALUE -3213.5.
+       01 A1-3 PIC S9(5) COMP VALUE -28.
+       01 A2-3 PIC S9(3)V9(3) COMP-3 VALUE 958.989.
+       01 R-3 PIC S9(16)V9(2) SIGN LEADING SEPARATE.
+       01 A0-4 PIC S9(2)V9(1) COMP-3 VALUE 89.1.
+       01 A1-4 PIC S9(2)V9(1) COMP VALUE 0.0.
+       01 A2-4 PIC S9(3) VALUE 0.
+       01 A3-4 PIC S9(4) VALUE 7952.
+       01 R-4 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-5 PIC S9(4) COMP VALUE 75.
+       01 A1-5 PIC S9(1) VALUE 6.
+       01 A2-5 PIC S9(4)V9(2) COMP VALUE 5238.70.
+       01 R-5 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-6 PIC S9(4)V9(3) VALUE -9005.852.
+       01 A1-6 PIC S9(1) COMP VALUE 8.
+       01 R-6 PIC S9(16)V9(2) SIGN LEADING SEPARATE.
+       01 A0-7 PIC S9(5) VALUE 476.
+       01 A1-7 PIC S9(5) COMP VALUE 0.
+       01 R-7 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-8 PIC S9(4)V9(2) COMP VALUE 6216.66.
+       01 A1-8 PIC S9(1) COMP VALUE -9.
+       01 A2-8 PIC S9(2) COMP VALUE 7.
+       01 A3-8 PIC S9(5)V9(1) VALUE -83250.5.
+       01 R-8 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-9 PIC S9(1) COMP-3 VALUE 0.
+       01 A1-9 PIC S9(2)V9(4) COMP-3 VALUE 99.9999.
+       01 A2-9 PIC S9(3)V9(4) VALUE 0.0735.
+       01 R-9 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-10 PIC S9(4)V9(3) VALUE 9153.422.
+       01 A1-10 PIC S9(5)V9(1) COMP-3 VALUE -27629.9.
+       01 A2-10 PIC S9(4)V9(2) COMP VALUE 2949.40.
+       01 A3-10 PIC S9(4)V9(3) COMP VALUE -2190.627.
+       01 R-10 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-11 PIC S9(5) VALUE 65034.
+       01 A1-11 PIC S9(1)V9(2) COMP VALUE 9.83.
+       01 A2-11 PIC S9(4)V9(3) COMP VALUE 9456.431.
+       01 R-11 PIC S9(18) SIGN LEADING SEPARATE.
+       01 A0-12 PIC S9(13)V9(3) COMP-3 VALUE -610.337.
+       01 A1-12 PIC S9(5)V9(5) COMP-3 VALUE 9.44126.
+       01 A2-12 PIC S9(11)V9(4) COMP-3 VALUE 0.7173.
+       01 R-12 PIC S9(14)V9(4) SIGN LEADING SEPARATE.
+       01 A0-13 PIC S9(5)V9(5) COMP-3 VALUE 0.62584.
+       01 A1-13 PIC S9(8)V9(2) COMP-3 VALUE 622.10.
+       01 A2-13 PIC S9(6)V9(5) COMP-3 VALUE 0.67826.
+       01 R-13 PIC S9(14)V9(4) SIGN LEADING SEPARATE.
+       01 A0-14 PIC S9(1)V9(8) COMP-3 VALUE 8.67219239.
+       01 A1-14 PIC S9(11)V9(6) COMP-3 VALUE 0.494770.
+       01 A2-14 PIC S9(8)V9(6) COMP-3 VALUE -0.844859.
+       01 A3-14 PIC S9(4)V9(5) COMP-3 VALUE 0.29686.
+       01 R-14 PIC S9(12)V9(6) SIGN LEADING SEPARATE.
+       01 A0-15 PIC S9(9)V9(2) COMP-3 VALUE 0.68.
+       01 A1-15 PIC S9(11)V9(6) COMP-3 VALUE 736.807150.
+       01 A2-15 PIC S9(13)V9(2) COMP-3 VALUE -0.31.
+       01 A3-15 PIC S9(8)V9(5) COMP-3 VALUE 0.56832.
+       01 R-15 PIC S9(16)V9(2) SIGN LEADING SEPARATE.
+       01 A0-16 PIC S9(6)V9(2) COMP-3 VALUE 599.37.
+       01 A1-16 PIC S9(2)V9(6) COMP-3 VALUE -6.197610.
+       01 A2-16 PIC S9(15)V9(2) COMP-3 VALUE 3.27.
+       01 A3-16 PIC S9(4)V9(8) COMP-3 VALUE 15.29592227.
+       01 R-16 PIC S9(16)V9(2) SIGN LEADING SEPARATE.
+       01 A0-17 PIC S9(7)V9(8) COMP-3 VALUE 4.34077456.
+       01 A1-17 PIC S9(10)V9(2) COMP-3 VALUE 4666.13.
+       01 A2-17 PIC S9(11)V9(3) COMP-3 VALUE -88.609.
+       01 A3-17 PIC S9(6)V9(6) COMP-3 VALUE -527.029689.
+       01 R-17 PIC S9(16)V9(2) SIGN LEADING SEPARATE.
+       01 A0-18 PIC S9(10)V9(2) COMP-3 VALUE 0.55.
+       01 A1-18 PIC S9(5)V9(8) COMP-3 VALUE 0.44736135.
+       01 A2-18 PIC S9(4)V9(4) COMP-3 VALUE 529.9563.
+       01 R-18 PIC S9(12)V9(6) SIGN LEADING SEPARATE.
+       01 A0-19 PIC S9(8)V9(8) COMP-3 VALUE 3.75193121.
+       01 A1-19 PIC S9(12)V9(2) COMP-3 VALUE 0.04.
+       01 R-19 PIC S9(14)V9(4) SIGN LEADING SEPARATE.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KREL01'.
+      *TEST DEC0088
+           MOVE 0 TO R-0
+           COMPUTE R-0 ROUNDED = ( ( A1-0 / ( A1-0 * A0-0 ) ) / ( ( A2-0
+               - 12 ) * ( A2-0 - 7 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0088 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0088 ' R-0
+           END-COMPUTE.
+      *TEST DEC0152
+           MOVE 0 TO R-1
+           COMPUTE R-1 = ( A1-1 - ( ( A2-1 - 2 ) / ( 1.5 * 0.01 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0152 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0152 ' R-1
+           END-COMPUTE.
+      *TEST DEC0252
+           MOVE 0 TO R-2
+           COMPUTE R-2 = ( ( 7 / A0-2 ) / ( A0-2 * A0-2 ) )
+           ON SIZE ERROR DISPLAY 'DEC0252 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0252 ' R-2
+           END-COMPUTE.
+      *TEST DEC0253
+           MOVE 0 TO R-3
+           COMPUTE R-3 = ( ( ( A1-3 - A1-3 ) / ( A1-3 * A0-3 ) ) - ( (
+               A1-3 / 0.01 ) / ( A2-3 * A2-3 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0253 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0253 ' R-3
+           END-COMPUTE.
+      *TEST DEC0349
+           MOVE 0 TO R-4
+           COMPUTE R-4 = ( A2-4 / ( ( 12 * A1-4 ) - ( 0.01 / A3-4 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0349 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0349 ' R-4
+           END-COMPUTE.
+      *TEST DEC0391
+           MOVE 0 TO R-5
+           COMPUTE R-5 ROUNDED = ( ( ( A0-5 / A0-5 ) - ( A1-5 * A1-5 ) )
+               / ( ( A2-5 + A2-5 ) - ( A2-5 / A0-5 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0391 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0391 ' R-5
+           END-COMPUTE.
+      *TEST DEC0365
+           MOVE 0 TO R-6
+           COMPUTE R-6 = ( 2 * ( A1-6 / ( A1-6 + A0-6 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0365 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0365 ' R-6
+           END-COMPUTE.
+      *TEST DEC0498
+           MOVE 0 TO R-7
+           COMPUTE R-7 = ( ( ( A0-7 * A0-7 ) - ( A1-7 + 3 ) ) / ( ( A1-7
+               * 1.5 ) + ( A1-7 * 2 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0498 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0498 ' R-7
+           END-COMPUTE.
+      *TEST DEC0407
+           MOVE 0 TO R-8
+           COMPUTE R-8 = ( ( ( A3-8 / A0-8 ) + ( A2-8 / A0-8 ) ) / ( (
+               A0-8 - A0-8 ) - ( A1-8 + A1-8 ) ) )
+           ON SIZE ERROR DISPLAY 'DEC0407 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0407 ' R-8
+           END-COMPUTE.
+      *TEST DEC0472
+           MOVE 0 TO R-9
+           COMPUTE R-9 ROUNDED = ( ( A0-9 + 12 ) / ( A2-9 + A1-9 ) )
+           ON SIZE ERROR DISPLAY 'DEC0472 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0472 ' R-9
+           END-COMPUTE.
+      *TEST DEC0417
+           MOVE 0 TO R-10
+           COMPUTE R-10 ROUNDED = ( ( A1-10 / A2-10 ) / ( A0-10 / A3-10
+               ) )
+           ON SIZE ERROR DISPLAY 'DEC0417 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0417 ' R-10
+           END-COMPUTE.
+      *TEST DEC0449
+           MOVE 0 TO R-11
+           COMPUTE R-11 = ( A1-11 / ( A2-11 + 3 ) )
+           ON SIZE ERROR DISPLAY 'DEC0449 E'
+           NOT ON SIZE ERROR DISPLAY 'DEC0449 ' R-11
+           END-COMPUTE.
+      *TEST LIM0066
+           MOVE 0 TO R-12
+           COMPUTE R-12 = ( ( ( A2-12 / A1-12 ) / ( A0-12 * A2-12 ) ) /
+               ( ( A2-12 / A2-12 ) * ( A1-12 * A0-12 ) ) )
+           ON SIZE ERROR DISPLAY 'LIM0066 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0066 ' R-12
+           END-COMPUTE.
+      *TEST LIM0027
+           MOVE 0 TO R-13
+           COMPUTE R-13 = ( ( A1-13 / 1.5 ) / ( A1-13 * A0-13 ) )
+           ON SIZE ERROR DISPLAY 'LIM0027 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0027 ' R-13
+           END-COMPUTE.
+      *TEST LIM0052
+           MOVE 0 TO R-14
+           COMPUTE R-14 = ( ( A2-14 * A3-14 ) / ( A0-14 / A3-14 ) )
+           ON SIZE ERROR DISPLAY 'LIM0052 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0052 ' R-14
+           END-COMPUTE.
+      *TEST LIM0147
+           MOVE 0 TO R-15
+           COMPUTE R-15 = ( ( A3-15 / ( A0-15 * A0-15 ) ) / ( ( A3-15 *
+               A1-15 ) * A2-15 ) )
+           ON SIZE ERROR DISPLAY 'LIM0147 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0147 ' R-15
+           END-COMPUTE.
+      *TEST LIM0209
+           MOVE 0 TO R-16
+           COMPUTE R-16 = ( ( A0-16 * A2-16 ) / ( A3-16 * A0-16 ) )
+           ON SIZE ERROR DISPLAY 'LIM0209 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0209 ' R-16
+           END-COMPUTE.
+      *TEST LIM0274
+           MOVE 0 TO R-17
+           COMPUTE R-17 = ( 3 / ( ( A1-17 / A0-17 ) * ( A0-17 * A3-17 )
+               ) )
+           ON SIZE ERROR DISPLAY 'LIM0274 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0274 ' R-17
+           END-COMPUTE.
+      *TEST LIM0243
+           MOVE 0 TO R-18
+           COMPUTE R-18 = ( ( ( A0-18 * A2-18 ) / ( A1-18 / A2-18 ) ) /
+               ( ( A1-18 * 12 ) / ( A2-18 * A1-18 ) ) )
+           ON SIZE ERROR DISPLAY 'LIM0243 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0243 ' R-18
+           END-COMPUTE.
+      *TEST LIM0285
+           MOVE 0 TO R-19
+           COMPUTE R-19 = ( ( A1-19 / A1-19 ) / ( A0-19 * A0-19 ) )
+           ON SIZE ERROR DISPLAY 'LIM0285 E'
+           NOT ON SIZE ERROR DISPLAY 'LIM0285 ' R-19
+           END-COMPUTE.
+      *ENDTESTS
+           DISPLAY '*END KREL01'
+           STOP RUN.

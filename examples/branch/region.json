@@ -1,0 +1,7 @@
+{
+  "programs": "py",
+  "start": "BR01",
+  "transactions": {"BR01": "BRANCH01"},
+  "database": "branch.db",
+  "files": {"JOURNAL": {"path": "journal.dat", "length": 19, "key": [0, 10]}}
+}

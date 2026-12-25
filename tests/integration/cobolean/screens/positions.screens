@@ -1,0 +1,139 @@
+--- start
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    ________
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity
+  |  ^^^^^^^^ reversed
+cursor 3,15
+--- abc
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    abc_____
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity
+  |  ^^^^^^^^ reversed
+cursor 3,18
+--- BACKSPACE
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    ab______
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity
+  |  ^^^^^^^^ reversed
+cursor 3,17
+--- x
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    abx_____
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity
+  |  ^^^^^^^^ reversed
+cursor 3,18
+--- ENTER
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    0007
+  |  ^^^^^^^^ reversed
+cursor 4,15
+--- 1
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1007
+  |  ^^^^^^^^ reversed
+cursor 4,16
+--- 2
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1207
+  |  ^^^^^^^^ reversed
+cursor 4,17
+--- LEFT
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1207
+  |  ^^^^^^^^ reversed
+cursor 4,16
+--- 5
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1507
+  |  ^^^^^^^^ reversed
+cursor 4,17
+--- ENTER
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1507
+  |  ^^^^^^^^ reversed
+cursor 1,1
+--- F2
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1507
+  |  ^^^^^^^^ reversed
+ 6|  key 1002
+cursor 7,3
+--- pw
+ 1|                             ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1507
+  |  ^^^^^^^^ reversed
+ 6|  key 1002
+ 7|  **
+cursor 7,5
+--- ENTER
+ 1|waiting                      ORDER
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1507            18,837.50  euros
+  |  ^^^^^^^^ reversed
+ 6|  key 1002
+ 7|  **
+ 9|  pw
+cursor 1,1
+--- ENTER
+ 1|lastxng                      ORDER
+  |    ^ blinking
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1507            18,837.50  euros
+  |  ^^^^^^^^ reversed
+ 6|  key 1002
+ 7|  **
+ 9|  pw                                   gone
+10|                                           then
+11|(waits for a key to close)
+cursor 11,44
+--- ENTER
+ 1|lastxng                      ORDER
+  |    ^ blinking
+  |                             ^^^^^ bold
+ 3|  customer    [abx     ]
+  |  ^^^^^^^^ bold underlined
+ 4|  quantity    1507            18,837.50  euros
+  |  ^^^^^^^^ reversed
+ 6|  key 1002
+ 7|  **
+ 9|  pw                                   gone
+10|                                           then
+11|(waits for a key to close)
+cursor 24,1
+--- exit 0

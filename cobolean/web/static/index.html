@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Cobolean</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/layout.css">
+<link rel="stylesheet" href="/css/code.css">
+<link rel="stylesheet" href="/css/panels.css">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<header id="top">
+  <button id="menu" class="icon" aria-label="Programs" aria-controls="side" aria-expanded="false"></button>
+  <strong id="brand">Cobolean</strong>
+  <span id="local" title="The server only answers this computer. Your programs are not sent anywhere.">Runs on this computer only</span>
+  <div id="tools">
+    <button id="settings-open" class="quiet" aria-haspopup="dialog" aria-expanded="false">Settings</button>
+    <button id="theme" class="icon" aria-label="Light or dark"></button>
+  </div>
+</header>
+<nav id="side" aria-label="Programs"></nav>
+<main id="desk">
+  <section id="verdict" aria-live="polite"></section>
+  <div id="narrow-tabs" role="tablist" aria-label="Side to show"></div>
+  <section id="panes">
+    <article id="source" class="pane" aria-label="COBOL">
+      <header id="source-head"></header>
+      <div id="ruler" aria-hidden="true"></div>
+      <div id="source-view" class="view"></div>
+    </article>
+    <canvas id="ribbons" aria-hidden="true"></canvas>
+    <article id="target" class="pane" aria-label="Translation">
+      <header id="target-head"></header>
+      <div id="target-view" class="view"></div>
+      <div id="refused" tabindex="-1" hidden></div>
+    </article>
+  </section>
+  <section id="survey" hidden></section>
+  <section id="drawer" hidden></section>
+</main>
+<dialog id="settings" aria-label="Settings"></dialog>
+<div id="drop" hidden><p>Drop COBOL programs and their copybooks</p></div>
+<div id="notice" role="alert" hidden></div>
+<noscript>This page needs JavaScript. All of it comes from your computer.</noscript>
+</body>
+</html>

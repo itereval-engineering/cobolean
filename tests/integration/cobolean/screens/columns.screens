@@ -1,0 +1,11 @@
+--- start
+ 3|  a  b
+ 4|       c
+cursor 20,1
+--- ENTER
+ 5| d
+cursor 20,1
+--- ENTER
+ 5| d
+cursor 24,1
+--- exit 0

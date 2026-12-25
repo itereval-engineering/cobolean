@@ -1,0 +1,319 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. KAFF01.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HXI PIC X(16).
+       01 HXT PIC X(7).
+       01 HXN PIC 9(4).
+       01 HXK PIC 9(4).
+       01 HXO PIC 9(4).
+       01 HXQ PIC 9(4).
+       01 HXR PIC 9(4).
+       01 HXD PIC X(16) VALUE '0123456789ABCDEF'.
+       01 HXS PIC X(32).
+       01 F-0 PIC S9(6) COMP-3 VALUE 475348.
+       01 F-1 PIC S9(2)V9(2) COMP-3 VALUE 63.15.
+       01 F-2 PIC 9(6) COMP VALUE 895.
+       01 F-3 PIC 9(2) COMP-5 VALUE 43.
+       01 F-4 PIC S9(9) COMP-5 VALUE 198825716.
+       01 F-5 PIC S9(9)V9(2) COMP-3 VALUE 398695480.96.
+       01 F-6 PIC S9(2) VALUE 23.
+       01 F-7 PIC S9(3) COMP VALUE -999.
+       01 F-8 PIC S9(7) COMP-3 VALUE 2.
+       01 F-9 PIC S9(5) COMP-3 VALUE 2.
+       01 F-10 PIC 9(3) COMP VALUE 862.
+       01 F-11 PIC S9(7) COMP-3 VALUE 6180267.
+       01 F-12 PIC S9(9)V9(2) VALUE -729455356.62.
+       01 F-13 PIC S9(1)V9(2) COMP VALUE 5.75.
+       01 F-14 PIC S9(9) COMP-3 VALUE -7021246.
+       01 F-15 PIC S9(6) COMP VALUE -708619.
+       01 F-16 PIC 9(2) COMP VALUE 26.
+       01 F-17 PIC 9(5) COMP VALUE 6926.
+       01 F-18 PIC 9(4) VALUE 991.
+       01 F-19 PIC S9(9) COMP-5 VALUE 5233.
+       01 F-20 PIC S9(6) COMP-3 VALUE 826803.
+       01 F-21 PIC S9(2) VALUE 5.
+       01 F-22 PIC S9(1)V9(2) COMP-3 VALUE -1.03.
+       01 F-23 PIC S9(1)V9(2) COMP-3 VALUE 1.93.
+       01 F-24 PIC S9(9) COMP VALUE 79092.
+       01 F-25 PIC 9(4)V9(2) COMP VALUE 4058.07.
+       01 F-26 PIC S9(6)V9(2) VALUE 999999.99.
+       01 F-27 PIC 9(6) VALUE 4693.
+       01 F-28 PIC S9(5) COMP-3 VALUE 42251.
+       01 F-29 PIC S9(3) COMP VALUE -107.
+       01 F-30 PIC S9(4) COMP VALUE 954.
+       01 F-31 PIC S9(7) COMP VALUE 7612289.
+       01 F-32 PIC S9(6) COMP-3 VALUE 6.
+       01 F-33 PIC S9(4) COMP VALUE 4155.
+       01 F-34 PIC S9(6) COMP VALUE 428652.
+       01 F-35 PIC S9(2)V9(2) COMP VALUE -15.52.
+       01 F-36 PIC S9(3)V9(2) COMP-5 VALUE 530.63.
+       01 F-37 PIC S9(4)V9(2) COMP-3 VALUE 4.51.
+       01 F-38 PIC S9(5) COMP-3 VALUE 93363.
+       01 F-39 PIC 9(7) COMP-5 VALUE 8222627.
+       01 F-40 PIC S9(6) COMP VALUE -824171.
+       01 F-41 PIC S9(8) COMP-5 VALUE -10000003.
+       01 F-42 PIC S9(3)V9(2) COMP-3 VALUE 0.03.
+       01 F-43 PIC S9(6) COMP VALUE 3.
+       01 F-44 PIC S9(7) VALUE -7221706.
+       01 F-45 PIC 9(4) VALUE 54.
+       01 F-46 PIC S9(8)V9(2) COMP-3 VALUE -5.98.
+       01 F-47 PIC S9(3) COMP-3 VALUE 396.
+       01 F-48 PIC S9(3) COMP VALUE -643.
+       01 F-49 PIC S9(6) COMP-5 VALUE -999999.
+       01 F-50 PIC 9(4)V9(2) COMP-5 VALUE 0.63.
+       01 F-51 PIC S9(8) COMP VALUE 66251443.
+       01 F-52 PIC S9(5) COMP-3 VALUE 62855.
+       01 F-53 PIC S9(3) COMP-5 VALUE 815.
+       01 F-54 PIC S9(6) COMP-3 VALUE 3.
+       01 F-55 PIC S9(2)V9(2) COMP VALUE 99.99.
+       01 F-56 PIC S9(2)V9(2) VALUE 46.57.
+       01 F-57 PIC S9(5) COMP VALUE -94781.
+       01 F-58 PIC S9(4)V9(2) COMP-3 VALUE 7439.82.
+       01 F-59 PIC 9(8) VALUE 4.
+       01 F-60 PIC S9(8)V9(2) COMP-3 VALUE 37472716.84.
+       01 F-61 PIC 9(4) VALUE 1477.
+       01 F-62 PIC S9(2) COMP-5 VALUE 4.
+       01 F-63 PIC 9(9) COMP-5 VALUE 872520366.
+       01 F-64 PIC S9(4) VALUE 2345.
+       01 F-65 PIC S9(6) COMP-3 VALUE -214336.
+       01 F-66 PIC S9(2)V9(2) COMP-5 VALUE 54.13.
+       01 F-67 PIC 9(7)V9(2) COMP VALUE 4991325.64.
+       01 F-68 PIC S9(2) COMP-5 VALUE 84.
+       01 F-69 PIC S9(8) COMP-3 VALUE 8.
+       01 F-70 PIC 9(2) COMP-3 VALUE 48.
+       01 F-71 PIC S9(6)V9(2) COMP-5 VALUE -967843.14.
+       01 F-72 PIC S9(1)V9(2) COMP-5 VALUE 3.62.
+       01 F-73 PIC 9(6)V9(2) VALUE 9391.13.
+       01 F-74 PIC S9(1) COMP-3 VALUE -9.
+       01 F-75 PIC S9(9) COMP-3 VALUE -440844516.
+       01 F-76 PIC S9(4)V9(2) COMP-3 VALUE 8683.53.
+       01 F-77 PIC S9(8)V9(2) COMP-3 VALUE 36709198.13.
+       01 F-78 PIC S9(9) COMP-5 VALUE 999999999.
+       01 F-79 PIC S9(9) COMP-5 VALUE 100000003.
+       01 F-80 PIC S9(2) COMP VALUE -8.
+       01 F-81 PIC S9(5)V9(2) VALUE 937.93.
+       01 F-82 PIC 9(4) COMP-3 VALUE 954.
+       01 F-83 PIC S9(1) COMP-3 VALUE 2.
+       01 F-84 PIC S9(1)V9(2) COMP-5 VALUE -2.22.
+       01 F-85 PIC S9(6) COMP-5 VALUE -806112.
+       01 F-86 PIC S9(6) VALUE -999999.
+       01 F-87 PIC 9(6) COMP-3 VALUE 999999.
+       01 F-88 PIC S9(6) COMP-3 VALUE -301774.
+       01 F-89 PIC S9(4) COMP-3 VALUE 3.
+       01 F-90 PIC 9(3) COMP-5 VALUE 594.
+       01 F-91 PIC 9(5) COMP-5 VALUE 59145.
+       01 F-92 PIC S9(5) COMP VALUE -12.
+       01 F-93 PIC S9(1)V9(2) COMP-3 VALUE 0.33.
+       01 F-94 PIC S9(9) COMP VALUE 773.
+       01 F-95 PIC 9(6) COMP-5 VALUE 125188.
+       01 F-96 PIC S9(6) VALUE 319.
+       01 F-97 PIC S9(1)V9(2) VALUE 6.69.
+       01 F-98 PIC S9(7) COMP VALUE 3.
+       01 F-99 PIC S9(5) COMP VALUE 22971.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY '*START KAFF01'.
+      *TEST AFF0001
+           DISPLAY 'AFF0001 <' F-0 '>'.
+      *TEST AFF0002
+           DISPLAY 'AFF0002 <' F-1 '>'.
+      *TEST AFF0003
+           DISPLAY 'AFF0003 <' F-2 '>'.
+      *TEST AFF0004
+           DISPLAY 'AFF0004 <' F-3 '>'.
+      *TEST AFF0005
+           DISPLAY 'AFF0005 <' F-4 '>'.
+      *TEST AFF0006
+           DISPLAY 'AFF0006 <' F-5 '>'.
+      *TEST AFF0007
+           DISPLAY 'AFF0007 <' F-6 '>'.
+      *TEST AFF0008
+           DISPLAY 'AFF0008 <' F-7 '>'.
+      *TEST AFF0009
+           DISPLAY 'AFF0009 <' F-8 '>'.
+      *TEST AFF0010
+           DISPLAY 'AFF0010 <' F-9 '>'.
+      *TEST AFF0011
+           DISPLAY 'AFF0011 <' F-10 '>'.
+      *TEST AFF0012
+           DISPLAY 'AFF0012 <' F-11 '>'.
+      *TEST AFF0013
+           DISPLAY 'AFF0013 <' F-12 '>'.
+      *TEST AFF0014
+           DISPLAY 'AFF0014 <' F-13 '>'.
+      *TEST AFF0015
+           DISPLAY 'AFF0015 <' F-14 '>'.
+      *TEST AFF0016
+           DISPLAY 'AFF0016 <' F-15 '>'.
+      *TEST AFF0017
+           DISPLAY 'AFF0017 <' F-16 '>'.
+      *TEST AFF0018
+           DISPLAY 'AFF0018 <' F-17 '>'.
+      *TEST AFF0019
+           DISPLAY 'AFF0019 <' F-18 '>'.
+      *TEST AFF0020
+           DISPLAY 'AFF0020 <' F-19 '>'.
+      *TEST AFF0021
+           DISPLAY 'AFF0021 <' F-20 '>'.
+      *TEST AFF0022
+           DISPLAY 'AFF0022 <' F-21 '>'.
+      *TEST AFF0023
+           DISPLAY 'AFF0023 <' F-22 '>'.
+      *TEST AFF0024
+           DISPLAY 'AFF0024 <' F-23 '>'.
+      *TEST AFF0025
+           DISPLAY 'AFF0025 <' F-24 '>'.
+      *TEST AFF0026
+           DISPLAY 'AFF0026 <' F-25 '>'.
+      *TEST AFF0027
+           DISPLAY 'AFF0027 <' F-26 '>'.
+      *TEST AFF0028
+           DISPLAY 'AFF0028 <' F-27 '>'.
+      *TEST AFF0029
+           DISPLAY 'AFF0029 <' F-28 '>'.
+      *TEST AFF0030
+           DISPLAY 'AFF0030 <' F-29 '>'.
+      *TEST AFF0031
+           DISPLAY 'AFF0031 <' F-30 '>'.
+      *TEST AFF0032
+           DISPLAY 'AFF0032 <' F-31 '>'.
+      *TEST AFF0033
+           DISPLAY 'AFF0033 <' F-32 '>'.
+      *TEST AFF0034
+           DISPLAY 'AFF0034 <' F-33 '>'.
+      *TEST AFF0035
+           DISPLAY 'AFF0035 <' F-34 '>'.
+      *TEST AFF0036
+           DISPLAY 'AFF0036 <' F-35 '>'.
+      *TEST AFF0037
+           DISPLAY 'AFF0037 <' F-36 '>'.
+      *TEST AFF0038
+           DISPLAY 'AFF0038 <' F-37 '>'.
+      *TEST AFF0039
+           DISPLAY 'AFF0039 <' F-38 '>'.
+      *TEST AFF0040
+           DISPLAY 'AFF0040 <' F-39 '>'.
+      *TEST AFF0041
+           DISPLAY 'AFF0041 <' F-40 '>'.
+      *TEST AFF0042
+           DISPLAY 'AFF0042 <' F-41 '>'.
+      *TEST AFF0043
+           DISPLAY 'AFF0043 <' F-42 '>'.
+      *TEST AFF0044
+           DISPLAY 'AFF0044 <' F-43 '>'.
+      *TEST AFF0045
+           DISPLAY 'AFF0045 <' F-44 '>'.
+      *TEST AFF0046
+           DISPLAY 'AFF0046 <' F-45 '>'.
+      *TEST AFF0047
+           DISPLAY 'AFF0047 <' F-46 '>'.
+      *TEST AFF0048
+           DISPLAY 'AFF0048 <' F-47 '>'.
+      *TEST AFF0049
+           DISPLAY 'AFF0049 <' F-48 '>'.
+      *TEST AFF0050
+           DISPLAY 'AFF0050 <' F-49 '>'.
+      *TEST AFF0051
+           DISPLAY 'AFF0051 <' F-50 '>'.
+      *TEST AFF0052
+           DISPLAY 'AFF0052 <' F-51 '>'.
+      *TEST AFF0053
+           DISPLAY 'AFF0053 <' F-52 '>'.
+      *TEST AFF0054
+           DISPLAY 'AFF0054 <' F-53 '>'.
+      *TEST AFF0055
+           DISPLAY 'AFF0055 <' F-54 '>'.
+      *TEST AFF0056
+           DISPLAY 'AFF0056 <' F-55 '>'.
+      *TEST AFF0057
+           DISPLAY 'AFF0057 <' F-56 '>'.
+      *TEST AFF0058
+           DISPLAY 'AFF0058 <' F-57 '>'.
+      *TEST AFF0059
+           DISPLAY 'AFF0059 <' F-58 '>'.
+      *TEST AFF0060
+           DISPLAY 'AFF0060 <' F-59 '>'.
+      *TEST AFF0061
+           DISPLAY 'AFF0061 <' F-60 '>'.
+      *TEST AFF0062
+           DISPLAY 'AFF0062 <' F-61 '>'.
+      *TEST AFF0063
+           DISPLAY 'AFF0063 <' F-62 '>'.
+      *TEST AFF0064
+           DISPLAY 'AFF0064 <' F-63 '>'.
+      *TEST AFF0065
+           DISPLAY 'AFF0065 <' F-64 '>'.
+      *TEST AFF0066
+           DISPLAY 'AFF0066 <' F-65 '>'.
+      *TEST AFF0067
+           DISPLAY 'AFF0067 <' F-66 '>'.
+      *TEST AFF0068
+           DISPLAY 'AFF0068 <' F-67 '>'.
+      *TEST AFF0069
+           DISPLAY 'AFF0069 <' F-68 '>'.
+      *TEST AFF0070
+           DISPLAY 'AFF0070 <' F-69 '>'.
+      *TEST AFF0071
+           DISPLAY 'AFF0071 <' F-70 '>'.
+      *TEST AFF0072
+           DISPLAY 'AFF0072 <' F-71 '>'.
+      *TEST AFF0073
+           DISPLAY 'AFF0073 <' F-72 '>'.
+      *TEST AFF0074
+           DISPLAY 'AFF0074 <' F-73 '>'.
+      *TEST AFF0075
+           DISPLAY 'AFF0075 <' F-74 '>'.
+      *TEST AFF0076
+           DISPLAY 'AFF0076 <' F-75 '>'.
+      *TEST AFF0077
+           DISPLAY 'AFF0077 <' F-76 '>'.
+      *TEST AFF0078
+           DISPLAY 'AFF0078 <' F-77 '>'.
+      *TEST AFF0079
+           DISPLAY 'AFF0079 <' F-78 '>'.
+      *TEST AFF0080
+           DISPLAY 'AFF0080 <' F-79 '>'.
+      *TEST AFF0081
+           DISPLAY 'AFF0081 <' F-80 '>'.
+      *TEST AFF0082
+           DISPLAY 'AFF0082 <' F-81 '>'.
+      *TEST AFF0083
+           DISPLAY 'AFF0083 <' F-82 '>'.
+      *TEST AFF0084
+           DISPLAY 'AFF0084 <' F-83 '>'.
+      *TEST AFF0085
+           DISPLAY 'AFF0085 <' F-84 '>'.
+      *TEST AFF0086
+           DISPLAY 'AFF0086 <' F-85 '>'.
+      *TEST AFF0087
+           DISPLAY 'AFF0087 <' F-86 '>'.
+      *TEST AFF0088
+           DISPLAY 'AFF0088 <' F-87 '>'.
+      *TEST AFF0089
+           DISPLAY 'AFF0089 <' F-88 '>'.
+      *TEST AFF0090
+           DISPLAY 'AFF0090 <' F-89 '>'.
+      *TEST AFF0091
+           DISPLAY 'AFF0091 <' F-90 '>'.
+      *TEST AFF0092
+           DISPLAY 'AFF0092 <' F-91 '>'.
+      *TEST AFF0093
+           DISPLAY 'AFF0093 <' F-92 '>'.
+      *TEST AFF0094
+           DISPLAY 'AFF0094 <' F-93 '>'.
+      *TEST AFF0095
+           DISPLAY 'AFF0095 <' F-94 '>'.
+      *TEST AFF0096
+           DISPLAY 'AFF0096 <' F-95 '>'.
+      *TEST AFF0097
+           DISPLAY 'AFF0097 <' F-96 '>'.
+      *TEST AFF0098
+           DISPLAY 'AFF0098 <' F-97 '>'.
+      *TEST AFF0099
+           DISPLAY 'AFF0099 <' F-98 '>'.
+      *TEST AFF0100
+           DISPLAY 'AFF0100 <' F-99 '>'.
+      *ENDTESTS
+           DISPLAY '*END KAFF01'
+           STOP RUN.

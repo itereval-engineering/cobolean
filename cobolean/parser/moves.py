@@ -1,0 +1,172 @@
+"""MOVE statement."""
+
+from __future__ import annotations
+
+import re
+
+from cobolean.parser.model import ZONED, Item
+from cobolean.parser.state import ParserState
+from cobolean.parser.trees import all_loads, locating, made_of
+from cobolean.source import Unsupported
+
+
+class MoveParser(ParserState):
+    """The assignment that a MOVE makes, chosen from the classes of its two fields."""
+
+    def s_move(self, out: list, ln: int) -> None:
+        """MOVE to one or several fields, or CORRESPONDING."""
+        if self.at("CORRESPONDING", "CORR"):
+            self.next()
+            a = self.ref()
+            self.need("TO")
+            b = self.ref()
+            if a[0] is b[0] and not self.ibm:  # two occurrences of one group
+                raise Unsupported("MOVE CORRESPONDING of a group to itself", ln)  # GnuCOBOL copies FILLER too
+            self.corr(out, a, b, ln)
+            return
+        self.draws = []
+        v = self.value()
+        drawn, self.draws = self.draws, None
+        out += drawn
+        self.need("TO")
+        targets = []
+        while self.is_data():
+            targets.append(self.ref())
+        for target in targets:
+            move = self.move(v, target, ln)
+            if len(targets) > 1 and v[0] == "ref" and v[1][1] and self.is_num(v[1]) and move[1] == "raw" and self.is_num(target):
+                # GnuCOBOL finds the occurrence once, and then reads a number: stop on bytes that are not digits
+                out.append(("if", ("cmp", "eq", self.load(v[1]), ("num", 0, 0)), [], []))
+            out.append(move)
+        if drawn and len(targets) > 1:
+            raise Unsupported("FUNCTION RANDOM", ln)
+        if not targets:
+            self.ref()
+        if v[0] in ("ref", "expr", "text") and len(targets) > 1:  # a target may change the source before the next one reads it
+            before = [(it, s, rm) for it, s, rm in targets[:-1] if v[0] != "ref" or rm is not None or v[1][2] is not None or it is not v[1][0]]
+            source = [self.load(v[1], "text")] if v[0] == "ref" else all_loads(v[1])
+            self.apart([self.load(r, "text") for r in before], source, ln)
+            if v[0] == "ref":  # GnuCOBOL finds the source once
+                self.apart([self.load(r, "text") for r in targets[:-1]], locating(source[0]), ln)
+            if v[0] == "text" or v[0] == "ref" and (v[1][1] or v[1][2] is not None):  # GnuCOBOL: then the present size counts
+                for it, _, rm in targets:
+                    if rm is None and not self.ibm:
+                        self.present_size(it, ln, receiving=True)
+
+    def corr(self, out: list, a: tuple, b: tuple, ln: int) -> None:
+        """MOVE of each field of `a` that has the name of a field of `b`."""
+
+        def kids(x):
+            return [c for c in x.children if c.cob != "FILLER" and not c.redefines and not c.occurs]
+
+        def go(x, y):
+            for c in kids(x):
+                for d in kids(y):
+                    if c.cob == d.cob and not (c.kind == ("group",) and d.kind == ("group",)):
+                        out.append(self.move(("ref", (c, a[1], None)), (d, b[1], None), ln))
+                    elif c.cob == d.cob:
+                        go(c, d)
+
+        go(a[0], b[0])
+
+    def move(self, v: tuple, dst: tuple, ln: int) -> tuple:
+        """`v`: a value; `dst`: a reference (item, subscripts, reference modification)."""
+        it, subs, rm = dst
+        subs = tuple(subs)
+        k = it.kind[0]
+        same = v[0] == "ref" and v[1][0] is it and v[1][2] is None
+        from_group = v[0] == "ref" and v[1][0].kind[0] == "group" and v[1][2] is None
+        if v[0] == "ref" and self.is_num(v[1]) and v[1][0].kind[3] and (rm is not None or k in ("text", "textj")):
+            self.apart([self.load((it, subs, rm), "text")], [self.load(v[1], "text")], ln)  # the sign of the number is taken away first
+        if rm is not None:
+            return self.move_to_part(v, it, subs, rm, ln)
+        if k == "textj" and v[0] == "ref" and not (same and tuple(v[1][1]) == subs):
+            self.apart([self.load((it, subs, None), "text")], [self.load(v[1], "text")], ln)
+        if (k == "edited" or it.mask) and subs and same and not self.ibm and (it.mask or tuple(v[1][1]) == subs):
+            raise Unsupported("MOVE of an edited field of a table to itself", ln)  # GnuCOBOL edits it again
+        if (k in ("edited", "num") or it.mask) and same and tuple(v[1][1]) == subs and not self.ibm:
+            return ("assign", "raw", it.name, subs, ("load", "text", it.name, subs))  # GnuCOBOL leaves it alone
+        if k in ("group", "text", "textj") and not self.ibm:
+            v = self.constant_length(v)
+        if v[0] == "text" and not self.ibm and (k in ("num", "edited") or it.mask):
+            # the result of the function keeps the class of its argument
+            if made_of(v[1], "digits") or made_of(v[1], "text", lambda n: self.by_name()[n].kind[0] in ("group", "edited")):
+                raise Unsupported("MOVE of a FUNCTION of a number, a group or an edited field to a number or an edited field", ln)
+        if from_group and k == "textj":
+            if self.ibm and (v[1][0].size != it.size or self.present_size(v[1][0], ln)[0] != "num"):
+                raise Unsupported("MOVE of a group to a JUSTIFIED field (IBM)", ln)
+            return ("assign", "move", it.name, subs, self.as_text(v, ln))
+        if k == "group" or from_group:
+            return self.move_group(v, it, subs, ln)
+        return self.move_to_text(v, it, subs, ln) if k in ("text", "textj") else self.move_to_number(v, it, subs, ln)
+
+    def move_to_part(self, v: tuple, it: Item, subs: tuple, rm: tuple, ln: int) -> tuple:
+        """MOVE to a reference-modified field."""
+        if v[0] == "expr":
+            raise Unsupported("numeric expression as text", ln)
+        if it.kind[0] == "textj" and v[0] != "fill":
+            raise Unsupported("MOVE to a part of a JUSTIFIED field", ln)
+        a, b = rm
+        if b is None:
+            b = self.rest(self.present_size(it, ln, receiving=True), a)
+        return ("assign", "raw", it.name, subs, ("prim", "overlay", (("load", "text", it.name, subs), a, b, self.as_text(v, ln))))
+
+    def move_group(self, v: tuple, it: Item, subs: tuple, ln: int) -> tuple:
+        """MOVE from or to a group: the bytes are copied as they are."""
+        if v[0] == "expr":
+            raise Unsupported("numeric expression as text", ln)
+        number = v[0] == "ref" and self.is_num(v[1])
+        n = self.extent(it, True) if it.kind[0] == "group" else None
+        x = ("load", "text", v[1][0].name, tuple(v[1][1])) if number else self.as_text(v, ln)
+        if n is not None:
+            x = ("prim", "overlay", (("load", "text", it.name, subs), ("num", 1, 0), n, x))
+        return ("assign", "raw", it.name, subs, x)
+
+    def move_to_text(self, v: tuple, it: Item, subs: tuple, ln: int) -> tuple:
+        """MOVE to an alphanumeric field, edited or not."""
+        if v[0] == "expr":
+            raise Unsupported("numeric expression as text", ln)
+        if it.kind[0] == "textj":
+            if self.ibm and not self.ibm.guess and v[0] == "fill" and it.size % len(v[1]):
+                raise Unsupported("MOVE ALL to a JUSTIFIED field (IBM)", ln)
+            if not self.ibm and v[0] == "ref" and self.is_num(v[1]) and v[1][0].kind[4] in ZONED and v[1][0].kind[1] > it.size:
+                raise Unsupported("MOVE of a number to a shorter JUSTIFIED field", ln)
+        if it.mask and v[0] == "ref":  # the characters are edited one by one, from bytes that may already be written
+            self.apart([self.loc((it, subs, None), True)], [self.load(v[1], "text")], ln)
+        x = self.as_text(v, ln)
+        if it.mask and v is self.all_literal:  # GnuCOBOL: ALL "literal" is not edited
+            return ("assign", "raw", it.name, subs, x)
+        return ("assign", "move", it.name, subs, ("prim", "edit_text", (x, ("str", it.mask))) if it.mask else x)
+
+    def move_to_number(self, v: tuple, it: Item, subs: tuple, ln: int) -> tuple:
+        """MOVE to a number or to an edited number."""
+        k = it.kind[0]
+        if v[0] == "ref" and (v[1][0] is not it or v[1][2] is not None):
+            self.apart([self.loc((it, subs, None))], [self.load((v[1][0], v[1][1], v[1][2]), "text")], ln)
+        if v[0] == "fill":
+            if v[1] == "0":
+                return ("assign", "move", it.name, subs, ("num", 0, 0))
+            if k == "edited" and v[1] == " ":
+                return ("assign", "raw", it.name, subs, ("fill", " "))
+            raise Unsupported("MOVE figurative to numeric", ln)
+        if v[0] == "str":
+            if re.fullmatch(r"\d+", v[1]) and k == "num":
+                return ("assign", "move", it.name, subs, ("num", int(v[1]), 0))
+            raise Unsupported("MOVE text literal to numeric", ln)
+        if v[0] == "num":
+            return ("assign", "move", it.name, subs, ("num", v[1], v[2]))
+        if v[0] == "expr":
+            return ("assign", "move", it.name, subs, v[1])
+        if v[0] == "ref" and self.is_num(v[1]):
+            kind = v[1][0].kind
+            if kind == it.kind and not self.ibm and k == "num" and kind[4] in ("disp", "lead", "sepT", "sepL") and (it.parent or v[1][0].parent):
+                # GnuCOBOL copies the bytes; in a group they may not be digits
+                return ("assign", "raw", it.name, subs, ("load", "text", v[1][0].name, tuple(v[1][1])))
+            return ("assign", "move", it.name, subs, self.load(v[1]))
+        if v[0] == "ref" and v[1][2] is None and v[1][0].kind[0] == "edited":
+            if "V" in v[1][0].kind[1]:
+                raise Unsupported("MOVE of an edited field with V", ln)
+            return ("assign", "move", it.name, subs, ("prim", "unedit", (self.load(v[1], "text"),)))
+        decimals = it.kind[4] if k == "edited" else it.kind[2]
+        whole = it.kind[1] - it.kind[2] if k == "num" and it.kind[4] in ZONED else 38 - decimals
+        return ("assign", "move", it.name, subs, ("prim", "text_to_num", (self.as_text(v, ln), ("num", whole, 0), ("num", decimals, 0))))

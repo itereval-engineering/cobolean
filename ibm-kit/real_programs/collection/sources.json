@@ -1,0 +1,149 @@
+[
+{
+"id": "6208edffdf70386a",
+"repository": "Bingo0307/cobol-check-automation",
+"commit": "b67ddcad2ee308390f714695dc970209dcc1180b",
+"path": "src/main/cobol/EMPPAY.CBL",
+"license": "MIT"
+},
+{
+"id": "db808964efc2c731",
+"repository": "Jacobdrosol/Learn-Cobol",
+"commit": "bab2df28855a66378fff67f454bf1b52048a1e3c",
+"path": "exercises/07-sorting/sort-transactions.cbl",
+"license": "MIT"
+},
+{
+"id": "7f1b08320191b96a",
+"repository": "PaulVH53/cobol68-mainframe-projects",
+"commit": "700be9698fa0c20900ba33507af16edc348ff201",
+"path": "project-003-conditional-logic-and-flow-control/src/PROJ3.COB",
+"license": "MIT"
+},
+{
+"id": "fd80bae43ebdf774",
+"repository": "PaulVH53/cobol68-mainframe-projects",
+"commit": "700be9698fa0c20900ba33507af16edc348ff201",
+"path": "project-001-data-manipulation-and-basic-arithmetic/src/PROJ1.COB",
+"license": "MIT"
+},
+{
+"id": "a1cc6ef7eb68f3cb",
+"repository": "byron-villegas/cobol",
+"commit": "1098f07722235f614a53c3ed789db6f778d03750",
+"path": "introduccion/Tipos-de-Datos.cbl",
+"license": "MIT"
+},
+{
+"id": "9149b0155c3deb17",
+"repository": "shamrice/COBOL-Examples",
+"commit": "5c6dc7ceda33c86c98b026f77f09f551105146aa",
+"path": "trim/trim.cbl",
+"license": "MIT"
+},
+{
+"id": "1f692c11cb567424",
+"repository": "skittlegit/cobol",
+"commit": "0256a33d503968f93ed578792cd9dd54ac7996dc",
+"path": "tests/fixtures/agent/corpus/LONGREAD.cbl",
+"license": "MIT"
+},
+{
+"id": "2ddd4e276329f4ac",
+"repository": "ursinn/cobol-hello",
+"commit": "21ed6efac6199c3f0d53dbc2157d633a54daf400",
+"path": "example15.cob",
+"license": "Unlicense"
+},
+{
+"id": "461d9162de61d148",
+"repository": "ursinn/cobol-hello",
+"commit": "21ed6efac6199c3f0d53dbc2157d633a54daf400",
+"path": "example9.cob",
+"license": "Unlicense"
+},
+{
+"id": "41b3213a8431714b",
+"repository": "whispr-dev/cobalt",
+"commit": "6c0634e49dedc3170cdd9a4de9ce7a7b0e40be3e",
+"path": "COBOL/piclab.cob",
+"license": "Apache-2.0"
+},
+{
+"id": "9a1d6874216c1775",
+"repository": "hyper-cmd/Thesis",
+"commit": "4700a1835ad3502078f463f98a742fdf154cc59b",
+"path": "data/dataset/X-COBOL/X-COBOL/COBOL_Files/phe-sto_CoBOL-GraalVM/sieveoferathostenes.cbl",
+"license": "MIT"
+},
+{
+"id": "0b3d2871afdcb0bc",
+"repository": "BlainerIP/ironproof-cobol",
+"commit": "79694c1729319f68d3a7b2162ee46a85fb35639c",
+"path": "benchmark/cobol_programs/real_02_invoice_total.cbl",
+"license": "MIT"
+},
+{
+"id": "18e495ea06cb5243",
+"repository": "BlainerIP/ironproof-cobol",
+"commit": "79694c1729319f68d3a7b2162ee46a85fb35639c",
+"path": "benchmark/cobol_programs/move_05_reformat.cbl",
+"license": "MIT"
+},
+{
+"id": "19bcc57d2592bb93",
+"repository": "BlainerIP/ironproof-cobol",
+"commit": "79694c1729319f68d3a7b2162ee46a85fb35639c",
+"path": "benchmark/cobol_programs/arith_06_currency_convert.cbl",
+"license": "MIT"
+},
+{
+"id": "3ac82917aca1fce5",
+"repository": "CesarBallardini/osgener-oslista",
+"commit": "28ce5fd6c82cf26a7558eb3c89679f9f89ed03f4",
+"path": "tests/OSTESTS.CBL",
+"license": "MIT"
+},
+{
+"id": "05e28c5098630ea4",
+"repository": "PhaseChangeSoftware/cobol-defects-suite",
+"commit": "f624b013e6be4a05af46e104e53163178e97ac45",
+"path": "COBOL_Programs/DF02TEST.CBL",
+"license": "MIT"
+},
+{
+"id": "1dab20ae61f111e7",
+"repository": "PhaseChangeSoftware/cobol-defects-suite",
+"commit": "f624b013e6be4a05af46e104e53163178e97ac45",
+"path": "COBOL_Programs/DF04TEST.CBL",
+"license": "MIT"
+},
+{
+"id": "c3d1245c9a9cf034",
+"repository": "PhaseChangeSoftware/cobol-defects-suite",
+"commit": "f624b013e6be4a05af46e104e53163178e97ac45",
+"path": "COBOL_Programs/DF19TEST.CBL",
+"license": "MIT"
+},
+{
+"id": "f4ccf88d618afa06",
+"repository": "PhaseChangeSoftware/cobol-defects-suite",
+"commit": "f624b013e6be4a05af46e104e53163178e97ac45",
+"path": "COBOL_Programs/DF26TEST.CBL",
+"license": "MIT"
+},
+{
+"id": "ee345864f716e34d",
+"repository": "ebasso/cobol-exemplos",
+"commit": "dbe15b74769c994ceda82b48b2640fb208907d3c",
+"path": "prog005_strings.cob",
+"license": "MIT"
+},
+{
+"id": "fd202a2b59672a48",
+"repository": "ebasso/cobol-exemplos",
+"commit": "dbe15b74769c994ceda82b48b2640fb208907d3c",
+"path": "prog002_operacoes.cob",
+"license": "MIT"
+}
+]

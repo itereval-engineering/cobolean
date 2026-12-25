@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cobolean"
+version = "0.1.0"
+description = "Translate COBOL to Python, Java or Rust, and prove each translation with Lean 4"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+dependencies = []
+
+[project.scripts]
+cobolean = "cobolean.cli:main"
+cobolean-web = "cobolean.web.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cobolean"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"lean" = "cobolean/data/lean"
+"runtimes" = "cobolean/data/runtimes"
+"readers" = "cobolean/data/readers"
+"examples/bank/carddemo" = "cobolean/data/examples/bank/carddemo"
+
+[dependency-groups]
+dev = ["pre-commit", "pytest", "pytest-timeout", "ruff==0.16.8", "ty"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 160
+extend-exclude = ["ibm-kit"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+ignore = ["E501", "B008", "B904", "UP007"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.ty.src]
+include = ["cobolean", "runtimes/python", "tests"]
+
+[tool.ty.rules]
+import-not-found = "ignore"
+deprecated = "warn"
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib --strict-markers"
+testpaths = ["tests"]
+timeout = 300

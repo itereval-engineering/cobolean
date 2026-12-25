@@ -1,0 +1,8 @@
+__pycache__/
+.lake/
+target/
+.venv/
+.ruff_cache/
+.pytest_cache/
+*.class
+/out/

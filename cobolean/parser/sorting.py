@@ -1,0 +1,155 @@
+"""SORT, MERGE, RELEASE and RETURN."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from cobolean.parser.model import Item
+from cobolean.parser.state import ParserState
+from cobolean.source import Unsupported
+
+
+class SortParser(ParserState):
+    """SORT, MERGE, RELEASE and RETURN."""
+
+    # sort --------------------------------------------------------------------------------------------------
+    def sd(self) -> dict[str, Any] | None:
+        t = self.next()
+        f = self.p.files.get(t.text)
+        if f is None:
+            raise Unsupported("SORT of a table", t.line)
+        if not f.get("sd") or f["rec"] is None:
+            raise Unsupported("file without record", t.line)
+        self.used(f)
+        return f
+
+    def sort_table(self, out: list[tuple], ln: int) -> None:
+        it, subs, _ = self.ref_nosub()
+        if len(it.dims()) != 1 or subs or it.odo and self.ibm:
+            raise Unsupported("SORT of a table", ln)
+        one = (("num", 1, 0),)
+        keys, way = [], None
+        while self.at("ON", "ASCENDING", "DESCENDING"):
+            self.opt("ON")
+            way = ("str", "asc" if self.need("ASCENDING", "DESCENDING").text == "ASCENDING" else "desc")
+            self.opt("KEY")
+            self.opt("IS")
+            while self.is_data():
+                k = self.ref_nosub()[0]
+                if it not in (k, *k.chain()) or len(k.dims()) != 1:
+                    raise Unsupported("SORT KEY", ln)
+                keys += [way, ("load", "ref", k.name, one)]
+        if not keys or self.at("WITH", "DUPLICATES", "COLLATING", "SEQUENCE"):
+            raise Unsupported("SORT of a table", ln)
+        if not it.odo:
+            out.append(("eff", "sort_table", (("load", "ref", it.name, one), ("num", it.occurs, 0), *keys)))
+            return
+        o = self.resolve(it.odo, it.odo_in, ln)
+        if o.kind[0] != "num" or o.kind[2] or o.dims():
+            raise Unsupported("SORT of a table", ln)
+        n = ("load", "value", o.name, ())
+        # GnuCOBOL sorts past the end of the table: rewriting the last element in place stops the program there
+        check = ("assign", "raw", it.name, (n,), ("load", "text", it.name, (n,)))
+        sort = ("eff", "sort_table", (("load", "ref", it.name, one), n, *keys))
+        out.append(("if", ("cmp", "gt", n, ("num", 0, 0)), [check, sort], []))
+
+    def s_merge(self, out: list, ln: int) -> None:
+        """GnuCOBOL sorts the files together. IBM requires files in order, which is not checked here."""
+        if self.ibm:
+            raise Unsupported("MERGE (IBM)", ln)
+        self.s_sort(out, ln)
+
+    def s_sort(self, out: list[tuple], ln: int) -> None:
+        if self.is_data() and self.token().text not in self.p.files:
+            self.sort_table(out, ln)
+            return
+        f = self.sd()
+        F = ("str", f["name"])  # ty: ignore[not-subscriptable]
+        recs = self.file_items(f["cob"])  # ty: ignore[not-subscriptable]
+        keys = []
+        while self.at("ON", "ASCENDING", "DESCENDING"):
+            self.opt("ON")
+            way = ("str", "asc" if self.need("ASCENDING", "DESCENDING").text == "ASCENDING" else "desc")
+            self.opt("KEY")
+            self.opt("IS")
+            while self.is_data():
+                r = self.ref()
+                if r[1] or r[2]:
+                    raise Unsupported("SORT KEY", ln)
+                if r[0] not in recs:
+                    r = self.same_place(r[0], f, ln), [], None  # ty: ignore[invalid-argument-type]
+                keys += [way, self.loc(r)]
+        if self.opt("WITH") or self.at("DUPLICATES"):
+            self.next()
+            self.opt("IN")
+            self.opt("ORDER")
+        self.usual_collation(ln)
+        if any(t.text == "SORT-RETURN" and t.kind == "word" for t in self.t):
+            self.sort_return()
+            for x in self.p.by.get("SORT-RETURN", []):
+                out.append(("assign", "move", x.name, (), ("num", 0, 0)))
+        out.append(("eff", "sort_begin", (F,)))
+        for proc, files, verb in (("INPUT", "USING", "sort_using"), ("OUTPUT", "GIVING", "sort_giving")):
+            if self.opt(proc):
+                self.need("PROCEDURE")
+                self.opt("IS")
+                a = b = self.para_ref()
+                if self.opt("THRU", "THROUGH"):
+                    b = self.para_ref()
+                out.append(("performref", a, b))
+                if verb == "sort_giving":
+                    out.append(("eff", "sort_end", (F,)))
+            else:
+                self.need(files)
+                self.whole_record(f if verb == "sort_giving" else None, ln)
+                gs = []
+                while self.peek() is not None and self.token().text in self.p.files:
+                    g = self.file()
+                    if g["org"] == "indexed" and self.ibm or g["varying"] or g["depending"]:
+                        raise Unsupported("SORT with such files", ln)
+                    gs.append(("str", g["name"]))
+                if not gs:
+                    raise Unsupported("syntax", ln)
+                out.append(("eff", verb, (F, *gs)))
+            if verb == "sort_using":
+                out.append(("eff", "sort_file", (F, *keys)))
+
+    def whole_record(self, f: dict | None, ln: int) -> None:
+        """RETURN INTO and GIVING also copy the end of the record that RECORD CONTAINS announces and that no field describes."""
+        if f and (f.get("cmax") or 0) > max(x.size for x in f["recs"]):
+            raise Unsupported("RECORD larger than its description", ln)
+
+    def same_place(self, k: Item, f: dict, ln: int) -> Item:
+        """GnuCOBOL takes the key of another record at the same place in the record sorted."""
+        off = self.offset(k)
+        if self.ibm or k.section != "FILE" or k.dims() or k.kind == ("group",) or off + k.size > f["rec"].size:
+            raise Unsupported("SORT KEY", ln)
+        self.app.filler += 1
+        area = Item(1, "FILLER", f"filler_{self.app.filler}", redefines=f["rec"].name, line=ln, section="FILE", size=off + k.size)
+        self.names.add(area.name)
+        if off:
+            area.children.append(Item(2, "FILLER", f"filler_{self.app.filler}_a", ("text", off), parent=area, line=ln, section="FILE", size=off))
+        key = Item(2, "FILLER", f"filler_{self.app.filler}_b", k.kind, parent=area, line=ln, section="FILE", size=k.size)
+        area.children.append(key)
+        self.names |= {x.name for x in area.children}
+        self.p.items.insert(self.p.items.index(f["recs"][-1]) + 1, area)
+        self.p.all += [area, *area.children]
+        return key
+
+    def s_release(self, out: list[tuple], ln: int) -> None:
+        r, f = self.record_of(ln)
+        if not f.get("sd"):
+            raise Unsupported("syntax", ln)
+        self.used(f)
+        if self.opt("FROM"):
+            out.append(self.move(self.value(), r, ln))
+        if r[0].size < max(x.size for x in f["recs"]):
+            raise Unsupported("RELEASE of a record shorter than another one of the same file", ln)
+        out.append(("eff", "release", (("str", f["name"]), ("load", "text", r[0].name, tuple(r[1])))))
+
+    def s_return(self, out: list, ln: int) -> None:
+        f = self.sd()
+        self.opt("RECORD")
+        self.whole_record(f if self.at("INTO") else None, ln)
+        first = [self.into(f, self.ref(), ln)] if self.opt("INTO") else []
+        self.handled("END-RETURN", out, f, "return_", [("str", f["name"])], "END", first, code=False)  # ty: ignore[not-subscriptable]
