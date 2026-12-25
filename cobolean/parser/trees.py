@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 from collections.abc import Callable, Iterator
 from math import inf
 
@@ -218,10 +219,13 @@ def flat(body: list[tuple], f: Callable) -> list[tuple]:
 SLEEP = {"C$SLEEP": 1, "CBL_OC_NANOSLEEP": 10**9, "CBL_GC_NANOSLEEP": 10**9}
 
 
+C_LIBRARIES = ("msvcrt",) if os.name == "nt" else (None, "libm.so.6")  # None: those of the process, which Windows cannot name
+
+
 def in_c_library(name: str) -> bool:
     """GnuCOBOL also finds the functions of the C libraries of the process."""
     try:
-        return name.isidentifier() and any(hasattr(ctypes.CDLL(x), name) for x in (None, "libm.so.6"))
+        return name.isidentifier() and any(hasattr(ctypes.CDLL(x), name) for x in C_LIBRARIES)
     except OSError:
         return False
 

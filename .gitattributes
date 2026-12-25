@@ -1,2 +1,4 @@
+# The recorded results are compared byte by byte, on Windows too.
+* text=auto eol=lf
 # Third-party files keep their bytes, line endings included, even in a patch.
 examples/bank/carddemo/** binary linguist-vendored

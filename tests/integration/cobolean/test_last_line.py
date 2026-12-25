@@ -77,6 +77,6 @@ def test_the_keyboard_as_a_file_ends_in_the_same_way(cobolean: Command, tmp_path
     assert translation.returncode == 0, translation.stdout + translation.stderr
     for content, lines in ENDINGS:
         # WHEN it reads each ending
-        result = subprocess.run(command, cwd=output, input=content, capture_output=True, check=False)
+        result = subprocess.run([shutil.which(output / command[0]) or command[0], *command[1:]], cwd=output, input=content, capture_output=True, check=False)
         # THEN carriage returns alone are not a line
         assert result.stdout.decode().splitlines() == [*lines, "END"], content

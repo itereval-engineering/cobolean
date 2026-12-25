@@ -1,6 +1,7 @@
 """The name given by ASSIGN is read like GnuCOBOL 3.1.2 reads it."""
 
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -65,6 +66,8 @@ def test_environment_variable_that_changes_the_file(
     cobolean: Command, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_python: Command, name: str, variable: str, stops: bool
 ) -> None:
     """GnuCOBOL would open another file: the translation stops before it touches one."""
+    if sys.platform == "win32" and variable in ("dd_CLIENT", "DD_client"):
+        pytest.skip("Windows does not keep the case of the names of variables")
     # GIVEN a program that creates a file, and a variable of the environment
     source = tmp_path / "T.cbl"
     source.write_text(PROGRAM.format(assign=f'"{name}"', clause=""), encoding="utf-8")
