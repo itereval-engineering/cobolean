@@ -94,6 +94,7 @@ def test_a_program_without_a_terminal_stops(cobolean: Command, run_python: Comma
 
 def test_a_file_is_kept_when_the_terminal_is_missing(cobolean: Command, run_python: Command, tmp_path: Path, monkeypatch) -> None:
     """GnuCOBOL has already written the records when it finds that there is no terminal: a person would look for them."""
+    pytest.importorskip("curses")
     # GIVEN a program that writes a record, then shows a full screen
     source = tmp_path / "p.cob"
     source.write_text(

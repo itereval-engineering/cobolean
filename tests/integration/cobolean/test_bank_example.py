@@ -12,18 +12,19 @@ Command = Callable[..., subprocess.CompletedProcess[str]]
 
 #: runs one night of the batch with the clock of the reference run, which a translated program reads once
 NIGHT = """
-import json, sys
+import json, os, sys
 from pathlib import Path
 bank, folder, state = map(Path, sys.argv[1:])
 sys.path.insert(0, str(bank))
 import engines, records
 from nightly import Night, play
 from replay import fingerprints
-START = "import runpy, sys, time; moment = time.strptime(%r, '%%Y-%%m-%%d %%H:%%M:%%S'); time.localtime = lambda *_: moment; " % engines.CLOCK
-START += "sys.path.insert(0, sys.argv[1].rpartition('/')[0]); runpy.run_path(sys.argv[1], run_name='__main__')"
+START = "import os, runpy, sys, time; moment = time.strptime(%r, '%%Y-%%m-%%d %%H:%%M:%%S'); time.localtime = lambda *_: moment; " % engines.CLOCK
+START += "sys.path.insert(0, os.path.dirname(sys.argv[1])); runpy.run_path(sys.argv[1], run_name='__main__')"
+KEPT = {k: v for k, v in os.environ.items() if k == "SYSTEMROOT"}  # Windows needs it to start a program
 class Frozen(engines.Engine):
     def __init__(self, folder):
-        self.language, self.folder, self.environment = "python", folder, {"TZ": "UTC", "LANG": "C.UTF-8"}
+        self.language, self.folder, self.environment = "python", folder, {**KEPT, "TZ": "UTC", "LANG": "C.UTF-8"}
     def command(self, program):
         return [sys.executable, "-c", START, str(self.folder / program / f"{program.lower()}.py")]
 print(json.dumps(fingerprints(play(Night(Frozen(folder), state, records.load(bank / "carddemo" / "data"))))))

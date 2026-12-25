@@ -153,10 +153,13 @@ def settle(fd: int, screen: Screen, goal: str | None) -> str:
         if not select.select([fd], [], [], quiet)[0]:
             break
         try:
-            screen.feed(os.read(fd, 65536))
+            data = os.read(fd, 65536)
         except OSError:
+            data = b""
+        if not data:  # the program ended: Linux gives an error, macOS gives nothing
             screen.ended = True
             break
+        screen.feed(data)
     return screen.text()
 
 
