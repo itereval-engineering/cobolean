@@ -32,6 +32,7 @@ from typing import Any, NoReturn
 from cobolean.copying import expand_copy
 from cobolean.dialect import Ibm
 from cobolean.lexer import tokenize
+from cobolean.loading import decimal_comma
 from cobolean.parser import parse
 from cobolean.source import Tok, Unsupported, read
 from cobolean.source_format import free_format
@@ -120,18 +121,13 @@ def include_options(row: Row) -> list[str]:
     return [x for folder in incs(row["repo"], source_file(row)) for x in ("-I", str(folder))]
 
 
-def _is_decimal_comma(line: str) -> bool:
-    comment = line[6:7] in ("*", "/") or line.lstrip().startswith("*")
-    return not comment and bool(re.search(r"DECIMAL-POINT\s+(IS\s+)?COMMA", line, re.I))
-
-
 def load(row: Row, ibm: Ibm | None = IBM) -> list[Tok]:
     """Read a program into tokens, with its copybooks."""
     file = source_file(row)
     text = read(file, bool(ibm))
     directive = bool(re.match(r"\s*>>\s*SOURCE\b.*\bFREE\b", text, re.I))
     free = free_format(text) if row["fmt"] == "auto" else row["fmt"] == "free" or directive
-    comma = any(map(_is_decimal_comma, text.split("\n")))
+    comma = decimal_comma(text, free)
     return expand_copy(tokenize(text, free, comma), incs(row["repo"], file), free, comma, bool(ibm))
 
 

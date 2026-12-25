@@ -10,8 +10,10 @@ from cobolean.source import Tok, Unsupported
 from cobolean.sql_text import sql_text
 
 WORD = re.compile(r"[A-Za-z0-9_\x80-\xff][A-Za-z0-9_\x80-\xff-]*")
-NUM = re.compile(r"\d*\.?\d+(?![A-Za-z0-9_-])|\d+(?![A-Za-z0-9_-])")
-NUMC = re.compile(r"\d*,?\d+(?![A-Za-z0-9_-])|\d+(?![A-Za-z0-9_-])")
+NUM = re.compile(r"\d*\.\d+(?![A-Za-z0-9_]|-\S)|\d+(?![A-Za-z0-9_-])")
+NUMC = re.compile(r"\d*,\d+(?![A-Za-z0-9_]|-\S)|\d+(?![A-Za-z0-9_-])")
+FLOATING = re.compile(r"\d*[.,]\d*E[+-]?\d", re.I)
+END_OF_WORD = re.compile(r"[A-Za-z0-9_\x80-\xff-]+")
 PICTURE = re.compile(r"(?:(?!==)\S)*")
 OPERATOR = re.compile(r"\*\*|>=(?!=)|<=|<>|[()=<>+\-*/:&]")  # not `>=` in ==<<TAG>>==
 END_EXEC = re.compile(r"\bEND-EXEC\b", re.I)
@@ -65,7 +67,7 @@ class Lexer:
                 raise Unsupported("continued literal", self.n)
             self.i += 1
             self.literal(quote, prefix, so_far)
-        elif self.toks and self.toks[-1].kind in ("word", "num") and (m := WORD.match(self.text, self.i)):
+        elif self.toks and self.toks[-1].kind in ("word", "num") and (m := END_OF_WORD.match(self.text, self.i)):
             self.join_word(m[0], before)
 
     def join_word(self, rest: str, before: Line) -> None:
@@ -109,6 +111,8 @@ class Lexer:
 
     def number_word_or_sign(self, c: str) -> None:
         """What is neither quoted nor a separator."""
+        if FLOATING.match(self.text, self.i):
+            raise Unsupported("COMP-1/COMP-2", self.n, "floating-point literal")
         if m := self.number.match(self.text, self.i):
             self.add(m[0].replace(",", "."), "num", m[0])
             self.i = m.end()

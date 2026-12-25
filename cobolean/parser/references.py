@@ -106,13 +106,19 @@ class ReferenceParser(ParserState):
         """One subscript: literal, name, name + n, name - n (also a full expression)."""
         if self.at("+") and (self.t[self.i - 1].text in ("(", ",") or self.peek().before == ","):  # ty: ignore[missing-union-attribute]
             self.next()
-        e = self.operand()
-        while self.at("+", "-", "*", "/") and self.peek().before != ",":  # ty: ignore[missing-union-attribute]
+        e = self.subscript_term()
+        while self.at("+", "-") and self.peek().before != ",":  # ty: ignore[missing-union-attribute]
             op = self.next().text
-            r = self.operand()
-            if op == "/":
+            e = ("add" if op == "+" else "sub", e, self.subscript_term())
+        return e
+
+    def subscript_term(self) -> tuple:
+        """What + and - join: `*` comes before them."""
+        e = self.operand()
+        while self.at("*", "/") and self.peek().before != ",":  # ty: ignore[missing-union-attribute]
+            if self.next().text == "/":
                 raise self.bad("division in subscript")
-            e = ({"+": "add", "-": "sub", "*": "mul"}[op], e, r)
+            e = ("mul", e, self.operand())
         return e
 
     # -- expressions ---------------------------------------------------------------------------

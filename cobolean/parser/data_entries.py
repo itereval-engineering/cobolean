@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from cobolean.parser.clauses import CLAUSES
 from cobolean.parser.model import Item, expand_pic, pic_kind, text_mask
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import it_parent
@@ -241,16 +242,12 @@ class DataEntryParser(ParserState):
                         self.opt("KEY")
                         self.opt("IS")
                         it.keys = getattr(it, "keys", [])  # ty: ignore[missing-attribute]
-                        while self.token().kind == "word" and not self.at(
-                            "INDEXED", "PIC", "VALUE", "ASCENDING", "DESCENDING", "DEPENDING", "USAGE", "COMP", "COMP-3"
-                        ):
+                        while self.token().kind == "word" and self.up() not in CLAUSES:
                             it.keys.append((way, self.next().text))  # ty: ignore[missing-attribute]
                     elif self.at("INDEXED"):
                         self.i += 1
                         self.opt("BY")
-                        while self.token().kind == "word" and not self.at(
-                            "PIC", "PICTURE", "VALUE", "USAGE", "ASCENDING", "DESCENDING", "COMP", "COMP-3", "BINARY", "DISPLAY"
-                        ):
+                        while self.token().kind == "word" and self.up() not in CLAUSES:
                             indexes.append(self.next().text)
                     else:
                         break

@@ -28,12 +28,10 @@ class ReadOptions:
     profile: CompilerProfile | None = None
 
 
-def _decimal_comma(text: str) -> bool:
+def decimal_comma(text: str, free: bool) -> bool:
     """The comma changes how numbers are cut into tokens, so it must be known before tokenizing."""
-    return any(
-        re.search(r"DECIMAL-POINT\s+(IS\s+)?COMMA", line, re.I) and line[6:7] not in ("*", "/") and not line.lstrip().startswith("*")
-        for line in text.split("\n")
-    )
+    lines = (line for line in text.split("\n") if not line.lstrip().startswith("*") and line[6:7] not in ("*", "/"))
+    return re.search(r"DECIMAL-POINT\s+(IS\s+)?COMMA", "\n".join(line if free else line[7:72] for line in lines), re.I) is not None
 
 
 def tokens(file: Path, options: ReadOptions) -> list[Tok]:
@@ -41,7 +39,7 @@ def tokens(file: Path, options: ReadOptions) -> list[Tok]:
     ibm = bool(options.ibm)
     text = read(file, ibm)
     free = free_format(text) if options.free is None else options.free
-    comma = _decimal_comma(text)
+    comma = decimal_comma(text, free)
     return expand_copy(tokenize(text, free, comma), [file.parent, *options.copybooks], free, comma, ibm)
 
 
