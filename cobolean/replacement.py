@@ -28,7 +28,7 @@ def apply_replace(toks: list[Tok]) -> list[Tok]:
     while i < len(toks):
         t = toks[i]
         if replaces(toks, i):
-            out += replace_tokens(toks[seg:i], reps)
+            out += replace_in_program(toks[seg:i], reps)
             end = i
             while end < len(toks) and toks[end].kind != "dot":
                 end += 1
@@ -36,7 +36,23 @@ def apply_replace(toks: list[Tok]) -> list[Tok]:
             i = seg = end + 1
             continue
         i += 1
-    return out + replace_tokens(toks[seg:], reps)
+    return out + replace_in_program(toks[seg:], reps)
+
+
+def replace_in_program(ts: list[Tok], reps: list) -> list[Tok]:
+    """What a REPLACE statement changes. A mark such as ==:TAG:== that touches a word gives a part of a word: it is refused."""
+    marks = [a for a, _ in reps if isinstance(a, list) and len(a) > 1 and a[0].kind == "op" and a[0].text in (":", "(")]
+    for i, t in enumerate(ts):
+        for a in marks:
+            if matches(ts, i, a):
+                after = ts[i + len(a)] if i + len(a) < len(ts) else None
+                if t.glued and part_of_word(ts[i - 1]) or after and after.glued and part_of_word(after):
+                    raise Unsupported("REPLACE of a part of a word", t.line)
+    return replace_tokens(ts, reps)
+
+
+def part_of_word(t: Tok) -> bool:
+    return t.kind in ("word", "num") or t.kind == "op" and t.text in ("-", ":")
 
 
 def parse_replacing(ts: list[Tok], line: int) -> list[tuple]:
@@ -123,7 +139,7 @@ def replace_tokens(ts: list[Tok], reps: list) -> list[Tok]:
                 t = ts[i]
                 if t.kind == "word" and (t.text.startswith(a[1]) if a[0] == "LEADING" else t.text.endswith(a[1])):
                     w = b + (t.raw or t.text)[len(a[1]) :] if a[0] == "LEADING" else (t.raw or t.text)[: -len(a[1])] + b
-                    out.append(Tok(w.upper(), t.line, "word", t.area_a, w))
+                    out.append(replace(t, text=w.upper(), raw=w))
                     i += 1
                     break
                 continue
@@ -132,7 +148,7 @@ def replace_tokens(ts: list[Tok], reps: list) -> list[Tok]:
                     raise Unsupported("REPLACING with texts that begin alike", ts[i].line)
                 if ts[i].kind == "pic":  # it stays one PICTURE
                     b = [Tok("".join(x.raw or x.text for x in b).upper(), 0, "pic")] if b else []
-                out += [replace(x, line=ts[i].line, area_a=ts[i].area_a) for x in b]
+                out += [replace(x, line=ts[i].line, area_a=ts[i].area_a, before=x.before if k else ts[i].before) for k, x in enumerate(b)]  # its comma stays
                 i += len(a)
                 break
         else:

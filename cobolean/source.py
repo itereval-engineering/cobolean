@@ -25,6 +25,7 @@ class Tok:
     hex: bool = False  # X"..." literal: the text holds the bytes themselves
     quote: str = ""  # how a literal is written: its prefix and its quote
     before: str = ""  # "," after a comma or a semicolon; " " for a sign after a space and against its number
+    glued: bool = False  # nothing separates it from what precedes it
 
     def __repr__(self) -> str:
         return f"{self.text}@{self.line}"

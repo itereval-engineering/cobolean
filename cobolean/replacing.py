@@ -16,12 +16,20 @@ _FORMAT = re.compile(r">>\s*SOURCE\b|\$\s*SET\b", re.I)
 _WIDTH, _AREA_B = 65, " " * 11
 
 
+def _written(tokens: list[Tok]) -> str:
+    """The text of some tokens: two words do not become one."""
+    out = ""
+    for k, x in enumerate(tokens):
+        out += (" " if k and {x.kind, tokens[k - 1].kind} <= {"word", "num"} else "") + (x.raw or x.text)
+    return out
+
+
 class _Parts:
     """The replacements of one COPY. The text is read once: what was put in it is not replaced again."""
 
     def __init__(self, parts: list[tuple[list[str], list]], words: list[str], line: int) -> None:
         """`words`: those that the statement also replaces as whole words, which `replace_tokens` does later."""
-        self.new = {"".join(old).lower(): "".join(x.raw or x.text for x in tokens) for old, tokens in reversed(parts)}
+        self.new = {"".join(old).lower(): _written(tokens) for old, tokens in reversed(parts)}
         self.old = re.compile("|".join(re.escape("".join(old)) for old, _ in parts), re.I)
         self.words, self.line = {w.upper() for w in words}, line
         if any(a != b and a in b for a in self.new for b in self.new):

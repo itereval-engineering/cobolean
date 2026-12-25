@@ -34,11 +34,12 @@ class Lexer:
         self.after_comma = False
         self.n, self.text, self.i = 0, "", 0  # the line being read, and the place in it
         self.in_area_a = False
+        self.glued = False
         self.goes_on = False  # the next line continues this one
 
     def add(self, text: str, kind: str, raw: str = "", hexadecimal: bool = False, quote: str = "") -> None:
         """One more token, at the current line."""
-        self.toks.append(Tok(text, self.n, kind, self.in_area_a, raw, hexadecimal, quote, "," if self.after_comma else ""))
+        self.toks.append(Tok(text, self.n, kind, self.in_area_a, raw, hexadecimal, quote, "," if self.after_comma else "", self.glued))
         self.in_area_a = self.after_comma = False
 
     def read(self) -> list[Tok]:
@@ -85,6 +86,7 @@ class Lexer:
     def step(self) -> None:
         """Read one token, or skip what separates two."""
         text, c = self.text, self.text[self.i]
+        self.glued = self.i > 0 and not text[self.i - 1].isspace()
         if self.sql is not None:
             self.sql_part()
         elif c.isspace():
