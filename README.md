@@ -69,6 +69,7 @@ The full documentation is in [docs/](docs/README.md).
 
 - 31 of its 44 programs are accepted, and proved in the three languages. The others are refused, with their reasons.
 - On CardDemo's data, the files are identical to those of GnuCOBOL.
+- Some of the work was done by hand: the statement program, refused as published, was repaired to run here, the sort and copy steps of the JCL were rewritten in Python, and an assembler routine was replaced. [The details](examples/bank/README.md#what-was-done-by-hand).
 
 ## Results
 
@@ -86,6 +87,8 @@ On 23 December 2026, once the code was frozen, we measured it once on two sets o
 | Stopped with exit code 77 instead of guessing | 80 | 63 |
 | Too slow | 3 | 2 |
 | **Wrong result** | **1** | **0** |
+
+**How a program is counted.** Each one runs with 4 different inputs. It counts as the same only if every run that can be compared is identical: screen, return code and files. If we keep only the programs whose 4 runs can all be compared, the result is 483 of 647 (75%) and 480 of 640 (75%). Three limits: the content of indexed files is not compared (about 46 of the 629 programs declare one), about 168 of the 629 contain neither `ACCEPT` nor `SELECT` and probably read no input, so their 4 runs are the same test, and we did not measure which branches the inputs reach. The scripts, the list of the programs and each verdict are in [checks/blind](checks/blind/README.md).
 
 The wrong one calls an `ENTRY` of another program of the same file. The figures are those of the version measured. Three corrections came after it, and are in the version published here. This `CALL` is now refused, because of that program. And our own tests found another wrong result, without any message: `CALL P` could run the program that the `VALUE` of `P` names, when a subprogram or a `REDEFINES` had changed `P`. The third one came from another set of programs that we had never opened, and it concerns ordinary COBOL: in `READ ... AT END ... WRITE ... NOT AT END`, without `END-WRITE`, the `WRITE` took the `NOT AT END`, and the records were read but not processed. We then compared thousands of nested statements with GnuCOBOL, and corrected or refused the rarer forms of the same kind that this found. Java and Rust give the same table within one or two programs, and Rust was never too slow. Every program translated from this set was also proved: 987 in Python, 921 in Java and 921 in Rust. Programs of 100 lines or more do less well: 55% and 62% give the same result.
 

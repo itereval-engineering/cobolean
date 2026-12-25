@@ -1,10 +1,10 @@
 /-
 Model of the COBOL runtime: storage, PICTURE conversions, text, screen and files.
-It is the Lean twin of `python/cobolrt.py`; GnuCOBOL 3.1.2 is the reference of their behaviour.
+It is the Lean twin of `runtimes/python/cobolrt.py`; GnuCOBOL 3.1.2 is the reference of their behaviour.
 
 TRUSTED FILE. Shared by the two semantics (Cobol/Semantics.lean and Python/Semantics.lean):
 the equivalence theorem therefore does NOT say that `cobolrt.py` is a faithful runtime. That
-is what the differential tests are for (tests/difftest.py, tests/lean_vs_cobol.py).
+is what the differential tests are for (checks/difftest.py, checks/lean_vs_cobol.py).
 -/
 import Std.Data.HashMap
 import Cobol.Base

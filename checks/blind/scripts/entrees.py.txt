@@ -1,0 +1,141 @@
+"""Fichiers d'entrée réalistes, tirés des PICTURE de la FD. Lecteur écrit pour ce banc : il n'importe rien de Cobolean ni d'un autre traducteur.
+
+Pour chaque SELECT dont le fichier est ouvert en INPUT ou I-O :
+ 1. un fichier du même nom existe dans le dépôt du programme : il est copié tel quel ;
+ 2. sinon, organisation SEQUENTIAL ou LINE SEQUENTIAL, et enregistrement 01 entièrement compris : 3 à 8 enregistrements tirés au hasard,
+    où chaque zone reçoit une valeur permise par sa PICTURE. La première zone croît d'un enregistrement à l'autre (fichier trié) ;
+ 3. sinon : pas de fichier (le programme voit un fichier absent).
+Nom du fichier : le littéral de ASSIGN, ou le littéral VALUE de la donnée nommée, ou le mot lui-même."""
+import os, re
+from pathlib import Path
+
+
+def source(t, libre):
+    o = []
+    for l in t.replace("\r", "").replace("\x1a", "").split("\n"):
+        if not libre:
+            if l[6:7] in ("*", "/", "D", "d"): continue
+            l = l[7:72]
+        i = l.find("*>")
+        if i >= 0: l = l[:i]
+        o.append(l)
+    return "\n".join(o)
+
+
+def deplier(t, dossiers, libre, n=0):
+    """COPY simple. Une COPY REPLACING ou introuvable reste dans le texte : la FD sera jugée non comprise."""
+    def f(m):
+        for d in dossiers:
+            for e in ("", ".cpy", ".CPY", ".cbl", ".CBL", ".cob", ".copy"):
+                for x in (m[1], m[1].lower(), m[1].upper()):
+                    p = Path(d) / (x + e)
+                    if p.is_file(): return deplier(source(p.read_bytes().decode("latin-1"), libre), dossiers, libre, n + 1) if n < 5 else m[0]
+        return m[0]
+    return re.sub(r"\bCOPY\s+[\"']?([\w./-]+?)[\"']?\s*\.(?=\s|$)", f, t, flags=re.I)
+
+
+def phrases(t):
+    """Découpe en phrases : un point suivi d'un blanc, hors littéral."""
+    o, k, q = [], 0, ""
+    for i, c in enumerate(t):
+        if q: q = "" if c == q else q
+        elif c in "\"'": q = c
+        elif c == "." and (i + 1 == len(t) or t[i + 1].isspace()): o.append(" ".join(t[k:i].split())); k = i + 1
+    return o
+
+
+def largeur(pic):
+    s = re.sub(r"(.)\((\d+)\)", lambda m: m[1] * min(int(m[2]), 5000), pic.upper())
+    return s
+
+
+def usage(p):
+    if re.search(r"\b(COMP-3|COMPUTATIONAL-3|PACKED-DECIMAL)\b", p): return "3"
+    if re.search(r"\b(COMP|COMPUTATIONAL|BINARY|COMP-4|COMPUTATIONAL-4)\b(?!-)", p): return "b"
+    if re.search(r"\b(COMP-\w|COMPUTATIONAL-\w|INDEX|POINTER|BINARY-\w+|FLOAT-\w+)\b", p): return "?"
+    return ""
+
+
+def zones(niveaux):
+    """Liste plate (pic développé, usage, signe séparé) d'un 01, tableaux répétés, REDEFINES sautés. None si une ligne n'est pas comprise."""
+    i = 0
+    def groupe(k, us):
+        nonlocal i
+        o = []
+        while i < len(niveaux) and niveaux[i][0] > k:
+            n, p = niveaux[i]; i += 1
+            if n in (66, 78): return None
+            if n == 88: continue
+            u = usage(p) or us; m = re.search(r"\bPIC(?:TURE)?\s+(?:IS\s+)?(\S+)", p); r = re.search(r"\bOCCURS\s+(\d+)(\s+TO\s+\d+|.*DEPENDING)?", p)
+            if u == "?" or (r and r[2]): return None
+            if m:
+                x = [(largeur(m[1]), u, "SEPARATE" in p, "LEADING" in p)]
+                while i < len(niveaux) and niveaux[i][0] == 88: i += 1
+            else:
+                x = groupe(n, u)
+                if not x: return None
+            if "REDEFINES" not in p: o += x * (int(r[1]) if r else 1)
+            if len(o) > 5000: return None
+        return o
+    n, p = niveaux[0]; i = 1; m = re.search(r"\bPIC(?:TURE)?\s+(?:IS\s+)?(\S+)", p)
+    return [(largeur(m[1]), usage(p), "SEPARATE" in p, "LEADING" in p)] if m else groupe(n, usage(p))
+
+
+MOTS = ["ANNA", "MARTIN", "LEE", "SMITH", "PARIS", "ROSE", "BLUE", "A", "B", "Y", "N", "JOHN DOE", "OAK STREET", "CARLOS"]
+
+
+def valeur(z, rnd, rang=None):
+    pic, u, sep, tete = z; s = pic.startswith("S"); c = pic.lstrip("S")
+    if re.fullmatch(r"[9V]+", c):
+        n = c.count("9"); v = rnd.randrange(10 ** min(n, rnd.choice([n, max(1, n // 2)]))) if rang is None else rang % 10 ** n
+        d = str(v).zfill(n)
+        if u == "3": h = ("0" if n % 2 == 0 else "") + d + ("C" if s else "F"); return bytes.fromhex(h)
+        if u == "b": return v.to_bytes(2 if n <= 4 else 4 if n <= 9 else 8 if n <= 18 else 16, "big")
+        return ("+" + d if sep and tete else d + "+" if sep else d).encode()      # positif : les conventions de signe diffèrent selon les outils
+    if u: return None
+    if re.fullmatch(r"[XAB9/0]+", c) and re.search(r"[XA]", c):
+        n = len(c)
+        if rang is not None: return (str(rang).zfill(n)[-n:] if n < 6 else f"K{rang:04d}".ljust(n)).encode()
+        return rnd.choice([m for m in MOTS if len(m) <= n] or ["A"]).ljust(n).encode()
+    if re.fullmatch(r"[Z9*,.$+\-BCRDV/0]+", c):          # champ édité : nombre cadré à droite
+        n = len(c.replace("V", "")); return str(rnd.randrange(10 ** min(n, 3))).rjust(n).encode()[-n:]
+    return None
+
+
+def fabriquer(t, libre, dossiers, chercher, rnd):
+    """{nom de fichier: octets}"""
+    s = deplier(source(t, libre), dossiers, libre); H = s.upper(); R = {}
+    ouverts = set()
+    for m in re.finditer(r"\bOPEN\s+((?:(?:INPUT|OUTPUT|I-O|EXTEND)\s+(?:(?!INPUT\b|OUTPUT\b|I-O\b|EXTEND\b)[\w-]+[\s,]*)+)+)", H):
+        for mode, noms in re.findall(r"(INPUT|I-O|OUTPUT|EXTEND)\s+((?:(?!INPUT\b|OUTPUT\b|I-O\b|EXTEND\b)[\w-]+[\s,]*)+)", m[1]):
+            if mode in ("INPUT", "I-O"): ouverts |= set(re.split(r"[\s,]+", noms.strip()))
+    P = phrases(s); fd = {}; cour = None; ws = {}
+    for p in P:
+        h = p.upper()
+        if re.match(r"(WORKING-STORAGE|LINKAGE|LOCAL-STORAGE|SCREEN|REPORT) SECTION|PROCEDURE DIVISION", h): cour = None
+        m = re.match(r"(?:.*SECTION )?(FD|SD) +([\w-]+)", h)
+        if m: cour = fd.setdefault(m[2], []); continue
+        m = re.match(r"(\d\d?) +(.*)", h)
+        if m and cour is not None: cour.append((int(m[1]), m[2]))
+        m = re.match(r"\d\d? +([\w-]+) .*\bVALUE(?: IS)? +[\"']([^\"']+)[\"']", p, re.I)
+        if m: ws.setdefault(m[1].upper(), m[2].strip())
+        if re.match(r"COPY\b", h) and cour is not None: cour.append((-1, h))
+    for p in P:
+        for m in re.finditer(r"\bSELECT\s+(?:OPTIONAL\s+)?([\w-]+)\s+(.*?)(?=\bSELECT\b|$)", p, re.I):
+            f = m[1].upper(); a = re.search(r"\bASSIGN\s+(?:TO\s+)?(?:(?:DISK|DYNAMIC|EXTERNAL)\s+)?(?:[\"']([^\"']+)[\"']|([\w-]+))", m[2], re.I); q = m[2].upper()
+            if not a or f not in ouverts or re.search(r"\b(INDEXED|RELATIVE)\b", q): continue
+            nom = (a[1] or ws.get(a[2].upper()) or a[2]).strip()
+            if not nom or nom.startswith("/") or ".." in nom or "\\" in nom or ":" in nom or nom.upper() in ("DISK", "KEYBOARD", "DISPLAY", "PRINTER"): continue
+            c = chercher(os.path.basename(nom))
+            if c is not None: R[nom] = c; continue
+            L = fd.get(f) or []; ligne = bool(re.search(r"LINE\s+SEQUENTIAL", q))
+            if not L or any(n < 0 for n, _ in L): continue
+            k = next((j for j in range(1, len(L)) if L[j][0] == 1), len(L)); z = zones(L[:k])
+            if not z or (ligne and any(u for _, u, _, _ in z)): continue
+            E = []; rang = 0
+            for _ in range(rnd.randrange(3, 9)):
+                rang += rnd.randrange(1, 4); v = [valeur(x, rnd, rang if j == 0 else None) for j, x in enumerate(z)]
+                if None in v: E = None; break
+                E.append(b"".join(v).rstrip() + b"\n" if ligne else b"".join(v))
+            if E: R[nom] = b"".join(E)
+    return R

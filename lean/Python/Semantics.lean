@@ -1,6 +1,6 @@
 /-
 Python subset used by the translated programs: syntax (a mirror of CPython's `ast`, produced
-by tools/py2lean.py) and semantics. TRUSTED FILE, tested against CPython (tests/).
+by cobolean/python_reader.py) and semantics. TRUSTED FILE, tested against CPython (checks/, tests/).
 
 Native Python is modelled natively: `int` and `Decimal` arithmetic (`cobolrt.py` sets the
 context to MAX_PREC, so `+ - *` are exact), comparisons, `and`/`or`/`not` on truth values,

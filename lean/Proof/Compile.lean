@@ -1,7 +1,7 @@
 /-
 The translator COBOL -> Python, as a Lean function. `Proof/Correct.lean` proves it correct for
 every program. Not trusted. For each program, Lean checks that the Python text written by
-tools/gen_py.py (and read back by tools/py2lean.py) is exactly `compile program`.
+cobolean/python_writer.py (and read back by cobolean/python_reader.py) is exactly `compile program`.
 -/
 import Cobol.Semantics
 import Python.Semantics

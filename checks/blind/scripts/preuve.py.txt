@@ -1,0 +1,25 @@
+"""Preuve Lean par la commande de l'utilisateur : preuve.py LOT.jsonl SORTIE.json   (id -> "prouvé" | "refus: ..." | "ÉCHEC ...")
+
+Pour le lot principal, vérifie aussi que le texte prouvé est celui qui a été exécuté."""
+import collections, json, shutil, sys, tempfile
+from multiprocessing import Pool
+from pathlib import Path
+import os, banc
+LANGUE = os.environ.get("LANGUE", "python")
+def un(r):
+    src = banc.scan.RAW / r["repo"] / r["path"]; w = Path(tempfile.mkdtemp(prefix="pr")); f = w / "PROG.cbl"
+    try:
+        f.write_bytes(banc.texte(src, "python"))
+        for n, q in banc.appeles(r).items(): (w / f"{n}.cbl").write_bytes(banc.texte(banc.scan.RAW / q["repo"] / q["path"], "python"))
+        x = banc.cmd(banc.commande_v2(LANGUE, f, w / "o", ("--free" if r["fmt"] == "free" else "--fixed") if r.get("fmt") else "", [str(i) for i in banc.scan.incs(r["repo"], src)], *sys.argv[3:], "--prove"), banc.V2, 900)
+        if x.returncode == 2: return r["id"], "refus: " + x.stderr[-300:]
+        p = banc.TR / "python" / r["id"] / "main.py"
+        if x.returncode: return r["id"], "ÉCHEC " + (x.stderr + x.stdout)[-400:]
+        if LANGUE == "python" and r.get("fmt") and p.exists() and p.read_bytes() != (w / "o/prog.py").read_bytes(): return r["id"], "ÉCHEC texte différent de celui exécuté"
+        return r["id"], "prouvé"
+    except Exception as e: return r["id"], f"ÉCHEC {type(e).__name__} {e}"[:300]
+    finally: shutil.rmtree(w, ignore_errors=True)
+if __name__ == "__main__":
+    L = [json.loads(l) for l in open(sys.argv[1])]
+    with Pool(4) as p: R = dict(p.imap_unordered(un, L, chunksize=2))
+    json.dump(R, open(sys.argv[2], "w"), ensure_ascii=False); print(collections.Counter(v.split(":")[0].split(" ")[0] for v in R.values()))

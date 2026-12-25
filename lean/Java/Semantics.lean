@@ -1,6 +1,6 @@
 /-
 Java subset used by the translated programs (prototype): syntax, as read back by
-tools/Java2Lean.java with javac's own parser, and semantics. TRUSTED.
+readers/Java2Lean.java with javac's own parser, and semantics. TRUSTED.
 
 What differs from Python/Semantics.lean:
 * conditions are `boolean` expressions, a separate type (`&&`, `||`, `!`, `x.gt(y)`);

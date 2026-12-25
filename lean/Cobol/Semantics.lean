@@ -1,6 +1,6 @@
 /-
-COBOL subset: syntax (as produced by tools/cobparse.py) and reference semantics, modelled on
-GnuCOBOL 3.1.2. TRUSTED FILE, tested against GnuCOBOL (tests/lean_vs_cobol.py).
+COBOL subset: syntax (as produced by cobolean/parser/ and written by cobolean/lean_writer.py) and reference semantics, modelled on
+GnuCOBOL 3.1.2. TRUSTED FILE, tested against GnuCOBOL (checks/lean_vs_cobol.py).
 -/
 import Cobol.Runtime
 

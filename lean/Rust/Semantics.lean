@@ -1,5 +1,5 @@
 /-
-Rust subset used by the translated programs: syntax, as read back by tools/rust2lean with the
+Rust subset used by the translated programs: syntax, as read back by readers/rust2lean with the
 parser `syn`, and semantics. TRUSTED.
 
 What is particular to Rust:

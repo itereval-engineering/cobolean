@@ -1,0 +1,208 @@
+"""Banc comparatif neutre : chaque outil traduit les mêmes programmes, exécutés sur les mêmes entrées que GnuCOBOL 3.1.2.
+
+  banc.py traduire OUTIL   -> tr_OUTIL.json   (id -> "ok" | "refus: ..." )
+  banc.py reference        -> ref.pkl         (sorties de GnuCOBOL, deux fois, pour écarter ce qui n'est pas stable)
+  banc.py executer OUTIL   -> ex_OUTIL.json   (id -> verdict de chaque essai)
+
+Les fichiers d'entrée ne viennent d'aucun des traducteurs : fichiers de même nom trouvés dans le dépôt, sinon lignes tirées
+au hasard pour les fichiers LINE SEQUENTIAL. Dossiers : /root/raw3 (dépôts), /root/corpus_meta3/selection.jsonl, /srv/cob3."""
+import collections, hashlib, json, os, pickle, random, re, shutil, subprocess, sys, tempfile
+from multiprocessing import Pool
+from pathlib import Path
+sys.path[:0] = ["/root/chaine3/tools", "/root/chaine3/tests"]
+import scan
+from difftest import POOL, same_files
+ICI = Path(__file__).resolve().parent; S = Path("/srv/cob3"); T = S / "tiers"; TR = Path(os.environ.get("TR", S / "tr"))
+FT = "/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1"
+import entrees
+METHODE = os.environ.get("METHODE", "aleatoire"); assert METHODE in ("aleatoire", "pictures")
+COBOL = (".cbl", ".cob", ".cobol", ".cpy", ".copy", ".ccp", ".pco")
+ESSAIS = 4; SORTIE = 3_000_000
+ENVT = {k: v for k, v in os.environ.items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS")} | {"PYTHONHASHSEED": "0", "JAVA_TOOL_OPTIONS": "-Xshare:auto -XX:TieredStopAtLevel=1"}
+JAVA = ["java", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx512m"]
+META = Path(os.environ.get("META", "/root/corpus_meta3")); SORT = Path(os.environ.get("RESULTATS", ICI)); scan.RAW = Path(os.environ.get("RAW", "/root/raw3"))
+ROWS = [json.loads(l) for l in open(META / "selection.jsonl")]
+_f = {d["id"]: d["fmt"] for d in map(json.loads, open(META / "compiled.jsonl")) if d.get("ok") or d.get("mod")}
+for _r in map(json.loads, open(META / "corpus.jsonl")):
+    if _r["id"] in _f: scan.PROGS.setdefault(_r["repo"], []).append({**_r, "fmt": _f[_r["id"]]})
+if os.environ.get("COPIES_LARGES"):      # CICS et SQL : tout dossier qui contient une COPY, une carte BMS ou une déclaration DCLGEN
+    _inc = {}
+    def _incs(repo, src):
+        if repo not in _inc:
+            d = collections.Counter(dp for dp, _, fs in os.walk(scan.RAW / repo) for f in fs if f.lower().endswith((".cpy", ".copy", ".bms", ".dcl", ".dclgen", ".inc", ".cpb", ".cbk")))
+            _inc[repo] = [Path(k) for k, _ in d.most_common(40)]
+        return [src.parent] + _inc[repo]
+    scan.incs = _incs
+OUTILS = ("python", "java", "rust")
+NOUS = ("python", "java", "rust")
+CH = {k: Path(os.environ.get("CH_" + k.upper(), f"/root/cible/{k}")) for k in NOUS}      # copie locale, figée, de chaque chaîne
+
+
+def appeles(r):
+    """Programmes du même dépôt appelés par CALL (hors traducteur : simple lecture du texte)."""
+    vus, pile = {}, [r]
+    while pile:
+        q = pile.pop(); t = (scan.RAW / q["repo"] / q["path"]).read_bytes().decode("latin-1")
+        for n in re.findall(r"\bCALL\s+[\"']([\w-]+)[\"']", t, re.I):
+            if n in vus: continue
+            c = [p for p in scan.programs(r["repo"]) if p["id"] != r["id"] and re.search(r"PROGRAM-ID\s*\.\s*[\"']?" + re.escape(n) + r"\b(?!-)", (scan.RAW / p["repo"] / p["path"]).read_bytes().decode("latin-1"), re.I)]
+            if c: vus[n] = max(c, key=lambda p: (len(os.path.commonprefix([p["path"], r["path"]])), -len(p["path"]), p["id"])); pile.append(vus[n])
+    return vus
+
+
+def cmd(c, d, t=60, env=None):
+    return subprocess.run(c, cwd=d, capture_output=True, text=True, errors="replace", timeout=t, env=ENVT | (env or {}))
+
+
+def texte(src, outil):
+    """Source sans CR ni Ctrl-Z."""
+    b = src.read_bytes().replace(b"\r", b"").replace(b"\x1a", b"")
+    return b
+
+
+V2 = Path(os.environ.get("V2", "/root/cible/v2")); CARGO_COMMUN = True      # la bibliothèque Rust n'est compilée qu'une fois par processus
+
+
+def commande_v2(langage, f, sortie, forme, inc, *autres):
+    """La commande de l'utilisateur, telle que le dépôt la documente."""
+    return ["python3", "-m", "cobolean", str(f), "-o", str(sortie), "--target", langage, *([forme] if forme else []), *[x for i in inc for x in ("-I", i)], *autres]
+
+
+def poser(outil, o, d):
+    """Range la sortie de la commande : MAIN (classe Java), main.py ou main (exécutable Rust)."""
+    if outil == "python":
+        for p in o.glob("*.py"): shutil.copy(p, d / ("main.py" if p.name == "prog.py" else p.name))
+    elif outil == "java":
+        shutil.copytree(o / "classes", d / "classes"); (d / "MAIN").write_text(next(o.glob("*.java")).stem)
+    else:
+        shutil.copy(cible() / "release/prog", d / "main")
+
+
+def cible():
+    """Dossier de compilation cargo propre à chaque processus : la bibliothèque n'est compilée qu'une fois."""
+    return Path(f"/root/cible/target_{os.getpid()}")
+
+
+def traduire(a):
+    outil, r = a
+    d = TR / outil / r["id"]; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+    src = scan.RAW / r["repo"] / r["path"]; w = Path(tempfile.mkdtemp(prefix="src")); f = w / "PROG.cbl"
+    f.write_bytes(texte(src, outil)); inc = [str(i) for i in scan.incs(r["repo"], src)]
+    libre = r["fmt"] == "free"
+    try:
+        if outil in NOUS:                 # par la commande de l'utilisateur, sans rien importer du traducteur
+            for n, q in appeles(r).items():
+                (w / f"{n}.cbl").write_bytes(texte(scan.RAW / q["repo"] / q["path"], outil))
+            c = commande_v2(outil, f, w / "o", "--free" if libre else "--fixed", inc)
+            if outil == "rust": (cible() / "release/prog").unlink(missing_ok=True)
+            x = cmd(c, V2, 600, {"CARGO_TARGET_DIR": str(cible())} if outil == "rust" and CARGO_COMMUN else None)
+            if x.returncode: return r["id"], ("refus: " if x.returncode == 2 and "Refused, nothing is written" in x.stderr else f"refus: PLANTAGE code {x.returncode} ") + (x.stderr + x.stdout)[-300:]
+            poser(outil, w / "o", d)
+        return r["id"], "ok"
+    except subprocess.TimeoutExpired: return r["id"], "refus: délai dépassé"
+    except Exception as e: return r["id"], f"refus: {type(e).__name__} {e}"[:300]
+    finally: shutil.rmtree(w, ignore_errors=True)
+
+
+def fichiers(r, d, v):
+    """Fichiers d'entrée, déduits du texte source seulement."""
+    if not v: return
+    t = (scan.RAW / r["repo"] / r["path"]).read_bytes().decode("latin-1"); rnd = random.Random(f"{r['id']}{v}"); depot = scan.RAW / r["repo"]
+    if METHODE == "pictures":
+        c = lambda n: next((q.read_bytes() for q in DEPOTS.get(r["repo"], {}).get(n.lower(), [])), None)
+        for n, b in entrees.fabriquer(t, r["fmt"] == "free", scan.incs(r["repo"], scan.RAW / r["repo"] / r["path"]), c, rnd).items():
+            p = d / n; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b)
+        return
+    for m in re.finditer(r"\bASSIGN\s+(?:TO\s+)?(?:DISK\s+)?[\"']([^\"'\n]+)[\"']([^.]*)\.", t, re.I):
+        n = m[1].strip()
+        if n.startswith("/") or ".." in n or "\\" in n or ":" in n or re.search(r"\bINDEXED\b|\bRELATIVE\b", m[2], re.I): continue
+        p = d / n; p.parent.mkdir(parents=True, exist_ok=True)
+        c = [q for q in DEPOTS.get(r["repo"], {}).get(os.path.basename(n).lower(), [])]
+        if c: shutil.copyfile(c[0], p)
+        elif re.search(r"LINE\s+SEQUENTIAL", m[2], re.I):
+            p.write_text("".join("".join(rnd.choice(["0123456789", "ABC DEF", "00120", "A1"]) for _ in range(rnd.randrange(1, 12)))[:rnd.randrange(5, 90)] + "\n" for _ in range(rnd.randrange(1, 7))))
+
+
+DEPOTS = {}
+def indexer():
+    for r in {x["repo"] for x in ROWS}:
+        d = DEPOTS[r] = collections.defaultdict(list)
+        for p in (scan.RAW / r).rglob("*"):
+            if p.is_file() and p.stat().st_size < 200000 and (METHODE == "pictures" or p.suffix.lower() in COBOL): d[p.name.lower()].append(p)
+
+
+def lancer(r, c, v, env=(), java=False):
+    d = Path(tempfile.mkdtemp(prefix=r["id"] + "_", dir=S / "run"))
+    try:
+        fichiers(r, d, v); subprocess.run(["chown", "-R", "65534:65534", str(d)])
+        rnd = random.Random(1000 + v)
+        e = "".join(rnd.choice(POOL) + "\n" for _ in range(60)).encode() if v else b"1\n2\n3\n4\n5\n"
+        out = d.parent / (d.name + ".out")
+        lim = ["--fsize=3000000", "--core=0", "--cpu=12"] + ([] if java else ["--as=2000000000"])
+        with open(out, "wb") as o:
+            try:
+                p = subprocess.run(["unshare", "-n", "setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "prlimit", *lim, "env", "-i", "PATH=/usr/bin:/bin:/usr/local/bin", "TZ=UTC", "LANG=C.UTF-8", "HOME=/tmp", *[f"{a}={b}" for a, b in env], "LD_PRELOAD=" + FT, "FAKETIME=2026-03-14 09:26:53", *c], cwd=d, input=e, stdout=o, stderr=subprocess.PIPE, timeout=20)
+                rc, err = p.returncode, p.stderr[-400:].decode("latin-1")
+            except subprocess.TimeoutExpired: rc, err = "timeout", ""
+        b = out.read_bytes()[:SORTIE]; out.unlink()
+        return rc, b, {str((Path(x) / f).relative_to(d)): (Path(x) / f).read_bytes()[:SORTIE] for x, _, fs in os.walk(d) for f in fs}, err
+    finally: shutil.rmtree(d, ignore_errors=True)
+
+
+def reference(r):
+    from difftest import libs
+    a = appeles(r); env = libs(r, {k.upper(): v for k, v in a.items()}) if a else ()
+    R = []
+    for v in range(ESSAIS):
+        x, y = (lancer(r, [str(S / "bin" / r["id"])], v, env) for _ in range(2))
+        rc = x[0]
+        pourquoi = ("sans fin" if rc == "timeout" or rc in (-9, -24, -25, 137, 152, 153) else "erreur d'exécution COBOL" if "libcob" in x[3] or "terminal" in x[3] or rc < 0 or rc >= 128
+                    else "instable" if x[:2] != y[:2] or not same_files(x[2], y[2]) else "")
+        R.append((pourquoi, x))
+    return r["id"], R
+
+
+def commande(outil, r):
+    """(commande, environnement, Java ?) pour lancer ce que l'outil a produit."""
+    d = TR / outil / r["id"]; env = () if outil in NOUS else (("PYTHONPATH", str(T)),)
+    if (d / "MAIN").exists(): return [*JAVA, "-cp", f"{d}/classes", (d / "MAIN").read_text()], env, True
+    if (d / "main").exists(): return [str(d / "main")], env, False
+    return ["python3", "-B", str(d / "main.py")], env, False
+
+
+def executer(a):
+    outil, r = a; res = []; c, env, j = commande(outil, r)
+    for v, (pq, (rc, o, f, _)) in enumerate(REF[r["id"]]):
+        if pq: continue
+        q, p, g, e = lancer(r, c, v, env, j)
+        libre = lambda b: re.sub(rb"\s+", b"", b)
+        if q == rc and o == p and same_files(f, g): s = "identique"
+        elif outil in NOUS and q == 77: s = "abstention"
+        elif q == "timeout" or q in (-9, -24, 137, 152): s = "sans fin"
+        elif q != 0 and re.search(r"Traceback|Exception|Error|\n\tat |panicked at", e): s = "plantage"      # la fin d'une pile Java ne contient que des « \tat »
+        elif libre(o) == libre(p) and libre(o): s = "écran identique aux espaces près"
+        else: s = "différent"
+        res.append((v, s, "" if s == "identique" else f"rc {rc}/{q} | {o[-150:]!r} | {p[-150:]!r} | {e[-120:]!r}" + ("" if same_files(f, g) else " | fichiers " + repr([(n, (f.get(n) or b"-")[:60], (g.get(n) or b"-")[:60]) for n in sorted({*f, *g}) if f.get(n) != g.get(n)][:3]))))
+    return r["id"], res
+
+
+def main():
+    q, *a = sys.argv[1:]
+    if q == "traduire":
+        with Pool(4) as p: R = dict(p.imap_unordered(traduire, [(a[0], r) for r in ROWS], chunksize=4))
+        json.dump(R, open(SORT / f"tr_{a[0]}.json", "w"), ensure_ascii=False); subprocess.run(["chmod", "-R", "a+rX", str(TR)])
+        print(a[0], collections.Counter(x.split(":")[0] for x in R.values()))
+    elif q == "reference":
+        indexer()
+        with Pool(5) as p: R = dict(p.imap_unordered(reference, ROWS, chunksize=4))
+        pickle.dump(R, open(SORT / "ref.pkl", "wb")); print(collections.Counter(p or "exploitable" for v in R.values() for p, _ in v), sum(any(not p for p, _ in v) for v in R.values()), "programmes exploitables")
+    else:
+        global REF
+        indexer(); REF = pickle.load(open(SORT / "ref.pkl", "rb")); t = json.load(open(SORT / f"tr_{a[0]}.json"))
+        L = [(a[0], r) for r in ROWS if t[r["id"]].startswith("ok") and any(not p for p, _ in REF[r["id"]])]
+        with Pool(4) as p: R = dict(p.imap_unordered(executer, L, chunksize=4))
+        json.dump(R, open(SORT / f"ex_{a[0]}.json", "w"), ensure_ascii=False)
+        print(a[0], len(R), collections.Counter(s for v in R.values() for _, s, _ in v))
+
+
+if __name__ == "__main__": main()

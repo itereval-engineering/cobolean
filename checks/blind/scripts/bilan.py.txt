@@ -1,0 +1,24 @@
+"""Tableau final : un programme est « juste » si tous ses essais exploitables sont identiques à GnuCOBOL (écran, code retour, fichiers)."""
+import json, pickle, collections, os, re, sys
+from pathlib import Path
+I=Path(os.environ.get("RESULTATS",Path(__file__).resolve().parent)); META=os.environ.get("META","/root/corpus_meta3"); RAW=os.environ.get("RAW","/root/raw3")
+src=lambda r:(Path(RAW)/r['repo']/r['path']).read_bytes()
+ROWS=[json.loads(l) for l in open(META+"/selection.jsonl")]; REF=pickle.load(open(I/"ref.pkl","rb"))
+instable={r["id"] for r in ROWS if re.search(rb"WHEN-COMPILED",src(r),re.I)}     # affiche sa date de compilation : rien à comparer
+ascii_={r["id"] for r in ROWS if src(r).isascii()}
+ex=[r["id"] for r in ROWS if r["id"] not in instable and any(not p for p,_ in REF[r["id"]])]; loc={r["id"]:r["loc"] for r in ROWS}
+def etat(o,t,e,i):
+    if not t[i].startswith("ok"): return "refusé"
+    s={x[1] for x in e.get(i,[])}
+    if s=={"identique"}: return "juste"
+    if s<={"identique","écran identique aux espaces près"}: return "faux (espaces)"
+    if "différent" in s: return "faux"
+    if s&{"plantage","sans fin","écran identique aux espaces près"}: return "plantage ou trop lent"
+    return "abstention"
+out={"lot":len(ROWS),"exploitables":len(ex)}
+for o in ("python","java","rust"):
+    if not (I/f"ex_{o}.json").exists(): continue
+    t,e=json.load(open(I/f"tr_{o}.json")),json.load(open(I/f"ex_{o}.json"))
+    c=collections.Counter(etat(o,t,e,i) for i in ex); g=[i for i in ex if loc[i]>=100]; cg=collections.Counter(etat(o,t,e,i) for i in g)
+    out[o]={"traduits_sur_lot":sum(x.startswith("ok") for x in t.values()),"exploitables":dict(c),"100 lignes et plus":[len(g),dict(cg)],"source ASCII":[sum(i in ascii_ for i in ex),dict(collections.Counter(etat(o,t,e,i) for i in ex if i in ascii_))]}
+print(json.dumps(out,ensure_ascii=False,indent=1)); json.dump(out,open(I/"bilan.json","w"),ensure_ascii=False,indent=1)
