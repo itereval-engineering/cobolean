@@ -3,6 +3,7 @@
 import importlib.util
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -74,6 +75,8 @@ def test_a_form_that_was_not_compared_is_refused(cobolean: Command, tmp_path: Pa
 
 @pytest.mark.parametrize("target", ["java", "rust"])
 def test_the_other_languages_stop_without_a_terminal(root: Path, tmp_path: Path, monkeypatch, target: str) -> None:
+    if sys.platform == "win32":
+        pytest.skip("a full screen needs a terminal of Linux or macOS")
     # GIVEN a full-screen program, translated to Java or Rust
     if not shutil.which(TOOLS[target]):
         pytest.skip(f"{TOOLS[target]} is not installed")

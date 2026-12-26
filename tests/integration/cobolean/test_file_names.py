@@ -121,6 +121,8 @@ def test_file_of_another_kind(
 )
 def test_file_of_a_device(cobolean: Command, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_python: Command, assign: str, file: str) -> None:
     """A device before a name changes nothing. EXTERNAL gives the word after its last hyphen, even if a field has this name."""
+    if sys.platform == "win32" and file == "LPT1":
+        pytest.skip("Windows keeps this name for a printer")
     # GIVEN a program that creates this file
     source = tmp_path / "T.cbl"
     source.write_text(PROGRAM.format(assign=assign, clause=""), encoding="utf-8")

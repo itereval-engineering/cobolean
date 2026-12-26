@@ -2048,10 +2048,16 @@ def _get_int(loc):
     return v
 
 
+def _typed():
+    """The next line of the input. On Windows a line ends with \\r\\n, and the C library gives \\n to a COBOL program."""
+    _question()
+    line = sys.stdin.buffer.readline()
+    return line[:-2] + b"\n" if os.linesep == "\r\n" and line.endswith(b"\r\n") else line
+
+
 def accept(loc):
     """False if the input ends before the end of the line."""
-    _question()
-    line = sys.stdin.buffer.readline().decode("latin-1")
+    line = _typed().decode("latin-1")
     whole = line.endswith("\n")
     line = line[:-1] if line.endswith("\n") else line or " "
     k = loc.info.kind
@@ -2065,8 +2071,7 @@ def accept_raw(loc):
     """IBM: the characters of an 80-byte record, not converted."""
     if loc.info.size > 80:
         raise CobolError("ACCEPT of more than 80 characters")
-    _question()
-    line = sys.stdin.buffer.readline().rstrip(b"\n")
+    line = _typed().rstrip(b"\n")
     W.ws._mem[loc.off : loc.off + loc.info.size] = line[: loc.info.size].ljust(loc.info.size)
 
 

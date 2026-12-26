@@ -36,7 +36,7 @@
   "cobolean/python_reader.py:expr": 45,
   "cobolean/python_reader.py:stmt": 50,
   "cobolean/screens.py:one_map": 43,
-  "runtimes/python/cobolrt.py": 3244,
+  "runtimes/python/cobolrt.py": 3249,
   "runtimes/python/cobolrt.py:_writer": 41,
   "runtimes/python/cobolrt.py:_edit_ibm": 44,
   "runtimes/python/cobolrt.py:unstring": 44,

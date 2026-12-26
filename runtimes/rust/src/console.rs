@@ -63,6 +63,9 @@ impl Console {
         if b.last() == Some(&b'\n') {
             b.pop();
             self.ended = true;
+            if cfg!(windows) && b.last() == Some(&b'\r') {
+                b.pop(); // the C library gives \n to a COBOL program
+            }
         } else if file && b.iter().all(|c| *c == b'\r') {
             return Ok(None);
         }

@@ -39,6 +39,9 @@ public final class Console {
             if (c < 0) return null;
             for (; c >= 0 && c != '\n'; c = IN.read()) s.append((char) c);
             ended = c == '\n';
+            int last = s.length() - 1;
+            // on Windows a line ends with \r\n, and the C library gives \n to a COBOL program
+            if (ended && last >= 0 && s.charAt(last) == '\r' && System.lineSeparator().equals("\r\n")) s.setLength(last);
             if (file && c < 0 && s.chars().allMatch(x -> x == '\r')) return null;
         } catch (IOException e) { throw new CobolError("cannot read"); }
         return s.toString();

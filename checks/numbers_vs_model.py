@@ -159,7 +159,7 @@ def compared(work: tuple[list[str], bool, str]) -> tuple[Counter[str], list[str]
     comma = any(c.startswith("L 1") for c in cases)
     with tempfile.TemporaryDirectory() as folder:
         given = Path(folder, "in")
-        given.write_text("\n".join(cases) + "\n", "latin-1")
+        given.write_text("\n".join(cases) + "\n", "latin-1", newline="\n")
         commands = {
             "Lean": [str(paths.LEAN / f".lake/build/bin/numbersrun{EXE}"), str(given), f"{folder}/Lean"],
             "Java": ["java", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", classes, "cobol.NumbersRun", str(given), f"{folder}/Java"],

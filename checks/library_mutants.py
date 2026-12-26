@@ -11,6 +11,7 @@ import ast
 import concurrent.futures
 import copy
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,6 +111,7 @@ def refused(source: str) -> str:
         own = Path(folder, "Library")
         own.mkdir()
         (own / "Python.lean").write_text(text, "utf-8")
+        shutil.copy(LEAN / "lean-toolchain", folder)  # elan reads there which Lean to start
         for name in PROOF:
             (own / f"{name}.lean").write_bytes((LEAN / "Library" / f"{name}.lean").read_bytes())
         built = LEAN / ".lake/build/lib/lean"

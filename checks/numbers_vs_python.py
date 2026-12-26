@@ -103,7 +103,7 @@ def answers(cases, lean):
     classes = compiled(Path(__file__).with_name("NumbersRun.java"))
     with tempfile.TemporaryDirectory() as folder:
         given = Path(folder, "in")
-        given.write_text("\n".join(cases) + "\n", "latin-1")
+        given.write_text("\n".join(cases) + "\n", "latin-1", newline="\n")
         commands = {"Java": ["java", "-cp", str(classes), "cobol.NumbersRun", str(given), f"{folder}/Java"]}
         if lean:
             subprocess.run(["lake", "build", "numbersrun"], cwd=paths.LEAN, check=True, stdout=subprocess.DEVNULL)

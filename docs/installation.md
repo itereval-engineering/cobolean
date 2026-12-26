@@ -1,6 +1,6 @@
 # Installation
 
-> These instructions have been tested on Linux only. On macOS, an earlier version passed the tests of the translation to Python; the proof, Java and Rust were not tried there. Nothing was tried on Windows.
+> The tests run on Linux, macOS and Windows for each change: they translate, run and prove programs in Python, Java and Rust. The commands of this page were typed on Linux only. On Windows, full screens are not tested.
 
 | To do this | You need |
 |---|---|
