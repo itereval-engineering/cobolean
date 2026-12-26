@@ -78,7 +78,6 @@ def test_not_invalid_key_does_not_belong_to_a_read_with_at_end(
 
 
 REFUSED = {
-    "accept": ('call "a" on exception accept re not on exception display "x" end-call.', "ACCEPT ON EXCEPTION"),
     "read by key": ('move "TOTA" to kk read k key is kk at end display "x" not at end display kk end-read.', "READ KEY"),
     "start in a display": (
         'start k key = kk invalid key display "x" on exception start k key > kk end-start end-display end-start.',

@@ -6,4 +6,6 @@ final class Run {
 
     static Storage ws = new Storage();
     static Outside outside;
+    /** What answers the full-screen statements. */
+    static final Terminal terminal = new Terminal();
 }

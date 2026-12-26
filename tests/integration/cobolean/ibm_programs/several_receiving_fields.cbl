@@ -1,0 +1,31 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. P.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC S9(3)V99 VALUE 12.34.
+       01 B PIC S9(2) VALUE 7.
+       01 C PIC S9(5)V9(3) COMP-3 VALUE 0.
+       01 E PIC ZZ9.9.
+       01 D PIC 9 VALUE 5.
+       PROCEDURE DIVISION.
+           COMPUTE C E B = A * 10 ON SIZE ERROR DISPLAY 'SE'
+             NOT ON SIZE ERROR DISPLAY 'NSE' END-COMPUTE.
+           DISPLAY C E B.
+           COMPUTE C B ROUNDED E = A / 3 ON SIZE ERROR DISPLAY 'SE'
+             NOT ON SIZE ERROR DISPLAY 'NSE' END-COMPUTE.
+           DISPLAY C E B.
+           ADD 1 95 TO B C D ON SIZE ERROR DISPLAY 'SE'.
+           DISPLAY C B D.
+           ADD A TO A B C.
+           DISPLAY A B C.
+           COMPUTE A C = A + C.
+           DISPLAY A C.
+           DIVIDE D INTO A B ROUNDED C.
+           DISPLAY A B C.
+           DIVIDE A BY 0 GIVING B C ON SIZE ERROR DISPLAY 'SE0'.
+           DISPLAY B C.
+           MULTIPLY B BY B C.
+           DISPLAY B C.
+           SUBTRACT B FROM C GIVING A B C.
+           DISPLAY A B C.
+           GOBACK.

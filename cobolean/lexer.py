@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 
 from cobolean.lines import Line, logical_lines
 from cobolean.source import Tok, Unsupported
@@ -34,12 +35,11 @@ class Lexer:
         self.after_comma = False
         self.n, self.text, self.i = 0, "", 0  # the line being read, and the place in it
         self.in_area_a = False
-        self.glued = False
         self.goes_on = False  # the next line continues this one
 
     def add(self, text: str, kind: str, raw: str = "", hexadecimal: bool = False, quote: str = "") -> None:
         """One more token, at the current line."""
-        self.toks.append(Tok(text, self.n, kind, self.in_area_a, raw, hexadecimal, quote, "," if self.after_comma else "", self.glued))
+        self.toks.append(Tok(text, self.n, kind, self.in_area_a, raw, hexadecimal, quote, "," if self.after_comma else ""))
         self.in_area_a = self.after_comma = False
 
     def read(self) -> list[Tok]:
@@ -52,8 +52,13 @@ class Lexer:
                 self.join(self.lines[k - 1])
             elif self.open is not None:
                 raise Unsupported("unterminated literal", n)
+            end = -1
             while self.i < len(self.text):
+                start, known = self.i, len(self.toks)
                 self.step()
+                if len(self.toks) > known:
+                    self.toks[known].touches = start == end
+                    end = self.i
         if self.open is not None:
             raise Unsupported("unterminated literal", self.open_line)
         return self.toks
@@ -86,7 +91,6 @@ class Lexer:
     def step(self) -> None:
         """Read one token, or skip what separates two."""
         text, c = self.text, self.text[self.i]
-        self.glued = self.i > 0 and not text[self.i - 1].isspace()
         if self.sql is not None:
             self.sql_part()
         elif c.isspace():
@@ -142,6 +146,8 @@ class Lexer:
 
     def operator(self, op: str) -> None:
         """An operator; a sign remembers the space before it and the number after it."""
+        if op == "-" and self.toks and self.toks[-1].quote in ("'", '"') and self.text[self.i - 1 : self.i] in ("'", '"'):
+            op = "&"  # GnuCOBOL joins two literals with a `-` against the first one
         self.add(op, "op")
         around = self.text[self.i - 1 : self.i].isspace() and self.text[self.i + 1 : self.i + 2].isdigit()
         if op in "+-" and not self.toks[-1].before and around:
@@ -223,6 +229,18 @@ def with_constants(toks: list[Tok], constants: list[tuple[int, str, str]]) -> It
             yield Tok(value, t.line, "num", t.area_a, value)
         else:
             yield Tok(value[1:-1] or " ", t.line, "str", t.area_a)
+
+
+def joined(toks: list[Tok]) -> list[Tok]:
+    """The tokens, where literals with `&` between them are one literal."""
+    out: list[Tok] = []
+    for t in toks:
+        if t.kind == "str" and len(out) > 1 and out[-1].text == "&" and out[-1].kind == "op" and out[-2].kind == "str" and out[-2].hex == t.hex:
+            out.pop()
+            out[-1] = replace(out[-1], text=out[-1].text + t.text, raw="")
+        else:
+            out.append(t)
+    return out
 
 
 def tokenize(src: str, free: bool, comma: bool = False) -> list[Tok]:

@@ -14,64 +14,14 @@ STORES = {"raw": "raw", "rounded": "round", "checked": "check", "checked_rounded
 CMP = {ast.Eq: "eq", ast.NotEq: "ne", ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge"}
 BIN = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul"}
 #: functions of cobolrt whose call is a statement (the others are expressions)
-EFFECTS = {
-    "exchange",
-    "unbind",
-    "display",
-    "close_unit",
-    "close_lock",
-    "close_no_rewind",
-    "several_files",
-    "file_error",
-    "string_into_part",
-    "call_unknown",
-    "past_end",
-    "display_no_advancing",
-    "accept",
-    "accept_raw",
-    "initialize",
-    "string_into",
-    "unstring",
-    "inspect_tally",
-    "inspect_replace",
-    "inspect_convert",
-    "open_input",
-    "open_output",
-    "open_extend",
-    "close",
-    "read",
-    "read_at_end",
-    "write",
-    "open_io",
-    "read_key",
-    "read_previous",
-    "start",
-    "rewrite",
-    "delete",
-    "write_or",
-    "write_after",
-    "write_before",
-    "display_error",
-    "accept_argument",
-    "bind",
-    "accept_omitted",
-    "inspect_replace_part",
-    "inspect_convert_part",
-    "sort_table",
-    "sleep",
-    "run_command",
-    "draw",
-    "argument_position",
-    "call_external",
-    "reset",
-    "sort_begin",
-    "sort_end",
-    "sort_using",
-    "sort_file",
-    "sort_giving",
-    "release",
-    "return_",
-}
+EFFECTS = set(
+    """exchange unbind display close_unit close_lock close_no_rewind several_files file_error string_into_part call_unknown past_end
+display_no_advancing accept accept_raw initialize string_into unstring inspect_tally inspect_replace inspect_convert open_input
+open_output open_extend close read read_at_end write open_io read_key read_previous start rewrite delete write_or write_after
+write_before display_error accept_argument bind accept_omitted inspect_replace_part inspect_convert_part sort_table sleep
+run_command system_routine has_environment draw argument_position call_external reset sort_begin sort_end sort_using sort_file
+sort_ordered sort_giving release return_""".split()
+)
 
 
 class Bad(Exception):

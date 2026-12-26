@@ -42,20 +42,21 @@ IBM_USAGES = {
 #: D: a Dec; d: a calculated number, an int if all the `d` of the call are literals; f: a file; x: an item; .: anything else.
 LIBRARY = {
     "Control": "bind:x. unbind:x initialize:. reset:x* call_external:. call_unknown:",
-    "Numbers": "div:Dd power:Dd remainder:Dd. fmax:D* fmin:D* floor:D intpart:D fabs:D fmod:Dd frem:Dd sqrt:D draw:.D drawn:D as_picture:Ddd as_picture_rounded:Ddd round_to:Dd. within:Dd is_numeric_field:.",
+    "Numbers": "div:Dd power:Dd remainder:Dd. fmax:D* fmin:D* floor:D intpart:D fabs:D fmod:Dd frem:Dd sqrt:D draw:.D drawn:D as_picture:Ddd as_picture_rounded:Ddd round_to:Dd. within:Dd whole_within:Ddd is_numeric_field:. moved:..",
     "Texts": "compare:.. part:.dd overlay:.dd. upper:. lower:. reverse:. trim:. trim_left:. trim_right:. length:. ord_:. char:D "
-    "concatenate:.* is_numeric:. is_alpha:. is_upper:. is_lower:. is_class:.. edit_text:.. text_to_num:... unedit:. numval:. numval_c:. numval_c_error:. "
+    "concatenate:.* is_numeric:. is_alpha:. is_upper:. is_lower:. is_class:.. edit_text:.. text_to_num:... unedit:. unedit_as:... numval:. numval_c:. numval_c_error:. "
     "test_numval:. string_into:.* string_into_part:.dd.* unstring:.* inspect_tally:.* inspect_replace:.* "
     "inspect_replace_part:.dd.* inspect_convert:..... inspect_convert_part:.dd....",
     "Dates": "test_date:D integer_of_date:D integer_of_day:D date_of_integer:D",
-    "Console": "display:.* display_no_advancing:.* display_error:.* accept:. accept_omitted: clock:. current_date: environment:. "
+    "Console": "display:.* display_no_advancing:.* display_error:.* accept:. accept_omitted: clock:. current_date: environment:. has_environment:. "
     "command_line: argument_count: accept_argument:. argument_position:D sleep:D. run_command:..",
     "Files": "open_input:f. open_output:f. open_extend:f. open_io:f. close:f. close_lock:f. close_no_rewind:f. close_unit:f. read:f "
     "read_at_end:f read_previous:f. read_key:f.. start:f.... write:f. write_or:f. write_after:f.d write_before:f.d rewrite:f.. "
     "delete:f. at_end:f invalid_key:f failed:f opened_as:f. file_error:f several_files:",
-    "Sorts": "sort_begin:f release:f. sort_file:f.* return_:f sort_using:f* sort_giving:f* sort_end:f sort_table:.*",
-    "Ibm": "quotient:Dd. cut:D.. compare_ebcdic:.. ord_ebcdic:. char_ebcdic:D accept_raw:. past_end:",
+    "Sorts": "sort_begin:f release:f. sort_file:f.* sort_ordered:f.* return_:f sort_using:f* sort_giving:f* sort_end:f sort_table:.*",
+    "Ibm": "quotient:Dd. cut:D.. float_error:D. settled:DD. certain:DD positive_root:D compare_ebcdic:.. ord_ebcdic:. char_ebcdic:D accept_raw:. past_end:",
     "Outside": "exchange:..D*",
+    "Routines": "system_routine:....",
 }
 WHERE = {f.partition(":")[0]: (cls, f.partition(":")[2]) for cls, fs in LIBRARY.items() for f in fs.split()}
 RENAMED = {"ord_": "ord", "char": "char_", "return_": "returnRecord"}
@@ -221,8 +222,8 @@ class Gen:
         elif f.startswith("inspect_") and "convert" not in f:
             i = 3 if f.endswith("_part") else 1
             a = a[:i] + [group("counting" if f == "inspect_tally" else "replacing", a[j : j + 5]) for j in range(i, len(a), 5)]
-        elif f in ("sort_file", "sort_table"):
-            i = 1 if f == "sort_file" else 2
+        elif f in ("sort_file", "sort_ordered", "sort_table"):
+            i = 2 if f == "sort_table" else 1
             a = a[:i] + [group({"asc": "ascending", "desc": "descending"}[args[j][1]], [a[j + 1]]) for j in range(i, len(a), 2)]
         return f"{jname(f)}({', '.join(a)})"
 

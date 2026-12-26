@@ -44,7 +44,7 @@ final class IbmFormats {
             int n = f.digits, at = leading ? 0 : n - 1;
             boolean negative = false;
             long v = 0;
-            BigInteger high = null;             // the first 18 digits, for a longer number
+            BigInteger high = null;             // the digits before the group of 18 that `v` holds, for a longer number
             for (int i = 0; i < n; i++) {
                 int c = m[o + i] & 255, d = c - '0';
                 if (i == at && f.signed && (d < 0 || d > 9)) {
@@ -54,7 +54,7 @@ final class IbmFormats {
                     else if (c >= 'J' && c <= 'R') { d = c - 'J' + 1; negative = true; }
                 }
                 if (d < 0 || d > 9) throw new CobolError("invalid digits");
-                if (i == 18) { high = BigInteger.valueOf(v); v = 0; }
+                if (i > 0 && i % 18 == 0) { high = joined(high, v, 18); v = 0; }
                 v = v * 10 + d;
             }
             return number(high, v, n, negative, f.scale);
@@ -82,10 +82,16 @@ final class IbmFormats {
         }
     }
 
-    /** The value of the digits read: `v` holds those after the 18th if `high` is there. */
+    /** The digits of `high`, if there are some, then the `count` digits of `v`. */
+    private static BigInteger joined(BigInteger high, long v, int count) {
+        BigInteger low = BigInteger.valueOf(v);
+        return high == null ? low : high.multiply(Dec.pow10(count)).add(low);
+    }
+
+    /** The value of the digits read: `v` holds the last ones, those that follow a multiple of 18, if `high` is there. */
     private static Dec number(BigInteger high, long v, int digits, boolean negative, int scale) {
         if (high == null) return Dec.of(negative ? -v : v, scale);
-        BigInteger b = high.multiply(Dec.pow10(digits - 18)).add(BigInteger.valueOf(v));
+        BigInteger b = joined(high, v, (digits - 1) % 18 + 1);
         return Dec.of(negative ? b.negate() : b, scale);
     }
 
@@ -104,7 +110,7 @@ final class IbmFormats {
                     int d = half == 0 ? b >> 4 : b & 15, at = 2 * i + half;
                     if (at == n) { sign = d; break; }
                     if (d > 9 || at == 0 && d != 0 && f.digits % 2 == 0) throw new CobolError("invalid packed data");
-                    if (at == 18) { high = BigInteger.valueOf(v); v = 0; }
+                    if (at > 0 && at % 18 == 0) { high = joined(high, v, 18); v = 0; }
                     v = v * 10 + d;
                 }
             }

@@ -113,7 +113,7 @@ class Emit:
         """Definitions `ns.cob : Cobol.Program`, one per paragraph."""
         out = []
         for i, (_n, c, body) in enumerate(self.p.paras):
-            out.append(f"/-- {c or 'début'} -/\ndef {ns}.c{i} : List Cobol.Stmt :=\n  [" + ",\n   ".join(map(self.stmt, body)) + "]")
+            out.append(f"/-- {c or 'start'} -/\ndef {ns}.c{i} : List Cobol.Stmt :=\n  [" + ",\n   ".join(map(self.stmt, body)) + "]")
         its = ",\n   ".join(map(self.item, self.p.items))
         lk = ",\n   ".join(map(self.item, self.p.linkage))
         fs = ", ".join(self.file(f) for f in self.p.files.values() if f.get("used"))

@@ -8,28 +8,12 @@ from __future__ import annotations
 
 import re
 
-from cobolean.cics_options import BOTH, FILLED, RESP, SENT, command_of, direction, inquired
+from cobolean.cics_options import BOTH, FILLED, SENT, command_of, direction, inquired
+from cobolean.cics_values import declared_values, resp_values, value_fields
 from cobolean.host_variables import HostVariables
 from cobolean.lexer import tokenize
 from cobolean.library import SUPPLIED
-from cobolean.source import Tok, Unsupported
-
-
-def resp_values(toks: list[Tok]) -> list[Tok]:
-    """DFHRESP(NOTFND) is the number 13."""
-    out, i = [], 0
-    while i < len(toks):
-        t = toks[i]
-        if t.kind == "word" and t.text == "DFHRESP" and i + 3 < len(toks) and toks[i + 1].text == "(" and toks[i + 3].text == ")":
-            name = toks[i + 2].text
-            if name not in RESP:
-                raise Unsupported(f"DFHRESP({name})", t.line)
-            out.append(Tok(str(RESP[name]), t.line, "num", raw=str(RESP[name])))
-            i += 4
-        else:
-            out.append(t)
-            i += 1
-    return out
+from cobolean.source import Unsupported
 
 
 class Command:
@@ -67,15 +51,16 @@ class Outside(HostVariables):
                 self.p.issue(Unsupported("QUOTE in a CICS program", quotes[0].line))  # ty: ignore[missing-attribute]
             for t in quotes if self.ibm.quote == "'" else ():  # ty: ignore[missing-attribute]
                 t.text = "APOSTROPHE-QUOTE"
+        self.values: list[str] = []
         if not self.in_cics:
             return
-        if self.prefix:  # ty: ignore[missing-attribute]
-            self.p.issue(Unsupported("EXEC CICS in a called program", self.t[0].line))  # ty: ignore[missing-attribute]
         k = next((i for i, (a, b) in enumerate(zip(self.t, self.t[1:], strict=False)) if b.text == "DIVISION" and a.text in ("DATA", "PROCEDURE")), None)
         if k is not None and not any(a.kind == "num" and b.text == "DFHEIBLK" for a, b in zip(self.t, self.t[1:], strict=False)):
             line = self.t[k].line
+            self.values = [] if self.prefix else value_fields(self.t)  # ty: ignore[missing-attribute]
             head = "" if self.t[k].text == "DATA" else "DATA DIVISION. "
-            eib = tokenize(head + "WORKING-STORAGE SECTION.\n" + (SUPPLIED / "DFHEIBLK.cpy").read_text(encoding="utf-8"), True)
+            areas = (SUPPLIED / "DFHEIBLK.cpy").read_text(encoding="utf-8") + self.unused_commarea() + declared_values(self.values)
+            eib = tokenize(head + "WORKING-STORAGE SECTION.\n" + areas, True)
             for x in eib:
                 x.line = line
             at = k if head else next(i for i in range(k, len(self.t)) if self.t[i].kind == "dot") + 1
@@ -84,8 +69,14 @@ class Outside(HostVariables):
         if self.handlers:
             self.next_label = self.hidden("next-label", ("num", 4, 0, False, "disp"), ("num", 0, 0))  # ty: ignore[missing-attribute]
 
+    def unused_commarea(self) -> str:
+        """The translator of CICS declares DFHCOMMAREA in a program that does not. IBM does not give its size, so a program
+        may only pass it on, after DFHEIBLK."""
+        found = [a.text for a, b in zip(self.t, self.t[1:], strict=False) if b.text == "DFHCOMMAREA"]
+        return "\n01 DFHCOMMAREA PIC X." if all(x == "DFHEIBLK" for x in found) and (found or self.prefix) else ""  # ty: ignore[missing-attribute]
+
     def s_exec(self, out: list[tuple], ln: int) -> None:
-        if self.ibm is None:  # ty: ignore[missing-attribute]
+        if self.ibm is None and not self.at("SQL"):  # ty: ignore[missing-attribute]
             raise Unsupported("EXEC without --ibm", ln)
         k = self.next().text  # ty: ignore[missing-attribute]
         if k == "SQL":
@@ -119,6 +110,9 @@ class Outside(HostVariables):
     def sql(self, out: list[tuple], sql: str, ln: int) -> None:
         verb = re.match(r"\w*", sql)[0].upper()  # ty: ignore[not-subscriptable]
         if self.sql_declaration(sql, ln):
+            if self.ibm is None and verb == "DECLARE" and re.search(r"\bCURSOR\b", sql, re.I):  # ty: ignore[missing-attribute]
+                c = Command()  # a precompiler for GnuCOBOL may write a CALL here too: the answer says if RETURN-CODE changes
+                out.append(c.effect(f"SQL DECLARE {sql.split()[1]} RETURN-CODE={c.fill(('load', 'ref', self.rc().name, ()))}"))  # ty: ignore[missing-attribute]
             return
         if m := re.match(r"WHENEVER\s+(NOT\s+FOUND|SQLERROR|SQLWARNING)\s+(CONTINUE|GO\s*TO\s+:?\s*(\S+))$", sql, re.I):
             self.whenever[re.sub(r"\s+", " ", m[1].upper())] = m[3] and m[3].upper()  # ty: ignore[missing-attribute]
@@ -134,6 +128,8 @@ class Outside(HostVariables):
         if "SQLCODE" not in self.p.by:  # ty: ignore[missing-attribute]
             raise Unsupported("EXEC SQL without SQLCA", ln)
         ca = self.p.by["SQLCA"][0] if "SQLCA" in self.p.by else self.p.by["SQLCODE"][0]  # ty: ignore[missing-attribute]
+        if self.ibm is None:  # the precompilers for GnuCOBOL write a CALL, and any CALL sets RETURN-CODE  # ty: ignore[missing-attribute]
+            text += f" RETURN-CODE={c.fill(('load', 'ref', self.rc().name, ()))}"  # ty: ignore[missing-attribute]
         text += f" {ca.cob}={c.fill(('load', 'ref', ca.name, ()))}"
         out.append(c.effect(text))
         code = ("load", "value", self.resolve("SQLCODE", [], ln).name, ())  # ty: ignore[missing-attribute]
@@ -268,9 +264,9 @@ class Outside(HostVariables):
         out += jump
 
     def cics_start(self) -> list:
-        """What a task receives when it starts: the EIB, and the COMMAREA if the program declares one."""
+        """What a task receives when it starts: the EIB, the COMMAREA if the program declares one, and the numbers of DFHVALUE."""
         c, text = Command(), "CICS TASK"
-        for n, k in (("DFHEIBLK", "EIB"), ("DFHCOMMAREA", "COMMAREA")):
+        for n, k in (("DFHEIBLK", "EIB"), ("DFHCOMMAREA", "COMMAREA"), *((x, x) for x in self.values)):
             if n in self.p.by:  # ty: ignore[missing-attribute]
                 text += f" {k}={c.fill(('load', 'ref', self.p.by[n][0].name, ()))}"  # ty: ignore[missing-attribute]
         return [c.effect(text)]

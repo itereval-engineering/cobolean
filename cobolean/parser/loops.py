@@ -41,13 +41,13 @@ class LoopParser(ParserState):
 
     def para_ref(self) -> tuple:
         t = self.next()
-        if t.kind not in ("word", "num"):
+        if t.kind not in ("word", "num") and (t.kind != "str" or self.ibm):
             raise Unsupported("syntax", t.line, "paragraph name expected")
         sec = None
         if self.at("OF", "IN"):
             self.next()
             sec = self.next().text
-        return ("para", t.text, sec, t.line)
+        return ("para", t.text.upper(), sec, t.line)
 
     def s_perform(self, out: list[tuple], ln: int) -> None:
         body = None
@@ -149,7 +149,7 @@ class LoopParser(ParserState):
             if it.kind[2]:
                 raise self.bad("TIMES decimal")
             if passes_64_bits(it.kind):
-                raise self.bad("TIMES over 64 bits")
+                n = ("prim", "within", (n, ("num", 18, 0)))  # GnuCOBOL drops the bits above 64: the program stops before
         else:
             raise self.bad("TIMES expression")
         out.append(("times", n, body))
@@ -164,13 +164,11 @@ class LoopParser(ParserState):
             body = self.loop_body(None)
             if len(counters) > 1 and direct(body, "break"):
                 left, body = self.leaves_all(out, body)
-        if after and len(counters) > 1:
-            raise Unsupported("TEST AFTER with VARYING AFTER", ln)
         if self.ibm and any(uses(c.start, other.ref[0].name) for c in counters[2:] for other in counters):
             raise Unsupported("VARYING with a third counter that starts from another (IBM)", ln)
         for c in reversed(counters):
             self.moves_of(c)
-        out.extend(self.tested_last(counters[0], body) if after else self.nested(counters, body, left))
+        out.extend(self.tested_last(counters, body, left) if after else self.nested(counters, body, left))
 
     def counter(self, ln: int) -> Counter:
         ref = self.ref()
@@ -195,10 +193,14 @@ class LoopParser(ParserState):
         c.advance = ("assign", store, item.name, subscripts, self.kept(self.moved("add", self.load(c.ref), c.step, ("comp", "comp5")), c.step))
         c.init = ("assign", "move", item.name, subscripts, c.start)
 
-    def tested_last(self, c: Counter, body: list[tuple]) -> list[tuple]:
-        """WITH TEST AFTER: the body, then the condition, then the step."""
-        end = [leave_if(c.until), c.advance]
-        return [c.init, ("while", False, None, before_continue(body, end) + end)]
+    def tested_last(self, counters: list[Counter], body: list[tuple], left: str | None) -> list[tuple]:
+        """WITH TEST AFTER: the body, then the condition, then the step. One loop per counter."""
+        for k, c in reversed([*enumerate(counters)]):
+            end = [leave_if(c.until), c.advance]
+            body = [c.init, ("while", False, None, before_continue(body, end) + end)]
+            if left and k:
+                body.append(leave_if(("cmp", "eq", ("load", "value", left, ()), ("num", 1, 0))))
+        return body
 
     def nested(self, counters: list[Counter], body: list[tuple], left: str | None) -> list[tuple]:
         """One loop per counter. IBM gives all the first values at the start; GnuCOBOL gives each one before its loop."""

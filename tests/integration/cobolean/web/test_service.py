@@ -14,7 +14,7 @@ import pytest
 from cobolean.web import bank
 
 
-@pytest.mark.parametrize("name", ["PAYROLL.cbl", "LOAN.cbl", "STOCK.cbl", "BADDATA.cbl"])
+@pytest.mark.parametrize("name", ["PAYROLL.cbl", "LOAN.cbl", "STOCK.cbl", "BADDATA.cbl", "CUSTOMER.cbl"])
 def test_the_page_shows_the_text_of_the_command(client: Any, cobolean: Any, folder: Path, tmp_path_factory: Any, name: str) -> None:
     """The proof is about that text: another one would not be covered."""
     # GIVEN a program that the command translates
@@ -100,8 +100,8 @@ def test_a_survey_has_one_row_for_each_program(client: Any) -> None:
     rows = client.job("/api/survey", collection="folder")["rows"]
     # THEN each has a result, and the refused ones a cause
     assert {r["id"].split("/")[1]: r["status"] for r in rows} == {
-        **dict.fromkeys(["PAYROLL.cbl", "LOAN.cbl", "STOCK.cbl", "BADDATA.cbl"], "translated"),
-        **dict.fromkeys(["REFUSED.cbl", "CUSTOMER.cbl"], "refused"),
+        **dict.fromkeys(["PAYROLL.cbl", "LOAN.cbl", "STOCK.cbl", "BADDATA.cbl", "CUSTOMER.cbl"], "translated"),
+        "REFUSED.cbl": "refused",
     }
     assert all(r["causes"] for r in rows if r["status"] == "refused")
 

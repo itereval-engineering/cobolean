@@ -8,7 +8,7 @@ The library must behave like `runtimes/python/cobolrt.py` and its model, `lean/C
 
 | Area | Classes |
 |---|---|
-| storage, control, stops | `Item`, `Group`, `Ref`, `Storage`, `Run`, `Control`, `Para`, `Jump`, `Outside`, `CobolError`, `FatalError`, `SizeError` |
+| storage, control, stops | `Item`, `Group`, `Ref`, `Storage`, `Run`, `Control`, `Para`, `Jump`, `Outside`, `Routines`, `CobolError`, `FatalError`, `SizeError` |
 | numbers | `Dec`, `Num`, `NumFormat`, `GnuFormats`, `Edited`, `Numbers`, `CoboleanNumber` |
 | texts, dates, screen | `Text`, `Fill`, `Texts`, `Dates`, `Console`, `CoboleanText`, `CoboleanInspect` |
 | files and sorts | `CobolFile`, `Files`, `Sorts`, `IndexedFile`, `DiskFile`, `SortFile`, `FileHost` |
@@ -86,6 +86,6 @@ The screen goes through `Console.OUT`, which `Console.flush()` empties at the en
 
 ## Generated program
 
-It imports `cobol.*`, and statically only the classes that it uses among `Control`, `Numbers`, `Texts`, `Dates`, `Console`, `Files`, `Sorts`, `Ibm` and `Outside`. Two of these classes must therefore never have a function with the same name and the same arguments.
+It imports `cobol.*`, and statically only the classes that it uses among `Control`, `Numbers`, `Texts`, `Dates`, `Console`, `Files`, `Sorts`, `Ibm`, `Outside` and `Routines`. Two of these classes must therefore never have a function with the same name and the same arguments.
 
 `checks/java_library.py` holds the tests of the library.

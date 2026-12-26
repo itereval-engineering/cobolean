@@ -1,0 +1,48 @@
+--- start
+ 3|    abs
+ 4|      relnext
+ 9|nine
+cursor 24,1
+--- ENTER
+ 3|    abs
+ 4|      relnext
+ 7|             abs
+ 8|               relnext
+ 9|nine
+13|         nine
+cursor 24,1
+--- ENTER
+ 3|    abs
+ 4|      relnext
+ 7|             abs
+ 8|               relnext
+ 9|nine
+12|                   first  second
+13|         nine
+14|                   third
+cursor 24,1
+--- ENTER
+ 3|    abs
+ 4|      relnext
+ 7|             abs
+ 8|               relnext
+ 9|nine
+12|                   first  second
+13|         nine
+14|                   third
+15|  first  second
+17|  third
+cursor 24,1
+--- ENTER
+ 3|    abs
+ 4|      relnext
+ 7|             abs
+ 8|               relnext
+ 9|nine
+12|                   first  second
+13|         nine
+14|                   third
+15|  first  second
+17|  third
+cursor 24,1
+--- exit 0

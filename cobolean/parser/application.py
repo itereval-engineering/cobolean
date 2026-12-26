@@ -20,6 +20,7 @@ class App:
         self.rules: set = set()  # rules of the IBM mode in use (compiler_profile.py)
         self.external: set = set()  # programs called and not found
         self.entries: set[str] = set()  # names that ENTRY gives in the sources read, even in a program that no CALL reaches
+        self.received: list = []  # (field ANY LENGTH, field that a CALL gives it)
         self.done: dict = {}  # (id of the unit) -> Parser
         self.stack: list = []
         self.terminal = terminal  # some DISPLAY or ACCEPT needs a terminal

@@ -42,10 +42,11 @@ public final class Edited extends Item {
         t.getBytes(0, size, st.mem, o);
     }
 
-    private String point(String s) { return comma ? swap(s) : s; }
+    private String point(String s) { return point(s, comma); }
+    static String point(String s, boolean comma) { return comma ? swap(s) : s; }
 
     /** For IBM all the digit positions after the point count, also those of a floating string. */
-    private static int ibmDecimals(String pic) {
+    static int ibmDecimals(String pic) {
         int point = Math.max(pic.indexOf('.'), pic.indexOf('V'));
         return point < 0 ? 0 : (int) pic.chars().skip(point + 1)
             .filter(c -> "9Z*".indexOf(c) >= 0 || "+-$".indexOf(c) >= 0 && pic.indexOf(c) != pic.lastIndexOf(c)).count();

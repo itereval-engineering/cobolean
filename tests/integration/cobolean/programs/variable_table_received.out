@@ -1,0 +1,15 @@
+FOUND 020
+NONE
+LT2=[002xyzt]
+L=[002xyzt             ]
+LT2=[003xyztab]
+R=00060 CNT=004 CN2=003
+T2=[003xyztab]
+S=[003xyztab                               ]
+DDD040
+FOUND 020
+FOUND 040
+LT2=[003xyztab]
+L=[003xyztab           ]
+LT2=[004xyztabab]
+R=00160 CNT=005 T2=[004xyztabab]

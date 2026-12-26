@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import re
 
+from cobolean.ibm_floating import Floating, is_floating
 from cobolean.parser.model import ZONED, Item
+from cobolean.parser.scaled import digits_or_stop, same_digits
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import all_loads, locating, made_of
 from cobolean.source import Unsupported
+
+
+def copies_sign(item: Item) -> bool:
+    """MOVE between two such numbers can give a zero with a minus sign, in GnuCOBOL."""
+    return item.kind[3] and item.kind[4] in ("disp", "lead", "sepT", "sepL", "comp3")
 
 
 class MoveParser(ParserState):
@@ -34,9 +41,8 @@ class MoveParser(ParserState):
             targets.append(self.ref())
         for target in targets:
             move = self.move(v, target, ln)
-            if len(targets) > 1 and v[0] == "ref" and v[1][1] and self.is_num(v[1]) and move[1] == "raw" and self.is_num(target):
-                # GnuCOBOL finds the occurrence once, and then reads a number: stop on bytes that are not digits
-                out.append(("if", ("cmp", "eq", self.load(v[1]), ("num", 0, 0)), [], []))
+            if len(targets) > 1 and v[0] == "ref" and v[1][1] and self.is_num(v[1]) and move[1] == "raw" and move[4][0] == "load" and self.is_num(target):
+                self.digits_only(out, v)  # GnuCOBOL finds the occurrence once, and then reads a number
             out.append(move)
         if drawn and len(targets) > 1:
             raise Unsupported("FUNCTION RANDOM", ln)
@@ -52,6 +58,12 @@ class MoveParser(ParserState):
                 for it, _, rm in targets:
                     if rm is None and not self.ibm:
                         self.present_size(it, ln, receiving=True)
+
+    def digits_only(self, out: list[tuple], number: tuple | None) -> tuple | None:
+        """The program stops if this number has bytes that are not digits: GnuCOBOL does not copy them as they are."""
+        if number:
+            out.append(("if", ("cmp", "eq", self.load(number[1]), ("num", 0, 0)), [], []))
+        return number
 
     def corr(self, out: list, a: tuple, b: tuple, ln: int) -> None:
         """MOVE of each field of `a` that has the name of a field of `b`."""
@@ -134,9 +146,30 @@ class MoveParser(ParserState):
         if it.mask and v[0] == "ref":  # the characters are edited one by one, from bytes that may already be written
             self.apart([self.loc((it, subs, None), True)], [self.load(v[1], "text")], ln)
         x = self.as_text(v, ln)
+        if it.mask and self.ibm and v[0] == "fill" and v[1] not in (" ", "0"):
+            raise Unsupported("MOVE of a figurative constant to an alphanumeric-edited field (IBM)", ln)
         if it.mask and v is self.all_literal:  # GnuCOBOL: ALL "literal" is not edited
             return ("assign", "raw", it.name, subs, x)
         return ("assign", "move", it.name, subs, ("prim", "edit_text", (x, ("str", it.mask))) if it.mask else x)
+
+    def unedited(self, r: tuple) -> tuple:
+        """The number that an edited field shows."""
+        text, (_, pic, _, _, _, bwz, _) = self.load(r, "text"), r[0].kind
+        if self.ibm or "V" in pic:
+            return ("prim", "unedit_as", (text, ("str", pic), ("num", int(bwz), 0)))
+        return ("prim", "unedit", (text,))
+
+    def move_a_number(self, v: tuple, it: Item, subs: tuple, ln: int) -> tuple:
+        """MOVE of a numeric field to a number or to an edited number."""
+        k = it.kind[0]
+        kind = v[1][0].kind
+        if same_digits(v[1][0], it, ln) and not self.ibm and k == "num" and kind[4] in ("disp", "lead", "sepT", "sepL") and (it.parent or v[1][0].parent):
+            # GnuCOBOL copies the bytes; in a group they may not be digits
+            return ("assign", "raw", it.name, subs, ("load", "text", v[1][0].name, tuple(v[1][1])))
+        number = self.load(v[1])
+        if number[:2] == ("load", "value") and k == "num" and not it.tens and copies_sign(it) and copies_sign(v[1][0]) and not self.ibm:
+            return ("assign", "raw", it.name, subs, ("prim", "moved", (("load", "ref", *number[2:]), ("load", "ref", it.name, subs))))
+        return ("assign", "move", it.name, subs, number)
 
     def move_to_number(self, v: tuple, it: Item, subs: tuple, ln: int) -> tuple:
         """MOVE to a number or to an edited number."""
@@ -148,25 +181,29 @@ class MoveParser(ParserState):
                 return ("assign", "move", it.name, subs, ("num", 0, 0))
             if k == "edited" and v[1] == " ":
                 return ("assign", "raw", it.name, subs, ("fill", " "))
+            if v[1] in ("\0", "\xff") and k == "num" and it.kind[4] in ZONED and not self.ibm:
+                return ("assign", "raw", it.name, subs, v)
             raise Unsupported("MOVE figurative to numeric", ln)
         if v[0] == "str":
             if re.fullmatch(r"\d+", v[1]) and k == "num":
                 return ("assign", "move", it.name, subs, ("num", int(v[1]), 0))
-            raise Unsupported("MOVE text literal to numeric", ln)
+            if re.fullmatch(r"\d{1,18}", v[1]):
+                return ("assign", "move", it.name, subs, ("num", int(v[1]), 0))
+            if (
+                self.ibm or k == "num" or it.kind[6] or not re.fullmatch(r" *\d{1,18}\.\d{1,9}", v[1])
+            ):  # GnuCOBOL writes other characters than digits in a number
+                raise Unsupported("MOVE text literal to numeric", ln)
         if v[0] == "num":
             return ("assign", "move", it.name, subs, ("num", v[1], v[2]))
         if v[0] == "expr":
+            if self.ibm and is_floating(v[1], self.by_name()):
+                return ("assign", "move", it.name, subs, Floating(self.ibm.arith, self.by_name(), ln).stored(v[1], it.kind[4 if k == "edited" else 2]))
             return ("assign", "move", it.name, subs, v[1])
         if v[0] == "ref" and self.is_num(v[1]):
-            kind = v[1][0].kind
-            if kind == it.kind and not self.ibm and k == "num" and kind[4] in ("disp", "lead", "sepT", "sepL") and (it.parent or v[1][0].parent):
-                # GnuCOBOL copies the bytes; in a group they may not be digits
-                return ("assign", "raw", it.name, subs, ("load", "text", v[1][0].name, tuple(v[1][1])))
-            return ("assign", "move", it.name, subs, self.load(v[1]))
+            return self.move_a_number(v, it, subs, ln)
         if v[0] == "ref" and v[1][2] is None and v[1][0].kind[0] == "edited":
-            if "V" in v[1][0].kind[1]:
-                raise Unsupported("MOVE of an edited field with V", ln)
-            return ("assign", "move", it.name, subs, ("prim", "unedit", (self.load(v[1], "text"),)))
+            return ("assign", "move", it.name, subs, self.unedited(v[1]))
         decimals = it.kind[4] if k == "edited" else it.kind[2]
-        whole = it.kind[1] - it.kind[2] if k == "num" and it.kind[4] in ZONED else 38 - decimals
-        return ("assign", "move", it.name, subs, ("prim", "text_to_num", (self.as_text(v, ln), ("num", whole, 0), ("num", decimals, 0))))
+        whole = max(it.kind[1] - it.kind[2] + it.tens, 0) if k == "num" and it.kind[4] in ZONED else 38 - decimals  # none in P(2)9(3)
+        read = ("prim", "text_to_num", (self.as_text(v, ln), ("num", whole, 0), ("num", decimals, 0)))
+        return digits_or_stop(it, ("assign", "move", it.name, subs, read))

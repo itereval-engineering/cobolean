@@ -35,3 +35,16 @@ def test_literal_whose_zeros_matter_is_refused(cobolean: Command, tmp_path: Path
     result = cobolean(source, "--free", "--ibm", "COMPAT", "-o", tmp_path / "out")
     # THEN it is refused only when both ways of counting give different digits
     assert result.returncode == status, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(("option", "status"), [("", 0), ("       CBL ARITH(EXTEND)\n", 0), ("       CBL ARITH(COMPAT)\n", 2)])
+def test_a_number_of_19_digits_shows_the_option_of_the_compiler(cobolean: Command, tmp_path: Path, option: str, status: int) -> None:
+    """The compiler of IBM accepts more than 18 digits with ARITH(EXTEND) only."""
+    # GIVEN a program with a number of 19 digits, which may say how it is compiled
+    source = tmp_path / "T.cbl"
+    source.write_text(option + "\n".join("       " + line for line in PROGRAM.format(literal="1", decimals="10").split("\n")), encoding="utf-8")
+    # WHEN it is translated with --ibm COMPAT
+    result = cobolean(source, "--fixed", "--ibm", "COMPAT", "-o", tmp_path / "out")
+    # THEN it is read with ARITH(EXTEND), and the user is told, unless the source asks for the other option
+    assert result.returncode == status, result.stdout + result.stderr
+    assert ("ARITH(EXTEND): a number has more than 18 digits" in result.stderr) == (option == "")

@@ -16,8 +16,8 @@ from cobolean.parser import Parser, trees
 FILE_STEP = 10_000_000
 
 
-class Located(tuple):
-    """A statement of the resolved tree that remembers its COBOL line."""
+class Located(trees.Marked):
+    """A statement of the resolved tree that remembers its COBOL line, and the word that the second reading looks for."""
 
     line: int
 
@@ -34,6 +34,7 @@ def locate(statement: tuple, line: int) -> tuple:
         return statement
     located = Located(statement)
     located.line = line
+    located.at = trees.mark_of(statement)
     return located
 
 
@@ -60,7 +61,7 @@ def flat_keeping_lines(body: list, f: Callable[[tuple], list | None]) -> list:
         line = getattr(s, "line", 0)
         r = f(s)
         new = r if r is not None else [tuple(flat_keeping_lines(x, f) if isinstance(x, list) else x for x in s)]
-        out += [locate(x, line) for x in new]
+        out += [locate(trees.marked(x, trees.mark_of(s)), line) for x in new]
     return out
 
 

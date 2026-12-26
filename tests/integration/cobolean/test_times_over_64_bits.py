@@ -28,11 +28,11 @@ PROCEDURE DIVISION.
         ("PIC S9(18) COMP-5", 0),
         ("PIC 9(9) COMP-5", 0),
         ("BINARY-DOUBLE SIGNED", 0),
-        ("PIC 9(19)", 2),
-        ("PIC S9(20) COMP-3", 2),
-        ("PIC 9(18) COMP-5", 2),
-        ("PIC 9(10) COMP", 2),
-        ("BINARY-DOUBLE UNSIGNED", 2),
+        ("PIC 9(19)", 0),
+        ("PIC S9(20) COMP-3", 0),
+        ("PIC 9(18) COMP-5", 0),
+        ("PIC 9(10) COMP", 0),
+        ("BINARY-DOUBLE UNSIGNED", 0),
     ],
 )
 def test_times_over_64_bits(cobolean: Command, tmp_path: Path, clauses: str, code: int) -> None:

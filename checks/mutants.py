@@ -3,10 +3,13 @@
     CORPUS=FOLDER python3 checks/mutants.py [number of programs]      # writes FOLDER/mutants.json
 
 Run scan.py then difftest.py first: the bugs are planted in the Python programs that difftest.py writes. The proof must refuse
-every bug; the differential test misses those that the inputs do not reach."""
+every bug; the differential test misses those that the inputs do not reach.
+
+EXPLORED=1: test with the inputs that explore.py kept, instead of those of difftest.py. Run explore.py first."""
 
 import ast
 import collections
+import os
 import random
 import sys
 import time
@@ -14,6 +17,7 @@ from collections.abc import Callable, Iterator
 from typing import NamedTuple
 
 import difftest
+import explore
 import prove
 import scan
 from difftest import S
@@ -35,6 +39,7 @@ SWAP: dict[type, Callable[[], ast.AST]] = {
     ast.And: ast.Or,
     ast.Or: ast.And,
 }
+EXPLORED = bool(os.environ.get("EXPLORED"))
 VERDICTS = ("detected", "missed", "inconclusive")
 Bug = tuple[str, Callable[[], object]]  # its nature, and what plants it
 
@@ -113,7 +118,7 @@ def one(row: Row) -> Planted | None:
         (prove.L / f"{ns}.lean").write_text(prove.HEADER + prove.theorem(program, text, "P" + row["id"]))
     except python_reader.Bad:
         ns = None
-    seen = {status for status, _ in difftest.test(row, program, used, py=mutant)}
+    seen = {status for status, _ in (explore.replay(row, mutant) if EXPLORED else difftest.test(row, program, used, py=mutant))}
     mutant.unlink()
     return Planted(row["id"], nature, ns, "detected" if "difference" in seen else "missed" if "ok" in seen else "inconclusive")
 

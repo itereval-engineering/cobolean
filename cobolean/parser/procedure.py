@@ -22,7 +22,8 @@ class ProcedureParser(ParserState):
             if u.kind == "word" and u.text not in ("USING", "BY", "REFERENCE", "VALUE", "CHAINING", "OPTIONAL"):
                 self.p.using.append(u.text)
         if self.in_cics:
-            self.p.using = [x for x in self.p.using if x not in ("DFHEIBLK", "DFHCOMMAREA")]
+            given = ("DFHEIBLK", "DFHCOMMAREA")  # the translator of CICS puts them first
+            self.p.using = [*(given if self.prefix else ()), *(x for x in self.p.using if x not in given)]
         self.next()
 
     def procedure(self) -> None:
@@ -31,7 +32,7 @@ class ProcedureParser(ParserState):
         self.altered: dict[tuple, tuple] = {}
         self.use: list[tuple] = []  # USE AFTER ERROR: (file or open mode, section)
         self.section = ""  # the section being read
-        self.paragraph = ("", "", self.cics_start() if self.in_cics else [])  # its name in the translation, in COBOL, its statements
+        self.paragraph = ("", "", self.cics_start() if self.in_cics and not self.prefix else [])  # its name in the translation, in COBOL, its statements
         self.ndecl = 0  # paragraphs in DECLARATIVES
         if self.at("DECLARATIVES"):
             self.i += 2

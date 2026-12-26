@@ -4,8 +4,44 @@ from __future__ import annotations
 
 from cobolean.parser.model import Program
 from cobolean.parser.special_names import SpecialNamesParser
-from cobolean.parser.trees import DEVICES, LINE_DEVICES
+from cobolean.parser.trees import DEVICES, LINE_DEVICES, UNITS
 from cobolean.source import Unsupported
+
+#: the clauses of SELECT that may follow ORGANIZATION RELATIVE; another word is the RELATIVE KEY
+AFTER_ORGANIZATION = (
+    "ACCESS",
+    "ALTERNATE",
+    "ASSIGN",
+    "FILE",
+    "LOCK",
+    "ORGANISATION",
+    "ORGANIZATION",
+    "PADDING",
+    "RECORD",
+    "RELATIVE",
+    "RESERVE",
+    "SHARING",
+    "STATUS",
+)
+
+#: the clauses of SELECT that may follow ASSIGN; another word is the name of the file
+AFTER_ASSIGN = (
+    "ACCESS",
+    "ALTERNATE",
+    "FILE",
+    "INDEXED",
+    "LINE",
+    "LOCK",
+    "ORGANISATION",
+    "ORGANIZATION",
+    "PADDING",
+    "RECORD",
+    "RELATIVE",
+    "RESERVE",
+    "SEQUENTIAL",
+    "SHARING",
+    "STATUS",
+)
 
 
 class EnvironmentParser(SpecialNamesParser):
@@ -47,7 +83,7 @@ class EnvironmentParser(SpecialNamesParser):
                     self.p.issue(self.bad("OPTIONS"))
                 self.i += 1
         if not p.paras:
-            p.issue(self.bad("no PROCEDURE DIVISION"))
+            p.issue(Unsupported("no PROCEDURE DIVISION"))  # no line: this one is the end of the file
         self.keep_addresses()
         return p
 
@@ -152,26 +188,15 @@ class EnvironmentParser(SpecialNamesParser):
                 self.i += 1
                 self.opt("TO")
                 device = False
-                while self.at("DYNAMIC", "EXTERNAL", "PRINTER", "KEYBOARD", "DISPLAY", *DEVICES, *LINE_DEVICES):
+                while self.at("DYNAMIC", "EXTERNAL", *DEVICES, *LINE_DEVICES, *([] if self.ibm else UNITS)):
+                    if self.at("EXTERNAL") and not self.ibm and self.token(1).kind == "word":  # the word after its last hyphen, even if a field has this name
+                        self.i += 1
+                        f["assign"] = ("external", self.spelled(self.next()).rsplit("-", 1)[-1])  # ty: ignore[invalid-assignment]
+                        break
                     if self.at("EXTERNAL"):
                         raise self.bad("ASSIGN " + self.up())
-                    if self.at("PRINTER", "KEYBOARD", "DISPLAY") and self.ibm:
-                        raise self.bad(f"ASSIGN {self.up()} (IBM)")
-                    if self.at("PRINTER", "KEYBOARD", "DISPLAY"):
-                        d = self.next().text
-                        if self.token().kind == "str" or self.up() not in (
-                            ".",
-                            "ORGANIZATION",
-                            "ORGANISATION",
-                            "ACCESS",
-                            "FILE",
-                            "STATUS",
-                            "LINE",
-                            "SEQUENTIAL",
-                        ):
-                            raise self.bad("ASSIGN " + d + " with a name")
-                        f["assign"] = ("lit", {"PRINTER": "PRINTER", "KEYBOARD": "<stdin>", "DISPLAY": "<stdout>"}[d])  # ty: ignore[invalid-assignment]
-                        f["forced"] = True
+                    if self.at(*UNITS) and self.token(1).kind != "str" and self.up(1) in (".", *AFTER_ASSIGN):
+                        f["assign"], f["forced"] = ("lit", UNITS[self.next().text]), True  # ty: ignore[invalid-assignment]
                         break
                     device = device or not self.at("DYNAMIC")
                     if self.at(*LINE_DEVICES) and not self.ibm:
@@ -179,26 +204,11 @@ class EnvironmentParser(SpecialNamesParser):
                     self.i += 1
                 if f["assign"]:
                     continue
-                if self.at("PRINT", "PRINTER-1") or device and self.at("LINE") and self.up(1) == "ADVANCING":
+                if self.at("KEYBOARD", "DISPLAY"):
+                    raise self.bad(f"ASSIGN {self.up()} (IBM)")
+                if device and self.at("LINE") and self.up(1) == "ADVANCING":
                     raise self.bad("ASSIGN " + self.up())
-                if device and self.at(
-                    ".",
-                    "ORGANIZATION",
-                    "ORGANISATION",
-                    "ACCESS",
-                    "FILE",
-                    "STATUS",
-                    "LINE",
-                    "SEQUENTIAL",
-                    "INDEXED",
-                    "RECORD",
-                    "RESERVE",
-                    "LOCK",
-                    "SHARING",
-                    "PADDING",
-                    "ALTERNATE",
-                    "RELATIVE",
-                ):
+                if device and self.at(".", *AFTER_ASSIGN):
                     f["assign"], f["device"] = ("word", self.spelled(n)), True  # ty: ignore[invalid-assignment]
                     continue
                 t = self.next()
@@ -215,8 +225,8 @@ class EnvironmentParser(SpecialNamesParser):
                 f["org"] = "sequential"
             elif u in ("INDEXED", "RELATIVE"):
                 self.i += 1
-                if u == "RELATIVE" and self.at("KEY"):
-                    self.i += 1
+                if u == "RELATIVE" and not self.at(".", *AFTER_ORGANIZATION):
+                    self.opt("KEY")
                     self.opt("IS")
                     f["key"] = self.next().text
                 else:

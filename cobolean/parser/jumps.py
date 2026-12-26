@@ -30,6 +30,7 @@ class JumpParser(ParserState):
             for k in range(len(a), 0, -1):
                 r = [("if", ("cmp", "eq", first if k == 1 else x, ("num", k, 0)), [("gotoref", a[k - 1])], r)]
             out.extend(r)
+            self.no_way_out = self.i
             return
         if len(a) != 1:
             raise Unsupported("syntax", ln)
@@ -78,6 +79,9 @@ class JumpParser(ParserState):
             out.append(("exitsection", ln))
         elif u == "PROGRAM":
             self.next()
+            if self.ibm and self.at("RETURNING", "GIVING"):
+                raise Unsupported("EXIT PROGRAM RETURNING (IBM)", ln)
+            self.returned(out, ln)
             if self.prefix:
                 out.append(("goback",))
             elif self.p.using and all(t.text != "CHAINING" for t in self.t):
@@ -87,6 +91,8 @@ class JumpParser(ParserState):
                 raise self.bad("EXIT PROGRAM at the end of a WHEN")
         elif u in ("FUNCTION",):
             raise self.bad("EXIT FUNCTION")
+        else:
+            self.no_way_out = self.i
 
     def s_stop(self, out: list[tuple], ln: int) -> None:
         if self.peek().kind in ("num", "str"):  # ty: ignore[missing-union-attribute]
@@ -113,7 +119,21 @@ class JumpParser(ParserState):
             raise Unsupported("STOP RUN code", ln)
         return e
 
+    def returned(self, out: list, ln: int) -> None:
+        """RETURNING after EXIT PROGRAM or GOBACK: a value for RETURN-CODE."""
+        if self.at("RETURNING") and self.token(1).text == "ADDRESS" or not self.opt("RETURNING", "GIVING"):
+            return
+        out.append(("assign", "move", self.rc().name, (), self.code_value(ln)))
+
+    def s_entry(self, _: list, ln: int) -> None:
+        """A statement without effect for the program that comes to it. A CALL of this name is refused elsewhere."""
+        if self.ibm:
+            raise Unsupported("statement ENTRY", ln)
+        if self.next().kind != "str":
+            raise self.bad("syntax")
+        if self.opt("USING"):
+            self.arguments(ln)
+
     def s_goback(self, out: list, ln: int) -> None:
-        if self.opt("RETURNING", "GIVING"):
-            out.append(("assign", "move", self.rc().name, (), self.code_value(ln)))
+        self.returned(out, ln)
         out.append(("goback",) if self.prefix else ("stop",))

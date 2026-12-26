@@ -11,7 +11,7 @@ public final class Num extends Item {
         as(st.ibm ? IbmFormats.DISPLAY : GnuFormats.DISPLAY);
     }
     private Num as(NumFormat f) {
-        boolean known = digits >= 1 && digits <= (f.binary() ? 18 : 38) && scale >= 0 && scale <= digits;
+        boolean known = digits >= 1 && digits <= (f.binary() ? 18 : 38) && scale >= 0 && scale <= 38;
         format = known ? f : NumFormat.outside(f, name);
         return this;
     }
@@ -50,9 +50,7 @@ public final class Num extends Item {
             String s = st.chars(o, size);
             return dress(s.substring(0, size - scale) + s.substring(size - scale).replace(' ', '0'), false);
         }
-        Dec v = load(o);
-        if (st.ibm) return dress(padded(v, digits), v.sign() < 0);
-        return pointed(CoboleanNumber.show(this, v));
+        return pointed(CoboleanNumber.show(this, load(o)));
     }
 
     private String dress(String digits, boolean neg) { return pointed(CoboleanNumber.dress(this, digits, neg)); }

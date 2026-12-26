@@ -321,6 +321,7 @@ public final class CobolFile {
             first = 0;
             return end(again ? "23" : "10", h);
         }
+        if (k == index.keyCount()) return end("23", h);  // KEY IS a field that is not a key
         byte[] r = index.find(area(), "eq", k, index.keySize(k));
         if (r == null) { lost = true; return end("23", h); }
         received(r, length);
@@ -416,6 +417,10 @@ public final class CobolFile {
     void release(byte[] rec) { sort().release(rec); }
 
     void sort(Sorts.SortKey... keys) { sort().sort(st, keys); }
+
+    void sortOrdered(Sorts.SortKey... keys) {
+        if (sort().sortChanges(st, keys)) throw new CobolError("MERGE of a file whose records are not in order");
+    }
 
     boolean returnRecord() {
         if (eof) throw new CobolError("RETURN outside SORT");

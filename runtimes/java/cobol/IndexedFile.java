@@ -155,6 +155,7 @@ final class IndexedFile {
     boolean changed() { return changed; }
 
     int keySize(int k) { return keys[k].size; }
+    int keyCount() { return keys.length; }
 
     /** START and READ KEY: from the k-th key of `area`, on its first `n` bytes; null if there is no such record. */
     byte[] find(byte[] area, String op, int k, int n) {

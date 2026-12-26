@@ -1,10 +1,14 @@
 """Ask Lean whether the program written is the translation of the COBOL program."""
 
+import getpass
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from cobolean import lean_writer, paths
@@ -30,12 +34,35 @@ def workshop() -> Path:
     files = [f for f in sorted(paths.LEAN.rglob("*")) if f.is_file() and ".lake" not in f.parts]
     key = hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()[:12]
     copy = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "cobolean" / key
-    for f in files:
-        target = copy / f.relative_to(paths.LEAN)
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(f, target)
+    with alone(copy):
+        for f in files:
+            target = copy / f.relative_to(paths.LEAN)
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(f, target)
     return copy
+
+
+@contextmanager
+def alone(folder: Path) -> Generator[None]:
+    """Wait for the other proofs that compile the model in this folder: two of them at once would break it."""
+    name = hashlib.sha256(f"{folder.resolve()} {getpass.getuser()}".encode()).hexdigest()[:16]
+    with open(Path(tempfile.gettempdir()) / f"cobolean-{name}.lock", "a+") as lock:
+        if sys.platform == "win32":
+            import msvcrt
+
+            lock.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:  # after ten seconds
+                    continue
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # the end of the file, or of the program, opens the lock
 
 
 def statement(program: Program, translated: str, proof: str, side: str) -> str:
@@ -52,9 +79,10 @@ def statement(program: Program, translated: str, proof: str, side: str) -> str:
 def check(file: Path, proof: str) -> None:
     """Raise ProofError unless Lean accepts the file with no axiom but its own."""
     folder = workshop()
-    if not (folder / ".lake").exists():
-        print("First proof: Lean compiles the model, which takes a minute or two.", file=sys.stderr)
-    built = subprocess.run(["lake", "build", f"{proof}.Check"], cwd=folder, capture_output=True, text=True, encoding="utf-8")
+    with alone(folder):
+        if not (folder / ".lake").exists():
+            print("First proof: Lean compiles the model, which takes a minute or two.", file=sys.stderr)
+        built = subprocess.run(["lake", "build", f"{proof}.Check"], cwd=folder, capture_output=True, text=True, encoding="utf-8")
     if built.returncode:
         raise ProofUnavailable((built.stdout + built.stderr)[-2000:].strip())
     result = subprocess.run(["lake", "env", "lean", str(file.resolve())], cwd=folder, capture_output=True, text=True, encoding="utf-8")

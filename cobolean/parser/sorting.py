@@ -39,6 +39,8 @@ class SortParser(ParserState):
                 if it not in (k, *k.chain()) or len(k.dims()) != 1:
                     raise Unsupported("SORT KEY", ln)
                 keys += [way, ("load", "ref", k.name, one)]
+            if not keys:  # the element itself
+                keys = [way, ("load", "ref", it.name, one)]
         if not keys or self.at("WITH", "DUPLICATES", "COLLATING", "SEQUENCE"):
             raise Unsupported("SORT of a table", ln)
         if not it.odo:
@@ -54,10 +56,19 @@ class SortParser(ParserState):
         out.append(("if", ("cmp", "gt", n, ("num", 0, 0)), [check, sort], []))
 
     def s_merge(self, out: list, ln: int) -> None:
-        """GnuCOBOL sorts the files together. IBM requires files in order, which is not checked here."""
-        if self.ibm:
-            raise Unsupported("MERGE (IBM)", ln)
+        """GnuCOBOL sorts the files together. IBM requires files in order: each one is first read to check it."""
+        begin = len(out)
         self.s_sort(out, ln)
+        if not self.ibm:
+            return
+        sort = next(s for s in out[begin:] if s[:2] == ("eff", "sort_file"))
+        using = next((s for s in out[begin:] if s[:2] == ("eff", "sort_using")), None)
+        if using is None:
+            raise Unsupported("syntax", ln)
+        (F, *files), checks = using[2], []
+        for g in files:
+            checks += [("eff", "sort_begin", (F,)), ("eff", "sort_using", (F, g)), ("eff", "sort_ordered", sort[2])]
+        out[begin:begin] = checks
 
     def s_sort(self, out: list[tuple], ln: int) -> None:
         if self.is_data() and self.token().text not in self.p.files:
@@ -124,14 +135,11 @@ class SortParser(ParserState):
         off = self.offset(k)
         if self.ibm or k.section != "FILE" or k.dims() or k.kind == ("group",) or off + k.size > f["rec"].size:
             raise Unsupported("SORT KEY", ln)
-        self.app.filler += 1
-        area = Item(1, "FILLER", f"filler_{self.app.filler}", redefines=f["rec"].name, line=ln, section="FILE", size=off + k.size)
-        self.names.add(area.name)
+        area = Item(1, "FILLER", self.filler_name(), redefines=f["rec"].name, line=ln, section="FILE", size=off + k.size)
         if off:
-            area.children.append(Item(2, "FILLER", f"filler_{self.app.filler}_a", ("text", off), parent=area, line=ln, section="FILE", size=off))
-        key = Item(2, "FILLER", f"filler_{self.app.filler}_b", k.kind, parent=area, line=ln, section="FILE", size=k.size)
+            area.children.append(Item(2, "FILLER", self.filler_name("filler_a"), ("text", off), parent=area, line=ln, section="FILE", size=off))
+        key = Item(2, "FILLER", self.filler_name("filler_b"), k.kind, parent=area, line=ln, section="FILE", size=k.size)
         area.children.append(key)
-        self.names |= {x.name for x in area.children}
         self.p.items.insert(self.p.items.index(f["recs"][-1]) + 1, area)
         self.p.all += [area, *area.children]
         return key

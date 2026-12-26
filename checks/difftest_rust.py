@@ -5,7 +5,6 @@
     ONLY=indexed uv run python checks/difftest_rust.py ...      # only those with an indexed file
     IBM=EXTEND uv run python checks/difftest_rust.py ...        # IBM mode: against the Python translation, for want of an IBM compiler
 
-The indexed files of GnuCOBOL are read with Berkeley DB (read_bdb.c, package libdb-dev) and compared record by record.
 sandbox.py says what running a program needs, root among others. COBOLEAN_RUST_RUNTIME: another folder for the library."""
 
 import collections
@@ -13,10 +12,8 @@ import os
 import random
 import re
 import shutil
-import struct
 import subprocess
 import sys
-import tempfile
 import time
 from functools import partial
 from multiprocessing import Pool
@@ -26,15 +23,14 @@ from unittest import mock
 import difftest
 import rust_batch as batch
 import sandbox
-from sandbox import Extra, Files, Outcome
+from sandbox import Extra, Outcome
 
 from cobolean import loading, python_writer
 from cobolean.source import read
 from cobolean.source_format import free_format
 
 WORK = difftest.S
-READER = WORK / "read_bdb"
-COMPARED, STOPPED = WORK / "compared", WORK / "stopped"  # one line per event: the processes share nothing else
+STOPPED = WORK / "stopped"  # one line per event: the processes share nothing else
 DIFFERENCE, TOOL_ERROR = difftest.FAILURES
 NOT_COMPILED = "cobc refuses"
 ONLY = os.environ.get("ONLY", "")
@@ -59,33 +55,6 @@ def run(command: list[str], folder: Path, stdin: bytes, extra: Extra = ()) -> Ou
     if result.code == 77:
         note(STOPPED, "77")
     return result
-
-
-def berkeley_records(content: bytes) -> tuple[bytes, int]:
-    """The records of an indexed file of GnuCOBOL, in the order of their key, and how many there are."""
-    with tempfile.NamedTemporaryFile() as f:
-        f.write(content)
-        f.flush()
-        result = subprocess.run([str(READER), f.name], capture_output=True, check=True)
-    return result.stdout, int(result.stderr)
-
-
-def same_records(berkeley: bytes, ours: bytes) -> bool:
-    """Both libraries keep the same records, each in its own format."""
-    records, count = berkeley_records(berkeley)
-    if ours.endswith(b"COBOLEAN"):  # after the records: a rank of 4 bytes for each record and alternate key, then the number of these keys
-        ours = ours[: -(count * 4 * struct.unpack(">I", ours[-12:-8])[0] + 12)]
-    note(COMPARED, "filled" if records else "empty")
-    return records == ours
-
-
-def same_files(expected: Files, found: Files) -> bool:
-    """Byte for byte, except the indexed files."""
-    indexed = {n for n, content in expected.items() if content[12:16] in difftest.BERKELEY_DB}
-    alternate = {n for n in indexed if n.rsplit(".", 1)[-1].isdigit() and n.rsplit(".", 1)[0] in indexed}  # F.1, F.2: the other keys of F
-    if expected.keys() - alternate != found.keys():
-        return False
-    return all(same_records(expected[n], found[n]) if n in indexed else expected[n] == found[n] for n in found)
 
 
 def cobc(source: Path, output: Path, *extra: str) -> str:
@@ -137,7 +106,8 @@ def modules(name: str, source: Path) -> tuple[Extra, str]:
 
 def rustc(source: Path, output: Path, library: Path) -> str:
     """Compile one program without Cargo, which would build the library each time."""
-    links = ["--extern", f"cobol={library}/libcobol.rlib", "-L", f"dependency={library}/deps"]
+    folders = {found.parent for found in library.rglob("*.rlib")}  # "deps", or one folder for each library with recent versions of Cargo
+    links = ["--extern", f"cobol={library}/libcobol.rlib", *(word for folder in sorted(folders) for word in ("-L", f"dependency={folder}"))]
     command = ["rustc", "--edition", "2021", "-A", "warnings", "-C", "debuginfo=0", "--crate-name", "prog", *links, "-o", str(output), str(source)]
     result = subprocess.run(command, capture_output=True, text=True)
     return f"rustc: {result.stderr[-300:]}" if result.returncode else ""
@@ -159,7 +129,7 @@ def compare(folder: Path, library: Path, source: Path, name: str) -> Result:
             return [(NOT_COMPILED, problem)]
     if problem := rustc(folder / f"{name}.rs", WORK / "rbin" / name, library):
         return [(DIFFERENCE, problem)]
-    with mock.patch.multiple(difftest, run=run, same_files=same_files, libs=lambda _row, _used: environment):
+    with mock.patch.multiple(difftest, run=run, libs=lambda _row, _used: environment):
         return difftest.test({"id": name}, program, {}, py=folder / f"{name}.rs")
 
 
@@ -188,8 +158,6 @@ def prepare() -> None:
     """The folders and the tools that the sandbox needs."""
     difftest.prepare_work()
     (WORK / "rbin").mkdir(exist_ok=True)
-    subprocess.run(["cc", str(Path(__file__).with_name("read_bdb.c")), "-o", str(READER), "-ldb"], check=True)
-    COMPARED.write_text("", encoding="utf-8")
     STOPPED.write_text("", encoding="utf-8")
 
 
@@ -204,8 +172,6 @@ def main() -> int:
     print(f"{len(results)} programs, {time.time() - start:.0f} s, runs:", dict(collections.Counter(v for _, r in results for v, _ in r)))
     if batch.IBM:
         print("stops of Python with exit code 77:", len(STOPPED.read_text(encoding="utf-8").split()))
-    else:
-        print("indexed files compared:", dict(collections.Counter(COMPARED.read_text(encoding="utf-8").split())))
     bad = [(source, [d for v, d in r if v in (DIFFERENCE, TOOL_ERROR)]) for source, r in results]
     bad = [(source, details) for source, details in bad if details]
     print("programs with a difference:", len(bad))

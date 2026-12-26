@@ -2,12 +2,23 @@
 
 import re
 
+from cobolean.library import SUPPLIED
 from cobolean.source import Unsupported
 
 #: (pattern of the refusal, explanation, advice). The first that matches wins.
 EXPLANATIONS = [
     (re.compile(pattern), text, advice)
     for pattern, text, advice in (
+        (
+            r"^two readings differ$",
+            "the source is read twice, and the two readings do not agree here ({msg}): one of them is wrong, so nothing is translated",
+            "This is a defect of the tool, not of the program: report it with this statement. Adding the END- of the statements, or parentheses, often helps.",
+        ),
+        (
+            r"^second reading$",
+            "the source is read twice, and the second reading does not know this form ({msg})",
+            "Write the statement more simply, or report the form.",
+        ),
         (r"^rule (contradicted|not tested)", "{tag}: {msg}", "Run the test kit on this compiler, or check this statement by hand."),
         (
             r"^QUOTE in a CICS program",
@@ -19,8 +30,8 @@ EXPLANATIONS = [
         (
             r"^USAGE (BINARY-|UNSIGNED|SIGNED|COMP-X|COMP-6|COMP-N)|^(ASSIGN|DISPLAY UPON|ACCEPT FROM|SET) (KEYBOARD|DISPLAY|PRINTER|CRT|ENVIRONMENT)"
             r"|^FUNCTION SUBSTITUTE|^DELETE FILE",
-            "{tag} does not exist in IBM Enterprise COBOL",
-            "If the program comes from GnuCOBOL or Micro Focus, remove --ibm.",
+            "{tag} is not supported, and does not exist in IBM Enterprise COBOL",
+            "If you use --ibm and the program comes from GnuCOBOL or Micro Focus, try without it.",
         ),
         (
             r"^screen statement \(IBM\)|^SCREEN SECTION$",
@@ -28,14 +39,39 @@ EXPLANATIONS = [
             "If the program comes from GnuCOBOL or Micro Focus, remove --ibm.",
         ),
         (
-            r"screen|SCREEN|CRT|CURSOR|^ACCEPT ON EXCEPTION",
-            "this form of a full screen is not supported: {tag}",
-            "Write the statement more simply, or replace the interface by hand.",
+            r"^name of an environment variable",
+            "DISPLAY UPON ENVIRONMENT-NAME and ACCEPT FROM ENVIRONMENT-VALUE are only supported one right after the other",
+            "Put the two statements together, or write ACCEPT ... FROM ENVIRONMENT with the name.",
         ),
         (
             r"^READ AT END without NEXT",
             "with ACCESS RANDOM or DYNAMIC, IBM reads the next record only if the statement says NEXT",
             "Write READ ... NEXT RECORD, or INVALID KEY to read by key.",
+        ),
+        (
+            r"^CALL of a CICS program without",
+            "the program {msg} has EXEC CICS, so CICS makes DFHEIBLK and DFHCOMMAREA its first two arguments, and this CALL does not give them",
+            "Write CALL ... USING DFHEIBLK DFHCOMMAREA, then the other arguments.",
+        ),
+        (
+            r"^CALL with DFHEIBLK of a program",
+            "the program {msg} receives DFHEIBLK but has no EXEC CICS, so we cannot tell which argument it takes first",
+            "Write DFHEIBLK and DFHCOMMAREA in its LINKAGE SECTION and in its PROCEDURE DIVISION USING.",
+        ),
+        (
+            r"^HANDLE in CICS programs",
+            "HANDLE is not supported when CICS programs reach each other by CALL",
+            "Test RESP after each command instead of HANDLE.",
+        ),
+        (
+            r"^FUNCTION RANDOM",
+            "this form of FUNCTION RANDOM is not supported",
+            "Write it in a COMPUTE of one field, with only numbers, fields, + - * / and no ON SIZE ERROR.",
+        ),
+        (
+            r"screen|SCREEN|CRT|CURSOR|^ACCEPT ON EXCEPTION",
+            "this form of a full screen is not supported: {tag}",
+            "Write the statement more simply, or replace the interface by hand.",
         ),
         (
             r"\(IBM\)$",
@@ -44,8 +80,8 @@ EXPLANATIONS = [
         ),
         (
             r"^no PROCEDURE DIVISION",
-            "no COBOL statement found in this file",
-            "Check that it is a COBOL source, and its format with --free or --fixed.",
+            "no COBOL statement found, because no PROCEDURE DIVISION could be read",
+            "Check the spelling of this header, the period before it, and the format with --free or --fixed.",
         ),
         (
             r"^syntax$",
@@ -63,7 +99,7 @@ EXPLANATIONS = [
             "GnuCOBOL calculates between two constants in its own way, which is not modelled",
             "Write the result itself, or put one of the constants in a field.",
         ),
-        (r"^EXEC without --ibm", "EXEC SQL and EXEC CICS need the IBM mode", "Add --ibm COMPAT, or --ibm EXTEND."),
+        (r"^EXEC without --ibm", "EXEC CICS needs the IBM mode", "Add --ibm COMPAT, or --ibm EXTEND."),
         (
             r"^EXEC SQL without SQLCA",
             "a program with EXEC SQL needs the SQLCA, where Db2 puts its answer",
@@ -127,6 +163,15 @@ CASCADE = re.compile(
 )
 
 
+def _ibm_copybook(name: str) -> str:
+    """The copybook of IBM that declares this name: a program that uses a key or a color without its COPY."""
+    if name.startswith("DFH"):
+        for book in ("DFHAID", "DFHBMSCA"):
+            if re.search(rf"\b{re.escape(name)}\b", (SUPPLIED / f"{book}.cpy").read_text(encoding="utf-8")):
+                return book
+    return ""
+
+
 def _missing_copybook(name: str) -> tuple[str, str]:
     """The name of the file to ask for, and who has it."""
     text = f"the copybook {name} is not found, under this name or as {name}.cpy, {name}.cbl or the screen {name}.bms"
@@ -141,6 +186,10 @@ def explanation(refusal: Unsupported) -> tuple[str, str]:
     detail = str(refusal).split(refusal.tag, 1)[1].removeprefix(": ")
     if refusal.tag == "COPY not found":
         return _missing_copybook(detail)
+    if refusal.tag == "unknown name" and detail == "DFHCOMMAREA":
+        return "DFHCOMMAREA is not declared, and IBM does not say how long it is then", "Declare it in the LINKAGE SECTION, with its real length."
+    if refusal.tag == "unknown name" and (book := _ibm_copybook(detail)):
+        return f"{detail} is not declared", f"IBM declares it in {book}: add COPY {book} to the WORKING-STORAGE SECTION."
     text, advice = next(((t, a) for pattern, t, a in EXPLANATIONS if pattern.search(refusal.tag)), ("", ""))
     if not text:
         text = "not supported: {tag}" + (" ({msg})" if detail else "")

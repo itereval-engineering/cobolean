@@ -4,7 +4,9 @@ It is the Lean twin of `runtimes/python/cobolrt.py`; GnuCOBOL 3.1.2 is the refer
 
 TRUSTED FILE. Shared by the two semantics (Cobol/Semantics.lean and Python/Semantics.lean):
 the equivalence theorem therefore does NOT say that `cobolrt.py` is a faithful runtime. That
-is what the differential tests are for (checks/difftest.py, checks/lean_vs_cobol.py).
+is what the differential tests are for (checks/difftest.py, checks/lean_vs_cobol.py). For the numbers,
+`Spec` proves this model against a definition written apart, and `Library` proves the calculations
+of `cobolrt.py` against this model.
 -/
 import Std.Data.HashMap
 import Cobol.Base
@@ -666,11 +668,46 @@ def uneditIbm (s : Bytes) : M V := do
     | v => neg v
   else unedit s
 
+/-- The number of an edited field whose picture is `pic`. IBM describes no result for a text that this picture cannot give. -/
+def uneditAs (ibm comma : Bool) (s : Bytes) (pic : String) (bwz : Bool) : M V := do
+  match ← (if ibm then uneditIbm (pointed comma s) else unedit (pointed comma s)) with
+  | .num n d =>
+    let d := if pic.toList.contains 'V' then d + scaleIbm pic else d
+    if ibm && (← editC true pic bwz comma n d) != s then bad "text that is not of the PICTURE of its edited field"
+    else .ok (.num n d)
+  | v => .ok v
+
 def cmpBytes : Bytes → Bytes → Int
   | [], [] => 0
   | a :: r, [] => if a < 32 then -1 else if 32 < a then 1 else cmpBytes r []
   | [], b :: r => if 32 < b then -1 else if b < 32 then 1 else cmpBytes [] r
   | a :: r, b :: q => if a < b then -1 else if b < a then 1 else cmpBytes r q
+
+/-- Zero with a minus sign, which no calculation gives; none in a binary field. -/
+def minusZero (u : Usage) (size : Nat) : Bytes := match u with
+  | .sepT => List.replicate (size - 1) 48 ++ [45]
+  | .sepL => 45 :: List.replicate (size - 1) 48
+  | .disp => List.replicate (size - 1) 48 ++ [112]
+  | .lead => 112 :: List.replicate (size - 1) 48
+  | .comp3 => List.replicate (size - 1) 0 ++ [13]
+  | _ => []
+
+/-- The bytes of `target` after a MOVE from `source`: two numbers with a sign, DISPLAY or COMP-3.
+GnuCOBOL copies the sign apart from the digits, so that a zero can keep a minus. Between two COMP-3 of
+other sizes it looks at the number instead, once its decimals are cut. -/
+def moved (env : Env) (st : St) (source target : Loc) : M Bytes :=
+  match env.info[target.item]?, env.info[source.item]? with
+  | some t, some s => match t.kind, s.kind with
+    | .num d sc true u, .num d1 s1 true u1 => do
+      let n ← getKind st s.kind source.off
+      let w := shift n s1 sc
+      let b := minusZero u t.size
+      let minus := if u = .comp3 ∧ u1 = .comp3 ∧ (d, sc) ≠ (d1, s1) then decide (w < 0)
+        else decide (n < 0 ∨ st.read source.off s.size = minusZero u1 s.size)
+      if b ≠ [] ∧ minus ∧ w.natAbs % 10 ^ d = 0 then .ok b
+      else .ok (putNum d true u t.size w)
+    | _, _ => bad "numbers with a sign expected"
+  | _, _ => bad "unknown field"
 
 /-- Characters compared, the shorter side padded with spaces. -/
 def compare (a b : V) : M V := do
@@ -706,6 +743,19 @@ def cut (a : V) (i d : Nat) : M V := match a with
     let w := shift v s d
     if 10 ^ (i + d) ≤ w.natAbs then bad "intermediate result too large" else .ok (.num w d)
   | _ => bad "number expected"
+
+/-- IBM: how far the floating-point number that stands for `v / 10^s` can be from it. A small whole number is held exactly. -/
+def floatError (v : Int) (s digits : Nat) : V :=
+  if v % 10 ^ s = 0 ∧ v.natAbs < 10 ^ (s + digits + 2) then .num 0 0 else .num v.natAbs (s + digits)
+
+/-- IBM: a floating-point result known within `e / 10^t`, rounded to `d` decimals as it is stored. -/
+def settled (v : Int) (s : Nat) (e : Int) (t d : Nat) : M V :=
+  let u := max (max s t) d
+  let v := v * 10 ^ (u - s)
+  let e := e * 10 ^ (u - t)
+  let low := (round (v - e) u d).1
+  if e < 0 ∨ low ≠ (round (v + e) u d).1 then bad "floating-point result too close to the middle of two values of the field"
+  else .ok (.num low d)
 
 def part (s : Bytes) (a n : Int) : M Bytes :=
   if a < 1 ∨ n < 1 ∨ (s.length : Int) < a - 1 + n then bad "reference modification out of range"
@@ -847,9 +897,18 @@ def prim (env : Env) (st : St) (f : String) (args : List V) : M V :=
   | "intpart", [.num v s] => .ok (.num (v.tdiv (10 ^ s)) 0)
   | "within", [.num v s, .num d 0] =>
       if v.natAbs ≥ 10 ^ (d.toNat + s) then bad "packed field over its PICTURE" else .ok (.num v s)
+  | "unedit_as", [.text s, .text pic, .num b 0] => uneditAs env.ibm env.comma s (String.ofList (pic.map fun c => Char.ofNat c.toNat)) (b ≠ 0)
+  | "whole_within", [.num v s, .num d 0, .num g 0] =>
+      let n := v.tdiv (10 ^ s)
+      if n * 10 ^ s ≠ v ∨ n.natAbs ≥ 10 ^ d.toNat ∨ (g = 0 ∧ n < 0) then bad "number that the calculation of IBM could round" else .ok (.num n 0)
   | "round_to", [.num v s, .num d 0, .text m] => roundTo v s d.toNat m
   | "is_class", [.text s, .text cs] => .ok (.bool (s.all cs.contains))
   | "edit_text", [v, .text m] => do .ok (.text (editText m (← fit v (m.filter (fun c => !inserted c)).length)))
+  | "float_error", [.num v s, .num d 0] => .ok (floatError v s d.toNat)
+  | "settled", [.num v s, .num e t, .num d 0] => settled v s e t d.toNat
+  | "certain", [.num v s, .num e t] =>
+      if e ≠ 0 ∧ (v.natAbs * 10 ^ t : Int) ≤ e * 10 ^ s then bad "floating-point result too close to zero" else .ok (.num v s)
+  | "positive_root", [.num v s] => if v < 0 then bad "square root of a negative number" else .ok (sqrt v s)
   | "fabs", [.num v s] => .ok (.num v.natAbs s)
   | "fmod", [.num x 0, .num y 0] => if y = 0 then bad "MOD by zero" else .ok (.num (x.fmod y) 0)
   | "frem", [.num x 0, .num y 0] => if y = 0 then bad "REM by zero" else .ok (.num (x.tmod y) 0)
@@ -865,6 +924,7 @@ def prim (env : Env) (st : St) (f : String) (args : List V) : M V :=
         .ok (.bool (ns.dropLast.all (· ≤ 9) && (if sg then last == 12 || last == 13 else last == 15)))
       | k => .ok (.bool (getKind st k l.off).toBool)
     | none => bad "unknown field"
+  | "moved", [.loc source, .loc target] => do .ok (.text (← moved env st source target))
   | "clock", [.text u] => .ok (.text (bytes (st.clock (String.ofList (u.map fun b => Char.ofNat b.toNat)))))
   | "environment", [.text n] =>
     let v := st.clock ("ENV " ++ String.ofList ((trimR n).map fun b => Char.ofNat b.toNat))
@@ -1331,7 +1391,8 @@ def readKey (env : Env) (st : St) (f : FileDecl) (k : Nat) (h : Char) : M (St ×
     setStatus env (setFile st f { s with first := 0 }) f (if s.first = 0 then "23" else "10") h
   else
     let ks ← keysOf env f
-    match ← findKey env st f "eq" k ((ks[k]?).getD (0, 0, false, false)).2.1 with
+    if k = ks.length then setStatus env st f "23" h  -- KEY IS a field that is not a key
+    else match ← findKey env st f "eq" k ((ks[k]?).getD (0, 0, false, false)).2.1 with
     | (st, none) => setStatus env (setFile st f { getFile st f with lost := true }) f "23" h
     | (st, some r) =>
       let i ← fieldInfo env f.record
@@ -1645,15 +1706,16 @@ def putEnd (env : Env) (st : St) (l : Loc) (n : Int) : M St := do
   | .num _ _ _ .comp5 | .num _ _ _ .index => putInt env st l n
   | k => putKind st k l.off .move (.num n 0)
 
+def hasOpenFile (env : Env) (st : St) : Bool :=
+  env.files.any fun f => (getFile st f).mode ≠ .closed ∧ (getFile st f).mode ≠ .locked
+
 /-- CALL "SYSTEM": like `exchange`, the answer is any one: how the command ended, and what the files have become. -/
 def runCommand (env : Env) (l : Loc) (command : Bytes) (st : St) : M St := do
   let c := (command.reverse.dropWhile fun b => b == 32 || b == 0).reverse
   if c.isEmpty then putEnd env st l 1 else
   if 4096 < c.length ∨ c.contains 0 then bad "shell command" else
   let free := touchesNoFile c
-  if !free ∧ env.files.any (fun f => (getFile st f).mode ≠ .closed ∧ (getFile st f).mode ≠ .locked) then
-    bad "shell command while a file is open"
-  else match st.replies with
+  if !free ∧ hasOpenFile env st then bad "shell command while a file is open" else match st.replies with
   | { ends := false, areas := [some n], machine } :: rest =>
     if n.isEmpty ∨ !n.all isDigit then bad "answer to a command" else
     let st := { st with replies := rest, asked := (bytes "SYSTEM", [c]) :: st.asked }
@@ -1662,6 +1724,19 @@ def runCommand (env : Env) (l : Loc) (command : Bytes) (st : St) : M St := do
       | none => st
     putEnd env st l (natOf n)
   | _ => bad "no answer to a command"
+
+/-- CBL_RENAME_FILE and the like: as for a shell command, the answer is any one. `ends` tells a number below zero. -/
+def systemRoutine (env : Env) (l : Loc) (name a b : Bytes) (st : St) : M St :=
+  let free := name == bytes "C$GETPID"
+  if !free ∧ hasOpenFile env st then bad "system routine while a file is open" else match st.replies with
+  | { ends, areas := [some n], machine } :: rest =>
+    if n.isEmpty ∨ !n.all isDigit then bad "answer to a system routine" else
+    let st := { st with replies := rest, asked := (name, [a, b]) :: st.asked }
+    let st := match machine with
+      | some (fs, clock) => if free then st else { st with fs, clock }
+      | none => st
+    putEnd env st l (if ends then -(natOf n : Int) else natOf n)
+  | _ => bad "no answer to a system routine"
 
 /-- The functions of cobolrt.py that act on the state; the `Bool` is their truth value. -/
 def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :=
@@ -1675,7 +1750,9 @@ def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :
     let line := match i.kind with
       | .num _ _ _ u => if u.zoned then line.take i.size else line
       | _ => line
-    ok (putText env { st with stdin := rest } l line)
+    -- false when the input ends before the end of the line
+    let whole := st.stdin.length > 1 || st.stdin.length == 1 && st.clock "UNENDED INPUT" == ""
+    .ok (← putText env { st with stdin := rest } l line, whole)
   | "accept_raw", [.loc l] => do        -- IBM: the characters of the record, not converted
     let i ← infoOf env l
     if 80 < i.size then bad "ACCEPT of more than 80 characters" else
@@ -1726,6 +1803,7 @@ def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :
     .ok (st.write l.off rs.flatten, true)
   | "sleep", [.num _ _, .num _ 0] => .ok (st, true)
   | "run_command", [.loc l, .text c] => ok (runCommand env l c st)
+  | "system_routine", [.loc l, .text name, .text a, .text b] => ok (systemRoutine env l name a b st)
   | "draw", [.loc l, seed] => do
     let r ← match seed with
       | .num v s =>
@@ -1739,7 +1817,9 @@ def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :
     let (k, r) ← convert (st.read l.off (← infoOf env l).size) frm to bf af
     .ok (st.write (l.off + k) r, true)
   | "display_error", a => do .ok ({ st with err := st.err ++ ByteArray.mk ((← displayAll a) ++ [10]).toArray }, true)
-  | "accept_argument", [.loc _] => if st.clock "ARGS" = "" then .ok (st, true) else bad "arguments of the command"
+  | "accept_argument", [.loc _] => if st.clock "ARGS" = "" then .ok (st, false) else bad "arguments of the command"
+  | "has_environment", [.text n] =>
+    .ok (st, st.clock ("HAS ENV " ++ String.ofList ((trimR n).map fun b => Char.ofNat b.toNat)) != "")
   | "unbind", [.text p] =>
     let p := String.ofList (p.map fun b => Char.ofNat b.toNat)
     ok (.ok { st with bases := st.bases.filter (·.1 != p) })
@@ -1795,6 +1875,12 @@ def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :
     let s := getFile st f
     let rs ← s.recs.foldlM (fun l x => sortInsert env.ibm ks x l) []
     .ok (setFile st f { s with recs := rs, sort := 2 }, true)
+  | "sort_ordered", .text f :: ks => do
+    let f ← fileOf env f
+    let ks ← sortKeys env (← fieldInfo env f.record).off ks
+    let s := getFile st f
+    let rs ← s.recs.foldlM (fun l x => sortInsert env.ibm ks x l) []
+    if rs ≠ s.recs then bad "MERGE of a file whose records are not in order" else .ok (setFile st f { s with recs := rs, sort := 2 }, true)
   | "sort_end", [.text f] => do
     let f ← fileOf env f
     .ok (setFile st f { getFile st f with recs := [], sort := 0 }, true)

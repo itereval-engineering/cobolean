@@ -111,6 +111,10 @@ def whole(s, names) -> bool:
         return True
     if s[:2] == ("effif", "exchange") and re.match(r"CICS (TASK|(LINK|XCTL|RETURN|START) .*LENGTH=)", s[2][0][1]):
         return False  # the area is shared, and its length goes with it
+    if s[:2] == ("eff", "bind"):
+        return False  # the program called receives the address, and the place of every occurrence is reserved
+    if s[0] == "eff" and s[1] in ("inspect_replace_part", "inspect_convert_part"):
+        s = (*s[:2], s[2][1:])  # the size follows the group
 
     def go(x):
         if isinstance(x, tuple) and x[:1] == ("prim",) and x[1] in ("part", "overlay") and x[2][0][0] == "load":

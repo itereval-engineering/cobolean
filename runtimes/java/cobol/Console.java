@@ -26,14 +26,19 @@ public final class Console {
 
     /** The next line of the standard input without its line feed, null at the end. Shared by ACCEPT and by the files on <stdin>. */
     static String readLine() { return readLine(false); }
+    /** Did the last line read have its end? */
+    private static boolean ended;
 
     /** For a file, carriage returns alone at the end of the input are no line. ACCEPT gets them. */
     static String readLine(boolean file) {
+        noTerminal();
         StringBuilder s = new StringBuilder();
         try {
             int c = IN.read();
+            ended = c == '\n';
             if (c < 0) return null;
             for (; c >= 0 && c != '\n'; c = IN.read()) s.append((char) c);
+            ended = c == '\n';
             if (file && c < 0 && s.chars().allMatch(x -> x == '\r')) return null;
         } catch (IOException e) { throw new CobolError("cannot read"); }
         return s.toString();
@@ -50,11 +55,15 @@ public final class Console {
     private static boolean whole = true;
 
     static void screen(byte[] b) throws IOException {
+        noTerminal();
         int end = b.length;
         while (end > 0 && b[end - 1] != '\n') end--;
         if (end > 0) { LINE.writeTo(OUT); LINE.reset(); OUT.write(b, 0, end); whole = true; }
         LINE.write(b, end, b.length - end);
         if (LINE.size() > 1000) { LINE.writeTo(OUT); LINE.reset(); whole = false; }     // the buffer of the C library would soon be full
+    }
+    private static void noTerminal() {
+        if (Run.terminal.open()) throw new CobolError("a statement for lines while a screen is shown");
     }
     /** Sends the finished lines out. */
     private static void flushLines() {
@@ -76,18 +85,21 @@ public final class Console {
     public static void display(CharSequence... v) { screen(String.join("", v) + "\n"); }
     public static void displayNoAdvancing(CharSequence... v) { screen(v); }
     public static void displayError(CharSequence... v) {
+        noTerminal();
         flushLines();
         write(ERR, String.join("", v) + "\n");
     }
 
     // -- ACCEPT
 
-    public static void accept(Ref r) {
+    /** False if the input ends before the end of the line. */
+    public static boolean accept(Ref r) {
         question();
         String s = readLine();
         if (s == null) s = " ";
         if (r.item() instanceof Num n && n.format.zoned() && s.length() > n.size) s = s.substring(0, n.size);
         r.putText(s);
+        return ended;
     }
 
     /** ACCEPT OMITTED: waits for the end of a line. */
@@ -99,6 +111,8 @@ public final class Console {
 
     public static String environment(CharSequence name) { return outside(System.getenv(Texts.trimRight(name))); }
 
+    public static boolean hasEnvironment(CharSequence name) { return System.getenv(Texts.trimRight(name)) != null; }
+
     /** A text given by the system: only ASCII is sure to be the same bytes in COBOL. A space if it is empty. */
     private static String outside(String s) {
         if (s == null || s.isEmpty()) return " ";
@@ -109,10 +123,11 @@ public final class Console {
     public static String commandLine() { return outside(String.join(" ", args)); }
     public static Dec argumentCount() { return Dec.of(args.length, 0); }
 
-    /** ACCEPT ... FROM ARGUMENT-VALUE: the next argument; without any, the field is unchanged. */
-    public static void acceptArgument(Ref r) {
+    /** ACCEPT ... FROM ARGUMENT-VALUE: the next argument; without any, the field is unchanged and the result is false. */
+    public static boolean acceptArgument(Ref r) {
         argument++;
         if (argument <= args.length) r.putText(args[argument - 1].isEmpty() ? "" : outside(args[argument - 1]));
+        return argument <= args.length;
     }
 
     /** DISPLAY n UPON ARGUMENT-NUMBER: the argument that the next ACCEPT ... FROM ARGUMENT-VALUE gives. */
@@ -174,9 +189,11 @@ public final class Console {
         if (!free && Run.ws.files.stream().anyMatch(CobolFile::isOpen)) throw new CobolError("shell command while a file is open");
         if (!whole) throw new CobolError("shell command in the middle of a long screen line");
         flushLines();
+        Run.terminal.leave();
         int code;
         try { code = new ProcessBuilder("/bin/sh", "-c", c).inheritIO().start().waitFor(); }
         catch (IOException | InterruptedException e) { throw new CobolError("shell command: " + e.getMessage()); }
+        Run.terminal.back();
         if (code > 128) throw new CobolError("shell command that a signal may have stopped");    // Java does not tell it from exit code 128 + n
         r.putEnd(256L * code);
     }

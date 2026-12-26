@@ -105,3 +105,31 @@ def test_file_of_another_kind(
     # THEN it stops, and the text is still there
     assert result.returncode == 77, result.stdout + result.stderr
     assert (tmp_path / "text").read_text(encoding="utf-8") == "a text\n"
+
+
+@pytest.mark.parametrize(
+    ("assign", "file"),
+    [
+        ("PRINTER", "PRINTER"),
+        ("PRINTER-1", "PRINTER-1"),
+        ("PRINT", "LPT1"),
+        ('PRINTER "u"', "u"),
+        ("PRINTER LIST", "LIST"),
+        ("EXTERNAL My-Sales", "Sales"),
+        ("EXTERNAL ST", "ST"),
+    ],
+)
+def test_file_of_a_device(cobolean: Command, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_python: Command, assign: str, file: str) -> None:
+    """A device before a name changes nothing. EXTERNAL gives the word after its last hyphen, even if a field has this name."""
+    # GIVEN a program that creates this file
+    source = tmp_path / "T.cbl"
+    source.write_text(PROGRAM.format(assign=assign, clause=""), encoding="utf-8")
+    translation = cobolean(source, "--free", "-o", tmp_path / "out")
+    assert translation.returncode == 0, translation.stdout + translation.stderr
+    # WHEN it runs in an empty folder
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    run_python(tmp_path / "out" / "t.py")
+    # THEN the file is that of the compiled COBOL program
+    assert [p.name for p in work.iterdir()] == [file]

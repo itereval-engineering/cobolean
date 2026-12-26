@@ -27,6 +27,7 @@ pub struct Ws {
     pub(crate) arg: usize,
     pub(crate) rand: Option<Rand>,
     pub(crate) outside: Option<Box<dyn crate::outside::Outside>>,
+    pub(crate) terminal: crate::terminal::Terminal,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,6 +55,7 @@ impl Ws {
             arg: 0,
             rand: None,
             outside: None,
+            terminal: crate::terminal::Terminal::new(),
             layout,
         };
         for f in data.files {

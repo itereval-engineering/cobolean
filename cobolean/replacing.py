@@ -52,7 +52,8 @@ class _Parts:
 
     def once(self, piece: str) -> str:
         """The piece with its new words; refused if one of them is a word to replace: it would be replaced a second time."""
-        if any(m.start() and piece[m.start() - 1] in ":()" or piece[m.end() : m.end() + 1] in (":", "(", ")") for m in self.old.finditer(piece)):
+        around = [(piece[m.start() - 1 : m.start()], piece[m.end() : m.end() + 1]) for m in self.old.finditer(piece)]
+        if any(":" in sides for sides in around):
             self.refuse("of marks that touch each other")  # the compilers do not cut `:A::B:` alike
         marked = self.old.sub(lambda m: f"\x01{self.new[m[0].lower()]}\x02", piece)
         made = {w.upper() for x in re.findall(r"[\w-]*(?:\x01[^\x02]*\x02[\w-]*)+", marked) for w in re.findall(r"[\w-]+", re.sub("[\x01\x02]", "", x))}

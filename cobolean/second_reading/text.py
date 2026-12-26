@@ -1,0 +1,243 @@
+"""The words of a source, read again from its characters: columns, comments, continuation, literals, pictures.
+
+The first reading cuts the source into lines, then matches patterns. This one goes through the characters once. A source with other
+directives than SOURCE FORMAT is not read twice: what they keep or leave out is not known here."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from functools import lru_cache
+
+from cobolean.source import Tok, Unsupported
+
+QUOTES = "\"'"
+SIGNS = ("**", ">=", "<=", "<>", "==", "(", ")", "=", "<", ">", "+", "-", "*", "/", ":", "&")
+DIRECTIVE = re.compile(r"(?:>>|\$)\s*([\w-]+)")
+#: paragraphs of the IDENTIFICATION DIVISION that hold comments
+ENTRIES = {"AUTHOR", "INSTALLATION", "DATE-WRITTEN", "DATE-COMPILED", "DATE-MODIFIED", "SECURITY", "REMARKS"}
+AFTER_ENTRIES = {"ENVIRONMENT", "DATA", "PROCEDURE", "CONFIGURATION", "INPUT-OUTPUT", "PROGRAM-ID"}
+
+Read = tuple[str, str, int, bool]  # (text, kind, line, a comma or a semicolon before it)
+
+
+class Unknown(Exception):
+    """A directive decides what the source says."""
+
+
+#: the characters that a word may have
+LETTERS = {chr(n) for n in range(256) if n >= 128 or chr(n).isalnum()} | {"_", "-"}
+SPACES = re.compile(r"\s*")
+
+
+def first_word(s: str) -> str:
+    found = re.match(r"\s*([A-Za-z-]+)", s)
+    return found[1].upper() if found else ""
+
+
+def useful_lines(text: str, free: bool) -> Iterator[tuple[int, str, bool]]:
+    """(number, its columns that count, whether it continues the line before)"""
+    debugging = not free and re.search(r"^.{6}[ dD].*\bDEBUGGING\s+MODE\b", text, re.I | re.M) is not None
+    entry = False
+    for n, raw in enumerate(text.split("\n"), 1):
+        line = raw.rstrip("\r").expandtabs(8)
+        start = line.lstrip()
+        if start.startswith(">>") or (start.startswith("$") if free else line[6:7] == "$" or line[7:].lstrip().startswith(">>")):
+            raise Unknown
+        mark = " " if free else line[6:7]
+        if start.startswith("*>") or free and line[:1] == "*" or mark in ("*", "/", "") or mark in "dD" and not debugging:
+            continue
+        body = line if free else line[7:72]
+        word = first_word(body)
+        if word in ENTRIES and body.lstrip()[len(word) :].lstrip().startswith("."):
+            entry = True
+        elif entry:
+            entry = word not in AFTER_ENTRIES if free else not body[:4].strip()
+        if not entry:
+            yield n, body, mark == "-"
+
+
+class Characters:
+    """Cuts the characters into words."""
+
+    def __init__(self, text: str, free: bool, comma: bool) -> None:
+        self.lines, self.free = list(useful_lines(text, free)), free
+        self.point = "," if comma else "."
+        self.k, self.i, self.line = 0, 0, ""
+        self.found: list[Read] = []
+        self.spaced = False
+        self.sql: list[str] = []  # the texts of EXEC SQL
+
+    def rest(self) -> str:
+        return self.line[self.i :]
+
+    def give(self, text: str, kind: str, line: int = 0) -> None:
+        self.found.append((text, kind, line or self.lines[self.k][0], self.spaced))
+        self.spaced = False
+
+    def next_line(self) -> None:
+        if self.k + 1 >= len(self.lines):
+            raise Unknown
+        self.k, self.i = self.k + 1, 0
+        self.line = self.lines[self.k][1]
+
+    def last(self) -> str:
+        return self.found[-1][0] if self.found and self.found[-1][1] == "word" else ""
+
+    def read(self) -> list[Read]:
+        while self.k < len(self.lines):
+            if self.i == 0:
+                self.line = self.lines[self.k][1]
+            if self.i == 0 and self.lines[self.k][2] and self.found:
+                self.i = len(self.line) - len(self.line.lstrip())
+                self.word_goes_on()
+            while (start := SPACES.match(self.line, self.i).end()) < len(self.line):  # ty: ignore[missing-union-attribute]
+                self.i = start
+                self.one()
+            self.k, self.i = self.k + 1, 0
+        return self.found
+
+    def word_goes_on(self) -> None:
+        """A continuation line that no literal needs: its first word is the end of the last one."""
+        text, kind, line, spaced = self.found[-1]
+        if kind == "word" and self.rest()[:1] in LETTERS:
+            self.found[-1] = text + self.run().upper(), kind, line, spaced
+
+    def run(self) -> str:
+        """The characters of a word that follow."""
+        line, start = self.line, self.i
+        while self.i < len(line) and line[self.i] in LETTERS:
+            self.i += 1
+        return line[start : self.i]
+
+    def digits(self) -> str:
+        line, start = self.line, self.i
+        while line[self.i : self.i + 1].isdigit():
+            self.i += 1
+        return line[start : self.i]
+
+    def one(self) -> None:
+        """A word, a sign, or a separator."""
+        c, after = self.line[self.i], self.line[self.i + 1 : self.i + 2]
+        if c == "*" and after == ">":
+            self.i = len(self.line)
+        elif self.last() in ("PIC", "PICTURE"):
+            self.picture()
+        elif c in QUOTES:
+            self.literal("", c)
+        elif c.upper() in "XZNHB" and after and after in QUOTES:
+            self.i += 1
+            self.literal(c.upper(), after)
+        elif c == self.point and after.isdigit():
+            self.i += 1
+            self.give("." + self.digits(), "num")
+        elif c in ",;":
+            self.i += 1
+            self.spaced = True
+        elif c == ".":
+            self.i += 1
+            self.give(".", "dot")
+        elif c in LETTERS and c != "-":
+            self.word()
+        else:
+            self.sign()
+
+    def word(self) -> None:
+        text = self.run()
+        after = self.rest()[1:2]
+        if text.isdigit() and self.rest()[:1] == self.point and after.isdigit():
+            self.i += 1
+            text = f"{text}.{self.digits()}"
+        self.give(text.upper(), "num" if text.replace(".", "").isdigit() else "word")
+        if self.last() == "SQL" and len(self.found) > 1 and self.found[-2][0] in ("EXEC", "EXECUTE"):
+            self.statement_of_sql()
+
+    def statement_of_sql(self) -> None:
+        """Up to END-EXEC, that the first reading keeps as one word."""
+        line = self.lines[self.k][0]
+        asked = ""
+        while not (m := re.search(r"\bEND-EXEC\b", self.rest(), re.I)):
+            asked += self.rest() + "\n"
+            self.next_line()
+        self.sql.append(asked + self.rest()[: m.start()])
+        self.i += m.start()
+        self.give("", "sql", line)
+
+    def sign(self) -> None:
+        s = next((x for x in SIGNS if self.rest().startswith(x)), "")
+        if s == ">=" and self.rest().startswith(">=="):
+            s = ">"
+        if not s:
+            raise Unknown
+        if s == "-" and self.found and self.found[-1][1] == "str" and not self.line[: self.i].endswith(" ") and self.i:
+            s = "&"  # GnuCOBOL joins two literals with a hyphen that touches the first one
+        self.i += 1 if s == "&" else len(s)
+        self.give(s, "op")
+
+    def picture(self) -> None:
+        """Up to a space; the period, the comma or the semicolon at the end is a separator."""
+        text = re.split(r"\s|==", self.rest(), maxsplit=1)[0]
+        self.i += len(text)
+        if text.upper() == "IS":
+            return
+        body = text[:-1] if text[-1:] in (".", ",", ";") else text
+        self.give(body.upper(), "pic")
+        if text.endswith("."):
+            self.give(".", "dot")
+
+    def literal(self, prefix: str, quote: str) -> None:
+        """Up to the closing quote, on the next lines too; a doubled quote is one character."""
+        self.i += 1
+        text = ""
+        while True:
+            end = self.line.find(quote, self.i)
+            if end >= 0:
+                text += self.line[self.i : end]
+                self.i = end + 1
+                if self.rest()[:1] != quote:
+                    break
+                text += quote
+                self.i += 1
+                continue
+            text += self.rest() if self.free else self.rest() + " " * (65 - len(self.line))
+            self.next_line()
+            if not self.lines[self.k][2] or not self.line.lstrip().startswith(quote):
+                raise Unknown
+            self.i = self.line.index(quote) + 1
+        self.give(*valued(prefix, text))
+
+
+@lru_cache(maxsize=256)
+def reading(text: str, free: bool, comma: bool) -> Characters:
+    """The words of a text, read once for all those who ask for them."""
+    found = Characters(text, free, comma)
+    found.read()
+    return found
+
+
+def valued(prefix: str, text: str) -> tuple[str, str]:
+    if prefix == "H":
+        return str(int(text, 16)), "num"
+    if prefix == "X":
+        text = bytes.fromhex(text).decode("latin-1")
+    return (text + "\0" * (prefix == "Z") or " "), "str"
+
+
+def confirmed(toks: list[Tok], text: str, free: bool, comma: bool) -> list[Tok]:
+    """The words of the first reading, or a refusal if the second one does not find the same."""
+    try:
+        words = reading(text, free, comma).found
+    except (Unknown, ValueError):
+        return toks
+    found = [("" if t.kind == "sql" else t.text, t.kind, t.line, t.before == ",") for t in toks]
+    for mine, theirs in zip([*words, ("the end", "", 0, False)], [*found, ("the end", "", 0, False)], strict=False):
+        if mine != theirs:
+            raise Unsupported("two readings differ", theirs[2] or mine[2], f"{mine[0]} in one reading, {theirs[0]} in the other")
+    if comma != with_comma([x[0] for x in words]) and "DIVISION" in [x[0] for x in words]:
+        raise Unsupported("two readings differ", 0, "DECIMAL-POINT IS COMMA")
+    return toks
+
+
+def with_comma(words: list[str]) -> bool:
+    k = words.index("DECIMAL-POINT") if "DECIMAL-POINT" in words else len(words)
+    return "COMMA" in words[k + 1 : k + 3]

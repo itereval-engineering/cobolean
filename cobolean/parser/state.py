@@ -14,18 +14,24 @@ from cobolean.parser.model import PYRES, Item, Program, ksize
 from cobolean.source import Tok, Unsupported
 
 
-def outside_compute(method: Callable) -> Callable:
-    """The constants that `method` reads are not those of the COMPUTE around it."""
+def reads_constants(computing: bool) -> Callable:
+    """Does `method` read constants that GnuCOBOL computes as it computes fields?"""
 
-    @wraps(method)
-    def call(self, *args):
-        outer, self.computing = self.computing, False
-        try:
-            return method(self, *args)
-        finally:
-            self.computing = outer
+    def decorator(method: Callable) -> Callable:
+        @wraps(method)
+        def call(self, *args):
+            outer, self.computing = self.computing, computing
+            try:
+                return method(self, *args)
+            finally:
+                self.computing = outer
 
-    return call
+        return call
+
+    return decorator
+
+
+outside_compute, like_compute = reads_constants(False), reads_constants(True)
 
 
 class ParserState(Outside):
@@ -69,7 +75,9 @@ class ParserState(Outside):
         self.exchanges = False  # the program has EXEC SQL or EXEC CICS
         self.addressed = 0  # line of the first statement that takes an address
         self.starts = 0  # the START statements read so far
+        self.no_way_out = -1  # the token after the last EXIT alone or GO TO ... DEPENDING ON
         self.nulls: list[Item] = []  # the items with VALUE NULL
+        self.zeros: list[Item] = []  # the numbers with SIGN SEPARATE that redefine an item
         if self.ibm:
             self.start_cics()
 
@@ -140,6 +148,14 @@ class ParserState(Outside):
         pool.add(n)
         return n
 
+    def filler_name(self, start: str = "filler") -> str:
+        """A name for a field that has none. The program may have a FILLER-2 of its own."""
+        self.app.filler += 1
+        while f"{start}_{self.app.filler}" in self.names:
+            self.app.filler += 1
+        self.names.add(f"{start}_{self.app.filler}")
+        return f"{start}_{self.app.filler}"
+
     def hidden(self, cob: str, kind: tuple, value: tuple | None = None) -> Item:
         """A field that the program does not declare."""
         it = Item(77, cob, self.pyname(cob, self.names), kind, section="INDEX")
@@ -148,10 +164,16 @@ class ParserState(Outside):
         self.p.all.append(it)
         return it
 
+    def after_periods(self) -> str:
+        """The next word. GnuCOBOL ignores a second period after an entry."""
+        while not self.ibm and self.up() == "." and self.i + 1 < len(self.t):
+            self.i += 1
+        return self.up()
+
     def sort_return(self) -> None:
         """SORT-RETURN stays 0: the errors that give 16 stop the model."""
-        if "SORT-RETURN" not in self.p.by and not self.ibm:
-            self.p.by["SORT-RETURN"] = [self.hidden("SORT-RETURN", ("num", 9, 0, True, "index"), ("num", 0, 0))]
+        if "SORT-RETURN" not in self.p.by:
+            self.p.by["SORT-RETURN"] = [self.hidden("SORT-RETURN", ("num", 4, 0, True, "zcomp") if self.ibm else ("num", 9, 0, True, "index"), ("num", 0, 0))]
 
     def rc(self) -> Item:
         """RETURN-CODE (contained programs share it)."""

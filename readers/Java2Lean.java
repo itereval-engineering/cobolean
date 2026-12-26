@@ -21,22 +21,22 @@ public final class Java2Lean {
     static final Map<String, List<String>> USAGE = Map.of("", List.of("disp", "zdisp"), "leading", List.of("lead", "zlead"),
         "separateTrailing", List.of("sepT", "sepT"), "separateLeading", List.of("sepL", "sepL"), "comp", List.of("comp", "zcomp"),
         "comp3", List.of("comp3", "zcomp3"), "comp5", List.of("comp5", "zcomp5"), "index", List.of("index", "index"));
-    static final Set<String> LIBRARY = Set.of("Control", "Numbers", "Texts", "Dates", "Console", "Files", "Sorts", "Ibm", "Outside");
+    static final Set<String> LIBRARY = Set.of("Control", "Numbers", "Texts", "Dates", "Console", "Files", "Sorts", "Ibm", "Outside", "Routines");
     /** The functions that change something, and those that only give a value. */
     static final Set<String> EFFECTS = names("""
         bind unbind initialize reset callExternal callUnknown draw stringInto stringIntoPart unstring inspectTally
         inspectReplace inspectReplacePart inspectConvert inspectConvertPart display displayNoAdvancing
-        displayError accept acceptOmitted acceptArgument argumentPosition sleep runCommand openInput openOutput openExtend
+        displayError accept hasEnvironment acceptOmitted acceptArgument argumentPosition sleep runCommand systemRoutine openInput openOutput openExtend
         openIo close closeLock closeNoRewind closeUnit read readAtEnd readPrevious readKey start write writeOr
-        writeAfter writeBefore rewrite delete fileError severalFiles sortBegin release sortFile returnRecord
+        writeAfter writeBefore rewrite delete fileError severalFiles sortBegin release sortFile sortOrdered returnRecord
         sortUsing sortGiving sortEnd sortTable acceptRaw pastEnd exchange
         """);
     static final Set<String> PURE = names("""
-        div power remainder fmax fmin floor intpart fabs fmod frem sqrt drawn asPicture asPictureRounded roundTo within isNumericField compare part overlay
+        div power remainder fmax fmin floor intpart fabs fmod frem sqrt drawn asPicture asPictureRounded roundTo within wholeWithin isNumericField moved compare part overlay
         upper lower reverse trim trimLeft trimRight length ord char_ concatenate isNumeric isAlpha isUpper
-        isLower isClass editText textToNum unedit numval numvalC numvalCError testNumval testDate integerOfDate integerOfDay
+        isLower isClass editText textToNum unedit uneditAs numval numvalC numvalCError testNumval testDate integerOfDate integerOfDay
         dateOfInteger clock currentDate environment commandLine argumentCount atEnd invalidKey failed openedAs
-        quotient cut compareEbcdic ordEbcdic charEbcdic
+        quotient cut floatError settled certain positiveRoot compareEbcdic ordEbcdic charEbcdic
         """);
     static final Set<String> CONTROL = names("""
         perform call goTo goBack stopRun fits forever times para run dec all by byAll into counting replacing ascending descending program main
@@ -152,7 +152,7 @@ public final class Java2Lean {
                 case "counting" -> { need(f.equals("inspectTally") && b.size() == 5, g, x); for (Tree y : b) r.add(expr(y)); }
                 case "replacing" -> { need(f.startsWith("inspectReplace") && b.size() == 5, g, x); for (Tree y : b) r.add(expr(y)); }
                 case "ascending", "descending" -> {
-                    need(f.equals("sortFile") || f.equals("sortTable"), g, x);
+                    need(f.equals("sortFile") || f.equals("sortOrdered") || f.equals("sortTable"), g, x);
                     need(b.size() == 1, g, x);
                     r.add("(.str " + ls(g.equals("ascending") ? "asc" : "desc") + ")"); r.add(expr(b.get(0)));
                 }

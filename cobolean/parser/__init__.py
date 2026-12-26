@@ -1,12 +1,13 @@
 """COBOL tokens -> resolved tree (see Cobol/Semantics.lean for the meaning of each node).
 
-TRUSTED. It resolves names, chooses the conversion of each MOVE from the declared types, and
+TRUSTED, but not alone: `cobolean/second_reading` reads the same words and must agree. It resolves names, chooses the conversion of each MOVE from the declared types, and
 expands abbreviations (EVALUATE, 88 levels, VARYING, abbreviated conditions, INITIALIZE...).
 Anything it does not know raises `Unsupported(tag)`; `Program.issues` keeps ALL of them, so
 that blocking constructs can be ranked.
 """
 
 from cobolean.parser.application import App
+from cobolean.parser.c_library import in_c_library
 from cobolean.parser.final_checks import whole
 from cobolean.parser.model import (
     ENDS,
@@ -41,7 +42,6 @@ from cobolean.parser.trees import (
     falls_through,
     flat,
     has_load,
-    in_c_library,
     it_parent,
     lit_as_value,
     literal,

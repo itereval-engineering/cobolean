@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from cobolean.ibm_functions import whole_range
+from cobolean.ibm_floating import decimal_exponent, has_division
+from cobolean.ibm_functions import INTEGERS, guarded, is_whole, whole_range
 from cobolean.source import Unsupported
 
 if TYPE_CHECKING:
@@ -20,8 +21,6 @@ if TYPE_CHECKING:
 
 USAGE = {"lead": "zlead", "comp3": "zcomp3", "comp": "zcomp", "comp5": "zcomp5"}
 HIGH = b"\xff".decode("cp037").encode("latin-1").decode("latin-1")  # the character of the EBCDIC byte FF
-#: numeric functions with an integer result of at most 9 digits
-INTEGERS = {"length", "ord_", "integer_of_date", "date_of_integer", "test_date", "test_numval", "numval_c_error", "argument_count"}
 
 
 #: compiler options without effect on what a program of the model computes, or whose default is the one modelled
@@ -73,7 +72,6 @@ class Ibm:
     # choice (0.01, 01.5 and .01 differ): a result that depends on it is refused.
     literals: str = "written"
     quote: str = ""  # what QUOTE means: '"' (option QUOTE), "'" (APOST), "" if nothing says it
-    whole: int = 18  # integer digits of FUNCTION INTEGER and INTEGER-PART: no source says how many
 
     @staticmethod
     def hexadecimal(text: str) -> str:
@@ -135,12 +133,16 @@ class Ibm:
     def arithmetic(self, e: tuple, scales: list[int], items: dict[str, Item], line: int) -> tuple:
         """`e` with the decimals that IBM drops on the way. `scales`: decimals needed by the final
         results (one more if ROUNDED); `items`: name -> item."""
-        if e[0] in ("num", "load"):
+        if e[0] in ("num", "load") or e[:2] in (("prim", "settled"), ("prim", "certain")):
             return e
+        if decimal_exponent(e, items):
+            raise Unsupported("exponentiation (IBM)", line)
         if e[0] == "prim" and e[1] not in INTEGERS and not any(x[0] not in ("num", "load", "str", "prim") for x in e[2]):
             return e  # a function alone, not inside an expression
-        if has(e, "prim") and whole_range(e, items):
-            return e
+        if has(e, "prim"):
+            checked = guarded(e, items)
+            if whole_range(checked, items):
+                return e if whole_range(e, items) else checked
         inside, outside = [], []
         self._decimals(e, items, line, outside, inside, False)
         dmax = max([0, *scales, *outside])
@@ -149,9 +151,13 @@ class Ibm:
         r = self._node(e, dmax, items, line)[0]
         if not self.guess and any(replace(self, literals=x)._node(e, dmax, items, line)[0] != r for x in ("value", "one")):
             raise Unsupported("literal whose zeros could count as digits (IBM)", line)
-        if self.whole > 1 and replace(self, whole=1)._node(e, dmax, items, line)[0] != r:
-            raise Unsupported("function inside an expression (IBM)", line)
         return r
+
+    def compared(self, x: tuple, y: tuple, items: dict[str, Item], line: int) -> tuple[tuple, tuple]:
+        """The two numbers of a condition."""
+        if has(x, "div") or has(y, "div"):
+            raise Unsupported("division in a condition (IBM)", line)
+        return self.arithmetic(x, [], items, line), self.arithmetic(y, [], items, line)
 
     def spelling_matters(self, e: tuple, scales: list[int], items: dict[str, Item], line: int) -> bool:
         """Does the result depend on how the digits of the literals are counted?"""
@@ -186,9 +192,27 @@ class Ibm:
             return 9, 0
         if e[0] == "prim" and e[1] in ("fmod", "frem") and e[2][1][0] in ("num", "load"):
             return self._leaf(e[2][1], items, line)[0], 0
-        if e[0] == "prim" and e[1] in ("floor", "intpart") and e[2][0][0] in ("num", "load"):
-            return self.whole, 0
+        if e[0] == "prim" and e[1] in ("floor", "intpart", "fabs", "fmax", "fmin") and not has_division(e):
+            return self._mixed(e, items, line)
         raise Unsupported("function inside an expression (IBM)", line)
+
+    def _mixed(self, e: tuple, items: dict[str, Item], line: int) -> tuple[int, int]:
+        """The functions whose digits IBM gives (Programming Guide, "Intrinsic functions evaluated in fixed-point arithmetic")."""
+        found = []
+        for x in e[2]:
+            value, i, d = self._node(x, self.carried, items, line)
+            if value != x:
+                raise Unsupported("function inside an expression (IBM)", line)  # its argument is cut
+            found.append((i, d))
+        i, d = max(i for i, _ in found), max(d for _, d in found)
+        return {"floor": (i + 1, 0), "intpart": (i, 0)}.get(e[1], (i, d))
+
+    def _power(self, a: tuple, n: tuple, dmax: int, line: int) -> tuple[tuple, int, int]:
+        """A power of whole numbers whose exponent is known at the run only: IBM multiplies, with `dmax` decimals. Exact."""
+        top = self.carried - dmax
+        if top < 1:
+            raise Unsupported("exponentiation (IBM)", line)
+        return ("prim", "within", (("pow", a, n), ("num", top, 0))), top, dmax
 
     def _node(self, e: tuple, dmax: int, items: dict[str, Item], line: int) -> tuple[tuple, int, int]:
         k = e[0]
@@ -200,6 +224,8 @@ class Ibm:
         a, i1, d1 = self._node(e[1], dmax, items, line)
         if k == "pow":
             n = e[2]
+            if n[0] != "num" and is_whole(a, items) and is_whole(n, items):
+                return self._power(a, n, dmax, line)
             if n[0] != "num" or n[2] or not 1 <= n[1] <= 30 or (i1 + d1) * n[1] > self.carried:
                 raise Unsupported("exponentiation (IBM)", line)
             return ("pow", a, n), i1 * n[1], d1 * n[1]
@@ -234,13 +260,16 @@ def is_text(e: tuple) -> bool:
 
 def dialect(prog: Program) -> None:
     """The rest of the tree: order of characters, HIGH-VALUES, DISPLAY and ACCEPT."""
-    accepted, unedited = set(), set()
 
-    def go(x):
+    def go(x, bounded=False):  # `bounded`: inside a calculation in floating point whose error is known
         if isinstance(x, list):
             return [go(y) for y in x]
         if not isinstance(x, tuple) or not x:
             return x
+        if x[:2] in (("prim", "settled"), ("prim", "certain")):
+            return (*x[:2], tuple(go(y, True) for y in x[2]))
+        if x[:2] == ("prim", "positive_root") and not bounded:
+            raise Unsupported("FUNCTION SQRT outside a calculation or a MOVE (IBM)")
         if x == ("fill", "\xff"):
             return ("fill", prog.ibm.high)
         if x[:2] == ("load", "show"):
@@ -253,12 +282,9 @@ def dialect(prog: Program) -> None:
             raise Unsupported("MAX/MIN of texts (IBM)")
         if x[:2] == ("eff", "reset"):
             raise Unsupported("fields without VALUE in a second call (IBM)")
-        if x[:2] == ("prim", "unedit"):
-            unedited.update(y[2] for y in x[2] if y[0] == "load")
         if x[:2] == ("eff", "accept"):
-            accepted.update(y[2] for y in x[2] if y[0] == "load")
             return ("eff", "accept_raw", x[2])
-        return tuple(go(y) for y in x)
+        return tuple(go(y, bounded) for y in x)
 
     def items(xs):
         for it in xs:
@@ -268,7 +294,5 @@ def dialect(prog: Program) -> None:
     try:
         prog.paras = [(n, c, go(b)) for n, c, b in prog.paras]
         items(prog.items + prog.linkage)
-        if accepted & unedited:
-            raise Unsupported("ACCEPT of an edited field used as a number (IBM)")
     except Unsupported as e:
         prog.issue(e)

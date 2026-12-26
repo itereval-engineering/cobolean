@@ -50,7 +50,7 @@ Equivalence proved by Lean.
 
 The compiled model is kept in `~/.cache/cobolean`, so the next proofs of small programs take seconds.
 
-Run this first proof alone, and wait for its end before you start others. Two first proofs at the same time compile the same model and can get in each other's way: one of them may then stop with exit code 3, not proved. Run it again.
+Several first proofs can start together: only one compiles the model, and the others wait for it.
 
 If something goes wrong, the exit code says what happened:
 

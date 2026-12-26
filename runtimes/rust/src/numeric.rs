@@ -39,10 +39,48 @@ pub fn quotient(a: impl Into<Dec>, b: impl Into<Dec>, decimals: impl Into<Dec>) 
 pub fn cut(a: impl Into<Dec>, whole: impl Into<Dec>, decimals: impl Into<Dec>) -> Out {
     let (i, d) = (small(whole)?, small(decimals)?);
     let v = a.into().to_scale(d);
-    if v.big().magnitude() >= big10(i + d).magnitude() {
+    if !v.below(i) {
         return bad("intermediate result too large");
     }
     Ok(v)
+}
+
+/// IBM: how far the floating-point number that stands for `a` can be from it. None for a small whole number, which it holds exactly.
+pub fn float_error(a: impl Into<Dec>, digits: impl Into<Dec>) -> Out {
+    let (a, digits) = (a.into(), small(digits)?);
+    if (a.is_integer() || a.to_scale(0) == a) && a.below(digits + 2) {
+        return int(0);
+    }
+    let positive = if a.sign() < 0 { -a } else { a };
+    Ok(Dec::from_big(positive.big(), positive.scale() + digits))
+}
+
+/// IBM: the floating-point result `a`, known within `error`, rounded to `scale` decimals as it is stored.
+pub fn settled(a: impl Into<Dec>, error: impl Into<Dec>, scale: impl Into<Dec>) -> Out {
+    let (a, error, scale) = (a.into(), error.into(), small(scale)?);
+    let low = (a.clone() - error.clone()).rounded(scale);
+    if error.sign() < 0 || low != (a + error).rounded(scale) {
+        return bad("floating-point result too close to the middle of two values of the field");
+    }
+    Ok(low)
+}
+
+/// IBM: the floating-point result `a`, known within `error`, whose sign must be sure.
+pub fn certain(a: impl Into<Dec>, error: impl Into<Dec>) -> Out {
+    let (a, error) = (a.into(), error.into());
+    if !error.is_zero() && fabs(a.clone())? <= error {
+        return bad("floating-point result too close to zero");
+    }
+    Ok(a)
+}
+
+/// IBM: FUNCTION SQRT, whose argument cannot be negative.
+pub fn positive_root(a: impl Into<Dec>) -> Out {
+    let a = a.into();
+    if a.sign() < 0 {
+        return bad("square root of a negative number");
+    }
+    numbers::sqrt(a)
 }
 
 /// What GnuCOBOL keeps of a computed value before it edits it: the digits that the compiler counts in the PICTURE.
@@ -59,10 +97,23 @@ pub fn as_picture_rounded(a: impl Into<Dec>, digits: impl Into<Dec>, decimals: i
 /// `a`, which must have at most `digits` digits before the point.
 pub fn within(a: impl Into<Dec>, digits: impl Into<Dec>) -> Out {
     let (a, digits) = (a.into(), small(digits)?);
-    if a.big().magnitude() >= big10(digits + a.scale()).magnitude() {
-        return bad("packed field over its PICTURE");
+    if !a.below(digits) {
+        return bad(
+            "number over its PICTURE, or not translated: a key of 0 in a RELATIVE file, a text not made of digits for a PICTURE with P",
+        );
     }
     Ok(a)
+}
+
+/// `a`, which must be a whole number of at most `digits` digits, and not below zero unless `negative` is 1.
+pub fn whole_within(a: impl Into<Dec>, digits: impl Into<Dec>, negative: impl Into<Dec>) -> Out {
+    let (a, digits, negative) = (a.into(), small(digits)?, small(negative)?);
+    let one = big10(a.scale());
+    let whole = a.big() / &one;
+    if &whole * &one != a.big() || whole.magnitude() >= big10(digits).magnitude() || negative == 0 && whole < BigInt::ZERO {
+        return bad("number that the calculation of IBM could round");
+    }
+    Ok(Dec::from_big(whole, 0))
 }
 
 /// ROUNDED MODE: `a` with at most `scale` decimals; `mode`: `b"even"`, `b"near-zero"`, `b"away"`, `b"up"` or `b"down"`.

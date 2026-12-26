@@ -1,6 +1,6 @@
 """Runtime of Python programs translated from COBOL. GnuCOBOL 3.1.2 is the reference of their behaviour.
 
-TRUSTED: modelled in Lean by Cobol/Runtime.lean and tested against GnuCOBOL (tests/).
+TRUSTED, except the calculations proved in lean/Library: modelled by Cobol/Runtime.lean, tested against GnuCOBOL (tests/).
 Programs only use native Python for control flow, `+ - *`, comparisons and and/or/not;
 everything about COBOL storage (PICTURE, groups, REDEFINES, files) lives here.
 """
@@ -443,23 +443,7 @@ class Storage:
             t = _edited(k.pic, k.bwz, k.comma, self._ibm)(n, s)
             self._mem[off : off + k.size] = t.encode("latin-1")
             return
-        neg = n < 0
-        if mode in ("rounded", "checked_rounded"):
-            n, s = _round(n, s, k.scale)
-        n = n * 10 ** (k.scale - s) if s <= k.scale else _tdiv(n, 10 ** (s - k.scale))
-        if mode in ("checked", "checked_rounded") and not _fits(k, n):
-            raise SizeError()
-        if (
-            neg
-            and k.signed
-            and k.usage not in ("comp", "comp5", "index", "zcomp", "zcomp5")
-            and abs(n) % 10**k.digits == 0
-            and (mode == "value" or mode == "rounded" and n)
-        ):
-            raise CobolError("negative zero")
-        if k.usage == "comp" and mode == "value" and abs(n) >= 2**64:
-            raise CobolError("binary overflow")
-        self._mem[off : off + k.size] = _put_num(k, n)
+        self._mem[off : off + k.size] = _put_num(k, _kept(k, n, s, mode))
 
 
 def _view(mode):
@@ -605,10 +589,25 @@ def _get_num(k, b):
         if 0x70 <= b[i] <= 0x79:
             neg = True
             b[i] -= 0x40
-    for c in b:
-        if not 48 <= c <= 57:
-            raise CobolError("invalid digits")
+    if not b.isdigit():
+        raise CobolError("invalid digits")
     return -int(b) if neg else int(b)
+
+
+def _kept(k, n, s, mode):
+    """The whole number that a statement stores in the number `k` for n / 10**s."""
+    neg = n < 0
+    if mode in ("rounded", "checked_rounded"):
+        n, s = _round(n, s, k.scale)
+    n = n * 10 ** (k.scale - s) if s <= k.scale else _tdiv(n, 10 ** (s - k.scale))
+    if mode in ("checked", "checked_rounded") and not _fits(k, n):
+        raise SizeError()
+    lost = neg and k.signed and k.usage not in ("comp", "comp5", "index", "zcomp", "zcomp5") and abs(n) % 10**k.digits == 0
+    if lost and (mode == "value" or mode == "rounded" and n):
+        raise CobolError("negative zero")
+    if k.usage == "comp" and mode == "value" and abs(n) >= 2**64:
+        raise CobolError("binary overflow")
+    return n
 
 
 def _put_num(k, n):
@@ -694,7 +693,8 @@ def _value_of(k):
         def whole(b):
             if b.isdigit():
                 return Decimal(b.decode() + exponent) if exponent else int(b)
-            if (last := lasts.get(b[-1])) and (size == 1 or b[:-1].isdigit()):
+            last = lasts.get(b[-1])
+            if last and (size == 1 or b[:-1].isdigit()):
                 return last[0] * (int(b[:-1] or b"0") * 10 + last[1])
             return _get_num(k, b)
 
@@ -712,7 +712,7 @@ def _value_of(k):
 
 def _binary_writer(k, mem, last, slow, home):
     size = k.size
-    order, room = ("big", 10**k.digits) if k.usage == "comp" else ("little", 2 ** (8 * size - k.signed))
+    order, room = "big" if k.usage == "comp" else "little", 10**k.digits if k.usage == "comp" else 2 ** (8 * size - k.signed)
 
     def store(_, v, off=home):
         if type(v) is int and 0 <= v < room:
@@ -1250,8 +1250,50 @@ def within(a, digits):
     """`a`, which must have at most `digits` digits before the point."""
     n, s = _num(a)
     if abs(n) >= 10 ** (digits + s):
-        raise CobolError("packed field over its PICTURE")
+        raise CobolError("number over its PICTURE, or not translated: a key of 0 in a RELATIVE file, a text not made of digits for a PICTURE with P")
     return a
+
+
+def whole_within(a, digits, negative):
+    """`a`, which must be a whole number of at most `digits` digits, and not below zero unless `negative` is 1."""
+    n, s = _num(a)
+    whole, rest = divmod(n, 10**s)
+    if rest or abs(whole) >= 10**digits or whole < 0 and not negative:
+        raise CobolError("number that the calculation of IBM could round")
+    return whole
+
+
+def float_error(a, digits):
+    """IBM: how far the floating-point number that stands for `a` can be from it: 0 for a small whole number, which it holds exactly."""
+    n, s = _num(a)
+    if n % 10**s == 0 and abs(n) < 10 ** (s + digits + 2):
+        return 0
+    return _dec(abs(n), s + digits)
+
+
+def settled(a, error, scale):
+    """IBM: the floating-point result `a`, known within `error`, rounded to `scale` decimals as it is stored."""
+    (n, s), (e, t) = _num(a), _num(error)
+    u = max(s, t, scale)
+    n, e, unit = n * 10 ** (u - s), e * 10 ** (u - t), 10 ** (u - scale)
+    low, high = (_near(abs(x), unit) * (-1 if x < 0 else 1) for x in (n - e, n + e))
+    if e < 0 or low != high:
+        raise CobolError("floating-point result too close to the middle of two values of the field")
+    return _dec(low, scale)
+
+
+def certain(a, error):
+    """IBM: the floating-point result `a`, known within `error`, whose sign must be sure."""
+    if _cmpdec(error, 0) != 0 and _cmpdec(fabs(a), error) <= 0:
+        raise CobolError("floating-point result too close to zero")
+    return a
+
+
+def positive_root(a):
+    """IBM: FUNCTION SQRT, whose argument cannot be negative."""
+    if _num(a)[0] < 0:
+        raise CobolError("square root of a negative number")
+    return sqrt(a)
 
 
 def fabs(a):
@@ -1472,6 +1514,17 @@ def unedit(s):
     return v
 
 
+def unedit_as(s, pic, bwz):
+    """The number of an edited field whose picture is `pic`. IBM describes no result for a text that this picture cannot give."""
+    v = unedit(s)
+    if "V" in pic:
+        n, d = _num(v)
+        v = _dec(n, d + _places_ibm(pic)[1])
+    if W.ws._ibm and _edited(pic, bool(bwz), W.ws._comma, True)(*_num(v)) != s:
+        raise CobolError("text that is not of the PICTURE of its edited field")
+    return v
+
+
 DIGITS_MAX = 38
 
 
@@ -1682,6 +1735,30 @@ def is_numeric_field(loc):
         return False
 
 
+def _minus_zero(k):
+    """Zero with a minus sign, which no calculation gives; none in a binary field."""
+    zeros = b"0" * (k.size - 1)
+    return {"disp": zeros + b"p", "lead": b"p" + zeros, "sepT": zeros + b"-", "sepL": b"-" + zeros, "comp3": bytes(k.size - 1) + b"\r"}.get(k.usage)
+
+
+def moved(source, target):
+    """The bytes of `target` after a MOVE from `source`: two numbers with a sign, DISPLAY or COMP-3.
+
+    GnuCOBOL copies the sign apart from the digits, so that a zero can keep a minus. Between two COMP-3 of
+    other sizes it looks at the number instead, once its decimals are cut."""
+    k, a = target.info.kind, source.info.kind
+    if not (isinstance(k, Num) and isinstance(a, Num) and k.signed and a.signed):
+        raise CobolError("numbers with a sign expected")
+    b = bytes(W.ws._mem[source.off : source.off + a.size])
+    n = _get_num(a, b)
+    minus = n < 0 or b == _minus_zero(a)
+    n = n * 10 ** (k.scale - a.scale) if k.scale >= a.scale else _tdiv(n, 10 ** (a.scale - k.scale))
+    if k.usage == a.usage == "comp3" and (k.digits, k.scale) != (a.digits, a.scale):
+        minus = n < 0
+    kept = _minus_zero(k) if minus and n % 10**k.digits == 0 else None
+    return (kept or _put_num(k, n)).decode("latin-1")
+
+
 def _now():
     """The clock is read once: a run sees a single instant."""
     if W.now is None:
@@ -1705,6 +1782,10 @@ def environment(name):
     return os.environ.get(name.rstrip(" ")) or " "
 
 
+def has_environment(name):
+    return name.rstrip(" ") in os.environ
+
+
 def command_line():
     return " ".join(sys.argv[1:]) or " "
 
@@ -1714,10 +1795,11 @@ def argument_count():
 
 
 def accept_argument(loc):
-    """ACCEPT ... FROM ARGUMENT-VALUE: the next argument; without any, the field is unchanged."""
+    """ACCEPT ... FROM ARGUMENT-VALUE: the next argument; without any, the field is unchanged and the result is false."""
     W.arg += 1
     if W.arg < len(sys.argv):
         _put_text(loc, sys.argv[W.arg])
+    return W.arg < len(sys.argv)
 
 
 def argument_position(n):
@@ -1813,6 +1895,55 @@ def run_command(loc, command):
     _put_end(loc, os.system(c.encode("latin-1")))
     if W.terminal:
         W.terminal.back()
+
+
+def _routine_path(name):
+    """The file named in the CALL of a system routine: the name ends at a zero byte, or at the spaces that end the field."""
+    s, cut, _ = _text(name).partition("\0")
+    if not cut:
+        s = s.rstrip(" ")
+    if not s or len(s) > 255 or s[-1] == " " or set(s) & set("\"'\\"):
+        raise CobolError("file name of a system routine")
+    return _path(s)
+
+
+def _copy(a, b):
+    if a == b or os.path.isdir(a) or os.path.isdir(b):
+        raise CobolError("copy of a file to itself, or of a directory")
+    try:
+        with open(a, "rb") as source, open(b, "wb") as target:
+            while block := source.read(1 << 16):
+                target.write(block)
+    except OSError:
+        return -1
+    return 0
+
+
+def _change(change, *names):
+    try:
+        change(*names)
+    except OSError:
+        return 128
+    return 0
+
+
+def system_routine(loc, name, a, b):
+    """CBL_RENAME_FILE and the like: stores in loc how the routine ended."""
+    if name == "C$GETPID":
+        _put_end(loc, os.getpid())
+        return
+    if any(f.mode not in (None, "locked") for f in W.ws._files.values()):
+        raise CobolError("system routine while a file is open")
+    a = _routine_path(a)
+    if name == "CBL_RENAME_FILE":
+        end = _change(os.replace, a, _routine_path(b))
+    elif name == "CBL_COPY_FILE":
+        end = _copy(a, _routine_path(b))
+    else:
+        end = _change({"CBL_DELETE_FILE": os.unlink, "CBL_CREATE_DIR": os.mkdir, "CBL_DELETE_DIR": os.rmdir, "DELETE FILE": os.unlink}[name], a)
+        if name == "DELETE FILE" and end and os.path.exists(a):
+            raise CobolError("file that cannot be deleted")
+    _put_end(loc, end)
 
 
 def bind(name, loc):
@@ -1918,13 +2049,16 @@ def _get_int(loc):
 
 
 def accept(loc):
+    """False if the input ends before the end of the line."""
     _question()
     line = sys.stdin.buffer.readline().decode("latin-1")
+    whole = line.endswith("\n")
     line = line[:-1] if line.endswith("\n") else line or " "
     k = loc.info.kind
     if isinstance(k, Num) and k.usage in _ZONED:
         line = line[: k.size]
     _put_text(loc, line)
+    return whole
 
 
 def accept_raw(loc):
@@ -2586,6 +2720,8 @@ def read_key(name, k, handled):
         code = "23" if f.first == 0 else "10"
         f.first = 0
         return _status(f, code, handled)
+    if k == len(f.index.keys):  # KEY IS a field that is not a key
+        return _status(f, "23", handled)
     code, b = f.index.find(f, "eq", k, f.index.keys[k][1])
     if code == "00":
         info = _area(f)
@@ -2932,6 +3068,15 @@ def sort_file(name, *keys):
     f.pos = 0
 
 
+def sort_ordered(name, *keys):
+    """IBM: MERGE needs files whose records are already in order. The same as `sort_file`, which must change nothing."""
+    f = _file(name)
+    before = list(f.recs)
+    sort_file(name, *keys)
+    if f.recs != before:
+        raise CobolError("MERGE of a file whose records are not in order")
+
+
 def return_(name):
     f = _file(name)
     if f.recs is None or f.pos is None or f.eof:
@@ -3054,9 +3199,17 @@ def _where(error):
     return f"\n  at {os.path.basename(code.co_filename)}, line {found.tb_lineno}, in {code.co_name}"
 
 
+def _say_ending(ending):
+    """For the script of a job, which needs the whole RETURN-CODE and not the 8 bits that a process returns."""
+    place = os.environ.get("COBOLEAN_ENDING")
+    if place and ending:
+        with open(place, "w", encoding="ascii") as h:
+            h.write(ending)
+
+
 def run(ws, paras, main):
     W.ws, W.paras = ws, paras
-    code = 0
+    code, ending = 0, ""
     try:
         try:
             main()
@@ -3066,8 +3219,8 @@ def run(ws, paras, main):
         for f in ws._files.values():
             if f.mode and f.mode != "locked":
                 _finish(f)
-        if "return_code" in ws._items:
-            code = ws.return_code & 255
+        whole = ws.return_code if "return_code" in ws._items else 0
+        code, ending = whole & 255, f"code {whole}"
         if W.terminal:
             W.terminal.finish()
     except FatalError as e:
@@ -3078,13 +3231,14 @@ def run(ws, paras, main):
                 _finish(f)
         _Screen.flush()
         print("runtime error:", e, file=sys.stderr)
-        code = 1
+        code, ending = 1, "abend"
     except (CobolError, SizeError, RecursionError, MemoryError) as e:
         if W.terminal:
             W.terminal.close()
         _Screen.flush()
         # the line where a recursion stops depends on the version of Python
         print("OUT OF MODEL:", type(e).__name__, f"{e}{'' if isinstance(e, RecursionError) else _where(e)}", file=sys.stderr)
-        code = 77
+        code, ending = 77, ""
     _Screen.flush()
+    _say_ending(ending)
     sys.exit(code)

@@ -26,13 +26,14 @@ public interface Outside {
                 case Integer d -> new Passed(d.toString().getBytes(StandardCharsets.ISO_8859_1), null);
                 default -> throw new CobolError("argument of a command");
             });
-        if (Run.outside == null) {
+        boolean screen = command.startsWith("SCREEN ");
+        if (!screen && Run.outside == null) {
             String name = System.getenv("COBOLEAN_OUTSIDE");
             if (name == null || name.isEmpty()) throw new CobolError("no answer to a command");
             try { Run.outside = (Outside) Class.forName(name).getDeclaredConstructor().newInstance(); }
             catch (ReflectiveOperationException e) { throw new CobolError("COBOLEAN_OUTSIDE: " + e); }
         }
-        Answer a = Run.outside.ask(command, given, into);
+        Answer a = (screen ? Run.terminal : Run.outside).ask(command, given, into);
         if (a.areas().size() != into.size()) throw new CobolError("answer to a command");
         for (int i = 0; i < into.size(); i++) {
             byte[] b = a.areas().get(i);

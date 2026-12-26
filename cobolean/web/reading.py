@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from cobolean import java_writer, library, loading, python_writer, rust_writer, source
-from cobolean.experimental import refusal
 from cobolean.library import SUPPLIED
 from cobolean.parser import Program
 from cobolean.source import Tok, Unsupported
@@ -121,8 +120,6 @@ class Reading:
 
     def translate(self, program: Program) -> tuple[str, list[int]]:
         """The text, exactly as the command writes it, and the COBOL line of each of its lines."""
-        if reason := refusal(program, self.language):
-            raise NotTranslated(reason)
         try:
             text = self.writer(program).program(self.source.name)
         except (Exception, SystemExit) as error:

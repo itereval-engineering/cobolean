@@ -1,6 +1,7 @@
 """Compare the full screens of COBOL programs with GnuCOBOL, key by key, in a small terminal.
 
     python3 checks/screens.py PROGRAM.cob...             # translate, run both, and show the first difference
+    python3 checks/screens.py --target rust PROGRAM.cob  # the same for the Rust program, or the Java one
     python3 checks/screens.py --record PROGRAM.cob...    # write what GnuCOBOL shows in PROGRAM.screens
 
 A program says what is typed in a comment: `*> KEYS: 12 ENTER F1`. `cobc` must be in the PATH. The tests in
@@ -13,6 +14,7 @@ import os
 import pty
 import re
 import select
+import shlex
 import signal
 import struct
 import subprocess
@@ -163,9 +165,19 @@ def settle(fd: int, screen: Screen, goal: str | None) -> str:
     return screen.text()
 
 
+def translated(source: Path, folder: Path, target: str) -> list[str]:
+    """Translate a program, and return the command that runs it."""
+    command = [sys.executable, "-m", "cobolean", "--free", str(source), "-o", str(folder), "--target", target]
+    written = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+    if target == "python":
+        return [sys.executable, str(folder / f"{source.stem}.py")]
+    return shlex.split(written.partition("To run it: ")[2].splitlines()[0])
+
+
 def main() -> int:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--record", action="store_true")
+    a.add_argument("--target", choices=("python", "java", "rust"), default="python")
     a.add_argument("programs", nargs="+", type=Path)
     args, failed = a.parse_args(), 0
     for source in args.programs:
@@ -176,8 +188,7 @@ def main() -> int:
             if args.record:
                 source.with_suffix(".screens").write_text("\n".join(reference) + "\n")
                 continue
-            subprocess.run([sys.executable, "-m", "cobolean", "--free", source, "-o", here / "out"], check=True, capture_output=True)
-            ours = session([sys.executable, str(here / "out" / f"{source.stem}.py")], keys(source), here)
+            ours = session(translated(source, here / "out", args.target), keys(source), here)
         same = ours == reference
         failed += not same
         print(source.name, "identical" if same else "\n".join(difflib.unified_diff(reference, ours, "GnuCOBOL", "Cobolean", lineterm="")))

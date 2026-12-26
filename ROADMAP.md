@@ -12,6 +12,7 @@ What is known to be missing. No dates: this project is maintained on a best-effo
 
 - Indexed files on disk instead of in memory, for files larger than memory.
 - `INSPECT` with a figurative constant as the second operand, IMS (`EXEC DLI`), `ENTRY`, `ALLOCATE`.
+- JCL: `ICETOOL`, `JOINKEYS`, the reports of `OUTFIL`, `LIKE=`, VSAM records of variable size, numbered VSAM files, `RESTART`.
 - Faster Python.
 
 ## Code

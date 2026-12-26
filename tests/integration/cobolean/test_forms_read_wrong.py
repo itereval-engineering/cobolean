@@ -38,13 +38,19 @@ READ_RIGHT = {
         ["008"],
     ),
     "DECIMAL-POINT IS COMMA on two lines": (COMMA, "01 a pic 9v99 value 1,25.\n01 b pic 9,99.", "    move a to b display b", ["1,25"]),
+    "REPLACE of a part of a name": (
+        "",
+        "01 ws pic 99 value 50.\n01 b pic 99 value 8.\n01 ws-b pic 99 value 77.\n01 n pic s999.",
+        "    display 1.\n    replace ==:P:== by ==ws==.\n    compute n = :P:-b display n.\n    replace off.",
+        ["1", "+077"],
+    ),
     "a sign at the end of a number": ("", "01 a pic s9(4)v9 value 100.\n01 b pic -(4)9.9.", "    compute a = a * 1.8- 32 move a to b display b", ["  148.0"]),
 }
 
 
 @pytest.mark.parametrize("name", READ_RIGHT)
 def test_what_was_read_wrong_is_read_right(cobolean: Command, run_python: Command, tmp_path: Path, name: str) -> None:
-    """Lean proved the first two of these translations: it compares with what was read."""
+    """Lean proved three of these translations: it compares with what was read."""
     # GIVEN a form that the first reading once took for another
     environment, data, body, expected = READ_RIGHT[name]
     source = tmp_path / "a.cob"

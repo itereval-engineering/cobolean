@@ -1,7 +1,7 @@
 """Run unknown programs without network, as nobody, with limits and a frozen clock, and collect all that they produce.
 
 It needs root, util-linux (unshare, setpriv, prlimit) and libfaketime. LIBFAKETIME gives the path of libfaketime.so.1 when it
-is not in the folder where Debian installs it."""
+is not in the folder where Debian installs it. CPU_SECONDS: the limit of each run (default 1)."""
 
 import os
 import shutil
@@ -18,7 +18,7 @@ FAKETIME = Path(os.environ.get("LIBFAKETIME", "/usr/lib/x86_64-linux-gnu/faketim
 OUTPUT_LIMIT = 3_000_000
 JAIL = [
     *["unshare", "-n", "setpriv", f"--reuid={NOBODY}", f"--regid={NOBODY}", "--clear-groups"],
-    *["prlimit", f"--fsize={OUTPUT_LIMIT}", "--as=2000000000", "--cpu=1", "--core=0"],
+    *["prlimit", f"--fsize={OUTPUT_LIMIT}", "--as=2000000000", f"--cpu={os.environ.get('CPU_SECONDS', '1')}", "--core=0"],
     *["env", f"LD_PRELOAD={FAKETIME}", f"FAKETIME={CLOCK}"],
 ]
 Extra = tuple[tuple[str, str], ...]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from cobolean.parser.model import ENDS, VERBS
 from cobolean.parser.state import ParserState
-from cobolean.parser.trees import SLEEP
+from cobolean.parser.trees import C_SLEEP, ROUTINES, SLEEP
 from cobolean.source import Unsupported
 
 
@@ -15,7 +15,12 @@ class CallParser(ParserState):
         self.opt("STATIC", "STDCALL")
         name, var = self.called_name(ln)
         if name.strip().upper() in SLEEP and self.up() == "USING":
-            out.append(self.wait_routine(SLEEP[name.strip().upper()], ln))
+            self.wait_routine(out, SLEEP[name.strip().upper()], ln)
+            return
+        if name in C_SLEEP and var is None and not self.ibm and [t.text for t in self.t[self.i : self.i + 3]] == ["USING", "BY", "VALUE"]:
+            self.i += 2
+            self.next_is_unsigned(ln)
+            self.wait_routine(out, C_SLEEP[name], ln)
             return
         args, bad = self.arguments(ln) if self.opt("USING") else ([], None)
         ret = None
@@ -27,6 +32,9 @@ class CallParser(ParserState):
         on, no = self.overflow("END-CALL", ("EXCEPTION", "OVERFLOW"))
         if name in ("SYSTEM", "system") and var is None and not self.ibm:
             out.append(self.shell_command(name, args, ret, no, ln))
+            return
+        if name in ROUTINES and var is None and not self.ibm:
+            out.append(self.system_routine(name, args, ret, no, ln))
             return
         binds = [] if bad else [self.passed(out, mode, v, ln) for mode, v in args]
         self.passed_on(binds)
@@ -77,7 +85,7 @@ class CallParser(ParserState):
     def passed(self, out: list, mode: str, v: tuple, ln: int) -> tuple:
         """What the called program receives: the field itself, or a copy made before the call."""
         if v[0] == "ref" and mode == "REFERENCE":
-            return self.loc(v[1])
+            return self.load(v[1], "text") if v[1][2] else self.loc(v[1])
         copied = v[0] == "ref" and v[1][2] is None
         if copied:
             size, content = v[1][0].size, ("load", "text", v[1][0].name, tuple(v[1][1]))
@@ -85,6 +93,8 @@ class CallParser(ParserState):
             size, content = len(v[1]), ("str", v[1])
         elif v[0] == "num" and v[2] == 0 and 0 <= v[1] < 10**9 and not self.ibm:
             return self.passed_number(out, v)
+        elif v[0] in ("ref", "text"):  # only a field ANY LENGTH can receive it
+            return ("content", self.as_text(v, ln))
         else:
             raise Unsupported("CALL argument", ln)
         copy = self.hidden("argument", ("text", size))
@@ -97,16 +107,38 @@ class CallParser(ParserState):
         out.append(("assign", "move", copy.name, (), v))
         return ("load", "ref", copy.name, ())
 
-    def wait_routine(self, per_second, ln):
-        """C$SLEEP and the like."""
+    def next_is_unsigned(self, ln):
+        """The argument BY VALUE of `sleep` or `usleep`: a number without a sign, that 32 bits hold."""
+        t = self.peek(1)
+        fields = self.p.by.get(t.text, []) if t.kind == "word" else []  # ty: ignore[missing-union-attribute]
+        if not (
+            t.kind == "num"  # ty: ignore[missing-union-attribute]
+            and t.text.isdigit()  # ty: ignore[missing-union-attribute]
+            and len(t.text) <= 9  # ty: ignore[missing-union-attribute]
+            or len(fields) == 1
+            and fields[0].kind[0] == "num"
+            and fields[0].kind[1] <= 9
+            and fields[0].kind[2:4] == (0, False)
+        ):
+            raise Unsupported("CALL BY VALUE", ln)
+
+    def wait_routine(self, out, per_second, ln):
+        """C$SLEEP and the like: GnuCOBOL never runs ON EXCEPTION."""
         self.next()
         self.opt("BY")
         self.opt("CONTENT", "REFERENCE")
         v = self.value()
         if not self.numeric_value(v):
             raise Unsupported("CALL argument", ln)
-        self.overflow("END-CALL", ("EXCEPTION", "OVERFLOW"))
-        return ("eff", "sleep", (self.as_num(v, ln), ("num", per_second, 0)))
+        no = self.overflow("END-CALL", ("EXCEPTION", "OVERFLOW"))[1]
+        out += [("eff", "sleep", (self.as_num(v, ln), ("num", per_second, 0))), *(no or [])]
+
+    def system_routine(self, name, args, ret, no, ln):
+        """CBL_RENAME_FILE and the like. GnuCOBOL never runs ON EXCEPTION, and stores nothing in RETURN-CODE after RETURNING."""
+        if len(args) != ROUTINES[name] or no or any(mode == "VALUE" or v[0] == "ref" and self.is_num(v[1]) for mode, v in args):
+            raise Unsupported("CALL argument", ln)
+        names = [self.as_text(v, ln) for _, v in args] + [("str", "")] * (2 - len(args))
+        return ("eff", "system_routine", (self.loc(ret) if ret else ("load", "ref", self.rc().name, ()), ("str", name), *names))
 
     def shell_command(self, name, args, ret, no, ln):
         """CALL "SYSTEM": GnuCOBOL never runs ON EXCEPTION. In lower case, it is the function of the

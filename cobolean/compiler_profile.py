@@ -50,7 +50,7 @@ RULES = {
     "binary": (("TRU",), "binary cut to its PICTURE"),
 }
 ARITHMETIC = {"add", "sub", "mul", "div", "neg", "pow"}
-CONVERSIONS = {"quotient", "cut", "remainder", "text_to_num", "unedit", "overlay", "compare", "digits"}
+CONVERSIONS = {"quotient", "cut", "remainder", "text_to_num", "unedit", "unedit_as", "overlay", "compare", "digits"}
 FILE_EFFECTS = ("open", "close", "read", "write", "rewrite", "delete", "start")
 
 
@@ -132,7 +132,7 @@ def rules(statement: tuple, fields: dict, indexed: set[str]) -> set[str]:
         found |= _assignment_rules(statement, fields, primitives, computes)
     if "cut" in primitives:
         found.add("limit")
-    if primitives & {"text_to_num", "unedit"}:
+    if primitives & {"text_to_num", "unedit", "unedit_as"}:
         found.add("text and number")
     if primitives & {"overlay", "sub"}:
         found.add("strings")

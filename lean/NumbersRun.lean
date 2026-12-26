@@ -1,4 +1,4 @@
-/- Runs the cases written by numbers_vs_python.py with the Lean model, one answer per line. -/
+/- Runs the cases written by numbers_vs_python.py and numbers_vs_model.py with the Lean model, one answer per line. -/
 import Cobol.Runtime
 open Core
 
@@ -20,10 +20,16 @@ def tried (m : M String) : String := match m with
   | .ok s => s | .error .size => "size" | .error _ => "model"
 def usage : String → Usage
   | "lead" => .lead | "sepT" => .sepT | "sepL" => .sepL | "comp3" => .comp3 | "comp" => .comp | "comp5" => .comp5
-  | "index" => .index | _ => .disp
+  | "index" => .index | "zdisp" => .zdisp | "zlead" => .zlead | "zcomp3" => .zcomp3 | "zcomp" => .zcomp | "zcomp5" => .zcomp5
+  | _ => .disp
+def ofIbm : Kind → Bool
+  | .num _ _ _ u => [Usage.zdisp, .zlead, .zcomp3, .zcomp, .zcomp5].contains u
+  | _ => false
+def mode : String → Store
+  | "rounded" => .round | "checked" => .check | "checked_rounded" => .checkround | _ => .move
 
 def one (k : Kind) (comma : Bool) : M (Env × St) := do
-  let env := mkEnv { items := [.mk "x" k 0 "" .none []], comma }
+  let env := mkEnv { items := [.mk "x" k 0 "" .none []], comma, ibm := ofIbm k }
   .ok (env, ← initMem env)
 
 partial def tree : List String → M (V × List String)
@@ -42,14 +48,28 @@ partial def tree : List String → M (V × List String)
 def run (f : List String) : M String := match f with
   | ["S", m, d, s, g, u, v] => do
     let (env, st) ← one (.num d.toNat! s.toNat! (g == "1") (usage u)) false
-    let m : Store := match m with | "rounded" => .round | "checked" => .check | "checked_rounded" => .checkround | _ => .move
-    .ok (hexOf (← store env st m "x" [] (val v)).mem)
+    .ok (hexOf (← store env st (mode m) "x" [] (val v)).mem)
+  | ["W", m, d, s, g, u, e, lo, hi] => do        -- every number from lo to hi, with e decimals
+    let (env, st) ← one (.num d.toNat! s.toNat! (g == "1") (usage u)) false
+    let mut out := []
+    for i in [0 : (hi.toInt! - lo.toInt!).toNat + 1] do
+      out := tried (do .ok (hexOf (← store env st (mode m) "x" [] (.num (lo.toInt! + i) e.toNat!)).mem)) :: out
+    .ok (" ".intercalate out.reverse)
+  | ["B", d, s, g, u, lo, hi] => do              -- every content of the field, as a big-endian number
+    let (env, st) ← one (.num d.toNat! s.toNat! (g == "1") (usage u)) false
+    let mut out := []
+    for i in [lo.toNat! : hi.toNat! + 1] do
+      let st := { st with mem := ⟨(leBytes st.mem.size i).reverse.toArray⟩ }
+      let n := tried (do .ok (str (← prim env st "is_numeric_field" [.loc ⟨"x", 0⟩])))
+      out := (tried (do .ok (str (← load env st .value "x" []))) ++ (if n == "true" then "+" else "-")) :: out
+    .ok (" ".intercalate out.reverse)
   | ["L", c, d, s, g, u, h] => do
     let (env, st) ← one (.num d.toNat! s.toNat! (g == "1") (usage u)) (c == "1")
     let st := { st with mem := ⟨(unhex h.toList).toArray⟩ }
     let l (m : Load) := tried (do .ok (str (← load env st m "x" [])))
     let n := tried (do .ok (str (← prim env st "is_numeric_field" [.loc ⟨"x", 0⟩])))
-    .ok s!"{l .value}|{l .show}|{l .digits}|{n}"
+    let z := tried (do match ← load env st .zoned "x" [] with | .text b => .ok (hexOf ⟨b.toArray⟩) | _ => bad "text expected")
+    .ok s!"{l .value}|{l .show}|{l .digits}|{n}{if env.ibm then "|" ++ z else ""}"
   | ["E", r, b, c, p, v] => do
     let (env, st) ← one (.edited p (b == "1") (c == "1")) (c == "1")
     .ok (hexOf (← store env st (if r == "1" then .round else .move) "x" [] (val v)).mem)

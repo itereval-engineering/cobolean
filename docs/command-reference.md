@@ -10,6 +10,8 @@ cobolean PROGRAM.cbl [-o FOLDER] [options]      # translate one program
 cobolean FOLDER --survey survey.csv [options]    # say which programs can be translated
 ```
 
+For a JCL job, `cobolean-job` has [its own page](jcl.md). `cobolean-migrate`, which moves its programs one at a time, [too](migration.md).
+
 | Option | Meaning |
 |---|---|
 | `-o`, `--output FOLDER` | where to write the result (default: the current folder). Use one folder for each language: a proof already written for another one stops the command |
@@ -52,12 +54,14 @@ A COBOL program can also set these values in `RETURN-CODE`, so check the message
 - By default, files follow GnuCOBOL's formats for sequential and line sequential files.
 - In IBM mode, sequential and indexed files are in EBCDIC with mainframe number formats. A file transferred **in binary** can be read as it is.
 - In IBM mode, an indexed file is a series of fixed-length records sorted by key, which is what `REPRO` gives for a KSDS. If it has alternate keys, the order of duplicates is kept at the end of the file, in a format of our own. A program that does not declare these keys can read the file, but not change it.
+- A relative file is kept in a format of our own: the number of each record on 10 digits, then the record. A file made by GnuCOBOL is not read: the program stops with exit code 77. By default, the program also stops where GnuCOBOL's own answer depends on the holes of its file: `REWRITE` or `DELETE` of a record that does not exist, and `READ NEXT` after a random access to another record.
 
 ## Environment variables
 
 | Variable | Meaning |
 |---|---|
 | `COBOLEAN_OUTSIDE` | what answers `EXEC SQL` and `EXEC CICS` (experimental): see [SQL and CICS](sql-and-cics.md) |
+| `COBOLEAN_ENDING` | a file that receives the whole `RETURN-CODE`, or `abend`: used by the script of a [job](jcl.md) |
 | `COBOLEAN_REGION` | the configuration file of the simulator `region.py` |
 | `COBOLEAN_RUST_RUNTIME` | another place to copy the Rust library from |
 | `XDG_CACHE_HOME` | where the compiled Lean model is kept (default: `~/.cache`) |

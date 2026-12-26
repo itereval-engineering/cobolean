@@ -63,7 +63,7 @@ class ReferenceParser(ParserState):
             quals.append(self.next().text)
         it = self.resolve(t.text, quals, t.line)
         subs, rm = self.subscripts(it, t.line)
-        return it, subs, rm
+        return it, subs, self.part_received(it, rm) if it.length_field else rm
 
     @outside_compute
     def subscripts(self, it: Item, line: int) -> tuple:
@@ -133,18 +133,20 @@ class ReferenceParser(ParserState):
         n = self.extent(it) if mode == "text" and it.kind[0] == "group" else None
         if n is not None:
             return ("prim", "part", (("load", mode, it.name, tuple(subs)), ("num", 1, 0), n))
-        return ("load", mode, it.name, tuple(subs))
+        value = ("load", mode, it.name, tuple(subs))
+        return ("mul", value, ("num", 10**it.tens, 0)) if it.tens and mode == "value" else value
+
+    def last_table(self, it: Item) -> Item | None:
+        """The table OCCURS DEPENDING ON that ends a group."""
+        kids = [c for c in it.children if not c.redefines]
+        return None if not kids else kids[-1] if kids[-1].odo else self.last_table(kids[-1]) if not kids[-1].occurs else None
 
     def extent(self, it: Item, receiving: bool = False) -> tuple | None:
         """Present size of a group that ends with a table OCCURS DEPENDING ON; None if its size is fixed. As a
         receiving field, a group that contains the object of DEPENDING ON has its full size."""
 
-        def last(x):
-            kids = [c for c in x.children if not c.redefines]
-            return None if not kids else kids[-1] if kids[-1].odo else last(kids[-1]) if not kids[-1].occurs else None
-
-        t = last(it)
-        if t is None:
+        t = self.last_table(it)
+        if t is None or t.odo is None:
             return None
         o = self.resolve(t.odo, t.odo_in, it.line)
         if o.kind[0] != "num" or o.kind[2] or o.dims():
@@ -155,6 +157,8 @@ class ReferenceParser(ParserState):
 
     def present_size(self, it: Item, line: int, receiving: bool = False) -> tuple:
         """The size of a field when the statement runs: a constant, unless a table OCCURS DEPENDING ON is in it."""
+        if it.length_field:
+            return ("load", "value", it.length_field.name, ())
         if not any(it in x.chain() for x in self.p.all if x.odo):
             return ("num", it.size, 0)
         n = self.extent(it, receiving)

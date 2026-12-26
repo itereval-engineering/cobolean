@@ -21,7 +21,7 @@ The same program gives two answers because letters come before digits in EBCDIC,
 
 ## Which value to choose
 
-Use the value of the `ARITH` option your programs are compiled with: `--ibm COMPAT` for `ARITH(COMPAT)`, IBM's default, or `--ibm EXTEND` for `ARITH(EXTEND)`. It sets the largest number of digits (18 or 31) and the precision of intermediate results.
+Use the value of the `ARITH` option your programs are compiled with: `--ibm COMPAT` for `ARITH(COMPAT)`, IBM's default, or `--ibm EXTEND` for `ARITH(EXTEND)`. It sets the largest number of digits (18 or 31) and the precision of intermediate results. A program with a number of more than 18 digits is read with `ARITH(EXTEND)` even after `--ibm COMPAT`, since the compiler of IBM accepts it with this option only. A message says so.
 
 ## What changes
 
@@ -47,6 +47,7 @@ The documentation does not settle these points. Cobolean makes a choice, which m
 
 - **Fields without `VALUE`** are assumed to hold binary zeros. A calculation with such a number stops with exit code 77.
 - **`ROUNDED` in a `COMPUTE` with a division:** the number of decimals kept before rounding.
+- **A zero with a minus sign**, for example `-000` read from a file: `MOVE` to another signed field writes a plus sign. IBM says that the zeros made by its arithmetic statements are positive, not what `MOVE` does with such a field.
 - **An index that was never set** points to the first occurrence.
 - **The record of a closed file** can still be read and written. On a mainframe this may stop the program.
 - **Print files** carry no ASA control character.
@@ -56,7 +57,7 @@ What each rule was checked against is in [How the IBM rules were chosen](interna
 
 ## More cautious: refused forms
 
-When the documentation is not precise enough, the program is refused. Two examples: a calculation whose result depends on whether the zeros of `0.01`, `01.5` or `.01` count as digits, close to the digit limit, and a `RECORD CONTAINS` larger than the record description. The [list of supported COBOL](supported-cobol.md) shows both modes side by side.
+When the documentation is not precise enough, the program is refused. Two examples: a calculation whose result depends on whether the zeros of `0.01`, `01.5` or `.01` count as digits, close to the digit limit, and a `RECORD CONTAINS` larger than the record description, in a file that the program writes. The [list of supported COBOL](supported-cobol.md) shows both modes side by side.
 
 ## Test your own compiler
 

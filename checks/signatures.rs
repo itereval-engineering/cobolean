@@ -86,6 +86,10 @@ pub fn drawn(a0: impl Into<Dec>) -> R<Dec> { todo!() }
 pub fn sqrt(a0: impl Into<Dec>) -> R<Dec> { todo!() }
 pub fn as_picture(a0: impl Into<Dec>, a1: impl Into<Dec>, a2: impl Into<Dec>) -> R<Dec> { todo!() }
 pub fn as_picture_rounded(a0: impl Into<Dec>, a1: impl Into<Dec>, a2: impl Into<Dec>) -> R<Dec> { todo!() }
+pub fn float_error(a0: impl Into<Dec>, a1: impl Into<Dec>) -> R<Dec> { todo!() }
+pub fn settled(a0: impl Into<Dec>, a1: impl Into<Dec>, a2: impl Into<Dec>) -> R<Dec> { todo!() }
+pub fn certain(a0: impl Into<Dec>, a1: impl Into<Dec>) -> R<Dec> { todo!() }
+pub fn positive_root(a0: impl Into<Dec>) -> R<Dec> { todo!() }
 pub fn within(a0: impl Into<Dec>, a1: impl Into<Dec>) -> R<Dec> { todo!() }
 pub fn round_to(a0: impl Into<Dec>, a1: impl Into<Dec>, a2: impl Into<V>) -> R<Dec> { todo!() }
 pub fn is_class(a0: impl Into<V>, a1: impl Into<V>) -> R<bool> { todo!() }
@@ -122,12 +126,14 @@ impl Ws {
  pub fn set_checked_rounded_at(&mut self, a: Field, v: impl Into<V>, i: &[Dec]) -> Flow { todo!() }
  pub fn text_to_num(&self, a0: impl Into<V>, a1: impl Into<Dec>, a2: impl Into<Dec>) -> R<Dec> { todo!() }
  pub fn unedit(&self, a0: impl Into<V>) -> R<Dec> { todo!() }
+ pub fn unedit_as(&self, a0: impl Into<V>, a1: impl Into<V>, a2: impl Into<Dec>) -> R<Dec> { todo!() }
  pub fn numval(&self, a0: impl Into<V>) -> R<Dec> { todo!() }
  pub fn numval_c(&self, a0: impl Into<V>) -> R<Dec> { todo!() }
  pub fn numval_c_error(&self, a0: impl Into<V>) -> R<Dec> { todo!() }
  pub fn test_numval(&self, a0: impl Into<V>) -> R<Dec> { todo!() }
  pub fn is_numeric(&self, a0: impl Into<V>) -> R<bool> { todo!() }
  pub fn is_numeric_field(&self, a0: impl Into<V>) -> R<bool> { todo!() }
+ pub fn moved(&self, a0: impl Into<V>, a1: impl Into<V>) -> R<Text> { todo!() }
  pub fn clock(&self, a0: impl Into<V>) -> R<Text> { todo!() }
  pub fn environment(&self, a0: impl Into<V>) -> R<Text> { todo!() }
  pub fn command_line(&self) -> R<Text> { todo!() }
@@ -191,6 +197,7 @@ impl Ws {
  pub fn delete(&mut self, a0: FileId, a1: impl Into<Dec>) -> R<bool> { todo!() }
  pub fn sort_begin(&mut self, a0: FileId) -> R<bool> { todo!() }
  pub fn release(&mut self, a0: FileId, a1: impl Into<V>) -> R<bool> { todo!() }
+ pub fn sort_ordered(&mut self, a0: FileId, a1: &[&dyn Arg]) -> R<bool> { todo!() }
  pub fn sort_file(&mut self, a0: FileId, a1: &[&dyn Arg]) -> R<bool> { todo!() }
  pub fn sort_end(&mut self, a0: FileId) -> R<bool> { todo!() }
  pub fn return_(&mut self, a0: FileId) -> R<bool> { todo!() }

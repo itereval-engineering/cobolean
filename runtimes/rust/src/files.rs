@@ -607,6 +607,9 @@ impl Ws {
         }
         let area = self.record_area(f)?;
         let d = self.disk_mut(f)?;
+        if k == d.index()?.key_count() {
+            return self.end(f, b"23", handled); // KEY IS a field that is not a key
+        }
         let found = d.index()?.find(b"eq", k, usize::MAX, &area)?;
         d.lost = found.is_none();
         match found {

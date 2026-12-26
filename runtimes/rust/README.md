@@ -3,7 +3,7 @@
 A translated program uses native Rust for control flow, `+ - *` and comparisons. Everything about COBOL storage (PICTURE, groups, REDEFINES, files) is here.
 [INTERFACE.md](INTERFACE.md) describes how programs call the library. The model is [`lean/Cobol/Runtime.lean`](../../lean/Cobol/Runtime.lean): if the two disagree, the library is wrong.
 
-**Lean does not prove this library. The tests below are its only guarantee.** It contains no `unsafe` code (`unsafe_code = "forbid"`).
+**Lean does not prove this library. The tests below, and the comparison of its numbers with the model (`checks/numbers_vs_model.py`), are its only guarantee.** It contains no `unsafe` code (`unsafe_code = "forbid"`).
 
 | File | Content |
 |---|---|

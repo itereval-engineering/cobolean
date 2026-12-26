@@ -262,6 +262,22 @@ pub(crate) fn put(k: &Num, v: &Dec, to: &mut [u8]) -> Res<()> {
     Ok(())
 }
 
+/// Zero with a minus sign, which no calculation gives; none in a binary field.
+pub(crate) fn minus_zero(k: &Num) -> Option<Vec<u8>> {
+    let (fill, at_the_end, sign) = match k.usage {
+        Usage::Disp => (b'0', true, b'p'),
+        Usage::Lead => (b'0', false, b'p'),
+        Usage::SepT => (b'0', true, b'-'),
+        Usage::SepL => (b'0', false, b'-'),
+        Usage::Comp3 => (0, true, 13),
+        _ => return None,
+    };
+    let mut b = vec![fill; k.size()];
+    let at = if at_the_end { b.len().checked_sub(1)? } else { 0 };
+    *b.get_mut(at)? = sign;
+    Some(b)
+}
+
 /// Digits that a binary field can hold.
 fn binary_width(k: &Num) -> usize {
     match (k.size(), k.signed) {

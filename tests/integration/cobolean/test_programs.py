@@ -14,7 +14,7 @@ PROGRAMS = sorted((Path(__file__).parent / "programs").glob("*.cob"))
 @pytest.mark.parametrize("source", PROGRAMS, ids=lambda path: path.stem)
 def test_program_gives_the_gnucobol_screen(cobolean: Command, run_python: Command, tmp_path: Path, monkeypatch, source: Path) -> None:
     """The file `.out` next to each program was written by GnuCOBOL."""
-    if source.stem == "shell" and sys.platform == "win32":
+    if source.stem in ("shell", "system_routines", "delete_file") and sys.platform == "win32":
         pytest.skip("its commands are for sh")
     # GIVEN a program, translated
     translation = cobolean(source, "-o", tmp_path)

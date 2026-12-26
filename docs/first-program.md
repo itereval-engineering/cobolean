@@ -97,7 +97,7 @@ Before translating many programs, ask which ones can be translated:
 cobolean docs/examples --survey out/survey.csv
 ```
 ```text
-3 programs out of 4 can be translated. Details: out/survey.csv
+4 programs out of 5 can be translated. Details: out/survey.csv
      1 program: floating-point numbers are not modelled
 ```
 

@@ -237,6 +237,20 @@ impl Ws {
         Ok(v)
     }
 
+    /// The number of an edited field whose picture is `pic`. IBM describes no result for a text that this picture cannot give.
+    pub fn unedit_as<'a, 'b>(&self, s: impl Into<Val<'a>>, pic: impl Into<Val<'b>>, blank_when_zero: impl Into<Dec>) -> Number {
+        let (s, pic) = (s.into().pattern()?.into_owned(), pic.into().text()?);
+        let Ok(pic) = std::str::from_utf8(&pic) else { return bad("PICTURE") };
+        let mut v = self.unedit(&s[..])?;
+        if pic.contains('V') {
+            v = Dec::from_big(v.big(), v.scale() + crate::edit::decimals(pic.as_bytes()));
+        }
+        if self.ibm && crate::edit::edit(true, pic, !blank_when_zero.into().is_zero(), self.comma, false, &v)? != s {
+            return bad("text that is not of the PICTURE of its edited field");
+        }
+        Ok(v)
+    }
+
     pub fn numval<'a>(&self, s: impl Into<Val<'a>>) -> Number {
         rules::numval(&self.pointed(s.into())?, self.ibm)
     }
@@ -266,5 +280,35 @@ impl Ws {
             crate::data::Kind::Num(k) => Ok(num::is_numeric(&k, b)),
             _ => Ok(false),
         }
+    }
+
+    /// The bytes of `target` after a MOVE from `source`: two numbers with a sign, DISPLAY or COMP-3.
+    /// GnuCOBOL copies the sign apart from the digits, so that a zero can keep a minus.
+    /// Between two COMP-3 of other sizes it looks at the number instead, once its decimals are cut.
+    pub fn moved(&self, source: Loc, target: Loc) -> Text {
+        let (t, s) = (self.info(target.field)?, self.info(source.field)?);
+        let (crate::data::Kind::Num(k), crate::data::Kind::Num(from)) = (t.kind, s.kind) else {
+            return bad("numbers with a sign expected");
+        };
+        if !k.signed || !from.signed {
+            return bad("numbers with a sign expected");
+        }
+        let b = self.bytes(source.off, s.size)?;
+        let v = Dec::new(num::get(&from, b)?, from.scale);
+        let w = v.to_scale(k.scale);
+        let packed = k.usage == crate::data::Usage::Comp3 && from.usage == crate::data::Usage::Comp3;
+        let minus = if packed && (k.digits, k.scale) != (from.digits, from.scale) {
+            w.sign() < 0
+        } else {
+            v.sign() < 0 || num::minus_zero(&from).as_deref() == Some(b)
+        };
+        if minus && w.low_digits(k.digits) == 0 {
+            if let Some(zero) = num::minus_zero(&k) {
+                return Ok(zero);
+            }
+        }
+        let mut to = vec![0; t.size];
+        num::put(&k, &w, &mut to)?;
+        Ok(to)
     }
 }

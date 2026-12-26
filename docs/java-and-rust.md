@@ -66,12 +66,12 @@ Without it, the program stops with exit code 77 at the first command.
 
 ## Speed
 
-Including the start of the program, on 15 programs that read and write 30,000 records, compared with GnuCOBOL 3.1.2 on the same Linux machine:
+Including the start of the program, on 9 programs with files of 120,000 records or a long calculation, compared with GnuCOBOL 3.1.2 (`-O2`) on the same Linux machine, on 25 December 2026. Time of GnuCOBOL = 1:
 
-| Language | Median time, GnuCOBOL = 1 | From | To |
+| Language | Median time | From | To |
 |---|---|---|---|
-| Python | 6.4 | 3.3 | 17.7 |
-| Java | 2.6 | 1.6 | 5.2 |
-| Rust | 0.7 | 0.2 | 2.0 |
+| Python | 12.3 | 5.7 | 15.0 |
+| Java | 1.0 | 0.7 | 2.4 |
+| Rust | 0.6 | 0.3 | 1.7 |
 
-These programs mostly handle files. **Long calculations are another matter.** On one loop of a million calculations (median of 5 runs), GnuCOBOL took 0.31 s, Java 0.30 s, Rust 1.10 s and Python 2.87 s: there, Rust is slower than COBOL. We did not compare with a mainframe.
+Rust was faster than GnuCOBOL on 7 of the 9 programs. We did not compare with a mainframe.

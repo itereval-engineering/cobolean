@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import ctypes
-import os
 from collections.abc import Callable, Iterator
 from math import inf
 
 from cobolean.parser.model import Item
+from cobolean.source import Tok
 
 #: effects of the statements on files, whose errors a USE procedure handles
 FILE_STATEMENTS = {
@@ -33,6 +32,25 @@ FILE_STATEMENTS = {
 }
 
 
+class Marked(tuple):
+    """A statement that remembers the word it was read from: the second reading finds it again by this word."""
+
+    at: Tok | None = None
+
+
+def marked(s: tuple, at: Tok | None) -> tuple:
+    """`s` with its mark; a statement keeps the one it has."""
+    if at is None or isinstance(s, Marked):
+        return s
+    r = Marked(s)
+    r.at = at
+    return r
+
+
+def mark_of(s: tuple) -> Tok | None:
+    return s.at if isinstance(s, Marked) else None
+
+
 def before_break(body: list[tuple], xs: list[tuple]) -> list[tuple]:
     """`xs` before each EXIT PERFORM of this loop."""
     return flat(body, lambda s: xs + [s] if s[0] == "break" else [s] if s[0] in ("while", "times") else None)
@@ -43,11 +61,12 @@ def before_continue(body: list[tuple], xs: list[tuple]) -> list[tuple]:
     out = []
     for s in body:
         if s[0] == "continue":
-            out += xs
+            out += [marked(x, mark_of(s)) for x in xs]
         elif s[0] == "callref":
-            s = (*s[:6], before_continue(s[6], xs), before_continue(s[7], xs), *s[8:])
+            s = marked((*s[:6], before_continue(s[6], xs), before_continue(s[7], xs), *s[8:]), mark_of(s))
         elif s[0] not in ("while", "times"):
-            s = tuple(before_continue(x, xs) if isinstance(x, list) and (not x or isinstance(x[0], tuple) and s[0] != "callref") else x for x in s)
+            parts = (before_continue(x, xs) if isinstance(x, list) and (not x or isinstance(x[0], tuple) and s[0] != "callref") else x for x in s)
+            s = marked(tuple(parts), mark_of(s))
         out.append(s)
     return out
 
@@ -209,25 +228,19 @@ def flat(body: list[tuple], f: Callable) -> list[tuple]:
     for s in body:
         r = f(s)
         if r is not None:
-            out += r
+            out += [marked(x, mark_of(s)) for x in r]
         else:
-            out.append(tuple(flat(x, f) if isinstance(x, list) else x for x in s))
+            out.append(marked(tuple(flat(x, f) if isinstance(x, list) else x for x in s), mark_of(s)))
     return out
 
 
+#: the routines that act on files, or tell the number of the process, with the number of their arguments
+ROUTINES = {"CBL_RENAME_FILE": 2, "CBL_COPY_FILE": 2, "CBL_DELETE_FILE": 1, "CBL_CREATE_DIR": 1, "CBL_DELETE_DIR": 1, "C$GETPID": 0}
 #: routines of GnuCOBOL that only wait -> units per second
 SLEEP = {"C$SLEEP": 1, "CBL_OC_NANOSLEEP": 10**9, "CBL_GC_NANOSLEEP": 10**9}
 
-
-C_LIBRARIES = ("msvcrt",) if os.name == "nt" else (None, "libm.so.6")  # None: those of the process, which Windows cannot name
-
-
-def in_c_library(name: str) -> bool:
-    """GnuCOBOL also finds the functions of the C libraries of the process."""
-    try:
-        return name.isidentifier() and any(hasattr(ctypes.CDLL(x), name) for x in C_LIBRARIES)
-    except OSError:
-        return False
+#: the same in the C library, whose names have a case
+C_SLEEP = {"sleep": 1, "usleep": 10**6}
 
 
 SYSTEM = {"SYSTEM", "SLEEP", "GETENV", "EXIT", "RAND", "SRAND"}
@@ -240,6 +253,7 @@ def refers(x: object, var: str) -> bool:
 
 #: ASSIGN to a device: the file has the name of its SELECT; for the second list it is LINE SEQUENTIAL
 DEVICES = ("DISK", "DISC", "TAPE", "RANDOM")
+UNITS = {"DISPLAY": "<stdout>", "KEYBOARD": "<stdin>", "PRINT": "LPT1", "PRINTER": "PRINTER", "PRINTER-1": "PRINTER-1"}  # and the file of each one alone
 LINE_DEVICES = ("CARD-PUNCH", "CARD-READER", "CASSETTE", "INPUT", "INPUT-OUTPUT", "MAGNETIC-TAPE", "OUTPUT")
 
 
@@ -269,3 +283,9 @@ def largest(e: tuple, kinds: Callable[[str], tuple]) -> float:
     if e[:2] == ("prim", "ord_"):
         return 256
     return largest(e[2][1], kinds) if e[:2] == ("prim", "fmod") else inf
+
+
+def above_zero(day: tuple) -> tuple:
+    """INTEGER-OF-DAY for IBM, that gives no result for a date that does not exist: the program stops."""
+    before = ("prim", "whole_within", (("sub", day, ("num", 1, 0)), ("num", 7, 0), ("num", 0, 0)))
+    return ("add", before, ("num", 1, 0))

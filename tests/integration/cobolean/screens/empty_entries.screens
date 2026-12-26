@@ -1,0 +1,119 @@
+--- start
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|005
+cursor 6,1
+--- 1
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|105
+cursor 6,2
+--- ENTER
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|105
+20|105
+cursor 6,1
+--- 2
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|205
+20|105
+cursor 6,2
+--- ENTER
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|205
+10|      abcdef
+  |         ^^^ bold
+11|    zz
+12|     yy
+13|  205
+20|105
+cursor 13,3
+--- 3
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|205
+10|      abcdef
+  |         ^^^ bold
+11|    zz
+12|     yy
+13|  305
+20|105
+cursor 13,4
+--- TAB
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|205
+10|      abcdef
+  |         ^^^ bold
+11|    zz
+12|     yy
+13|  305
+20|105
+cursor 13,3
+--- 4
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|205
+10|      abcdef
+  |         ^^^ bold
+11|    zz
+12|     yy
+13|  405
+20|105
+cursor 13,4
+--- ENTER
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|205
+10|      abcdef
+  |         ^^^ bold
+11|    zz
+12|     yy
+13|  405
+20|405
+cursor 24,1
+--- ENTER
+ 1|012
+ 3|0123abcdef
+  |       ^^^ bold
+ 4|01zz456789
+ 5|01 yy
+ 6|205
+10|      abcdef
+  |         ^^^ bold
+11|    zz
+12|     yy
+13|  405
+20|405
+cursor 24,1
+--- exit 0

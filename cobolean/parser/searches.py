@@ -80,6 +80,7 @@ class SearchParser(ParserState):
         while self.opt("WHEN"):
             c = self.full_cond()
             arms.append((c, self.stmts({"WHEN"})))
+            self.left(ln)
         self.opt("END-SEARCH")
         if not arms:
             raise Unsupported("syntax", ln)
@@ -92,7 +93,9 @@ class SearchParser(ParserState):
         if self.at("AT", "END"):
             self.opt("AT")
             self.need("END")
-            return self.stmts({"WHEN"})
+            end = self.stmts({"WHEN"})
+            self.left(self.line)
+            return end
         return []
 
     def leaving(self, b: list[tuple], ln: int) -> list[tuple]:
@@ -108,6 +111,7 @@ class SearchParser(ParserState):
         self.need("WHEN")
         c = self.full_cond()
         body = self.stmts({"WHEN"})
+        self.left(ln)
         self.opt("END-SEARCH")
         below = self.further(it, c, ln)
         if self.lo is None or self.hi is None:

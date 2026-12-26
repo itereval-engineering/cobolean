@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cobolean.parser.model import Item, has_address, has_marks
+from cobolean.parser.model import Item, descendants, has_address, has_marks
 from cobolean.parser.state import ParserState
 from cobolean.source import Unsupported
 
@@ -14,6 +14,17 @@ def category_of(it: Item) -> str:
     if it.kind[0] in ("num", "edited"):
         return "NUMERIC" if it.kind[0] == "num" else "NUMERIC-EDITED"
     return "ALPHANUMERIC-EDITED" if it.mask else "ALPHABETIC" if getattr(it, "alphabetic", False) else "ALPHANUMERIC"
+
+
+def fields_before(g: Item, table: Item) -> list[Item] | None:
+    """The fields of a group before the table that ends it. None for a group that INITIALIZE may not set field by field."""
+    if g.children == [table]:
+        return []
+    if any(
+        x.redefines or x.cob == "FILLER" or x.just or x.mask or has_marks(x) or x.occurs and x is not table and table not in x.chain() for x in descendants(g)
+    ):
+        return None
+    return [x for x in descendants(g) if x is not table and x not in table.chain() and x.parent in (g, *table.chain())]
 
 
 class InitializeParser(ParserState):
@@ -40,11 +51,12 @@ class InitializeParser(ParserState):
 
     def initialize_plain(self, out: list[tuple], r: tuple, ln: int) -> None:
         """Without any phrase: zeros and spaces."""
-        if has_marks(r[0]):
-            raise Unsupported("INITIALIZE of an alphanumeric-edited field", ln)
         if not self.ibm and r[2] is None and self.initialize_present(out, r[0], ln):
             return
         out.append(("eff", "initialize", (self.loc(r, True),)))
+        if r[2] is None and has_marks(r[0]):  # spaces moved to such a field are edited
+            edited = [(it, subs, None) for it, subs in self.elementary(r[0], list(r[1]), ln) if has_marks(it)]
+            out.extend(self.move(("fill", " "), x, ln) for x in edited)
         if r[2] is None:
             self.repeat_first(out, r, None, ln)
 
@@ -77,11 +89,14 @@ class InitializeParser(ParserState):
             self.repeat_first(out, r, changed, ln)
 
     def initialize_present(self, out: list[tuple], g: Item, ln: int) -> bool:
-        """INITIALIZE of a group that is only a table OCCURS DEPENDING ON: GnuCOBOL sets the present occurrences, and the
+        """INITIALIZE of a group that ends with a table OCCURS DEPENDING ON: GnuCOBOL sets the present occurrences, and the
         first one in any case when its bytes are not all the same."""
-        if len(g.children) != 1 or not g.children[0].odo or g.children[0].occurs < 2 or g.dims() or has_address(g):
+        t = self.last_table(g)
+        if t is None or t.occurs < 2 or g.dims() or has_address(g):
             return False
-        t = g.children[0]
+        first = fields_before(g, t)
+        if first is None:
+            return False
         n = self.resolve(t.odo, t.odo_in, ln)
         leaves = []
 
@@ -95,6 +110,10 @@ class InitializeParser(ParserState):
         plain = all(x.kind[0] in ("text", "group") and not x.redefines and x.cob != "FILLER" and (x is t or not x.occurs) for x in leaves)
         if n.kind[0] != "num" or n.kind[2] or n.dims() or not plain and t.kind != ("group",) and t.kind[-1] != "disp":
             return False
+        if t.parent is not g or first:
+            if plain or t.kind != ("group",):  # GnuCOBOL can set such a table together with the fields before it
+                return False
+            out += [("eff", "initialize", (("load", "ref", x.name, ()),)) for x in first]
         k = self.hidden("OCCURRENCE", ("num", 9, 0, True, "index"), ("num", 0, 0)).name
         at = ("load", "value", k, ())
         one = ("eff", "initialize", (("load", "ref", t.name, (at,)),))

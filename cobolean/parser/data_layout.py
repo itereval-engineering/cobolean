@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from cobolean.parser.model import Item, descendants, ksize
+from cobolean.parser.model import VERBS, Item, descendants, ksize
+from cobolean.parser.sign_over import start_with_zero
 from cobolean.parser.state import ParserState
 from cobolean.source import Unsupported
 
@@ -16,11 +17,15 @@ class DataLayoutParser(ParserState):
 
     def finish_data(self) -> None:
         self.size_records()
-        for it in self.p.all:
-            if it.odo and it.section in ("FILE", "LINKAGE"):
-                self.p.issue(Unsupported("OCCURS DEPENDING ON in " + it.section, it.line))
+        for it in self.zeros:
+            try:
+                start_with_zero(self.p, it, lambda cob: self.pyname(cob, self.names))
+            except Unsupported as e:
+                self.p.issue(e)
+        self.place_renames()
         for f in self.p.files.values():
             try:
+                self.variable_records(f)
                 self.file_sizes(f)
             except Unsupported as e:
                 f["issue"] = e
@@ -34,7 +39,7 @@ class DataLayoutParser(ParserState):
             try:
                 sizes[it.name] = self.size(it) * max(1, it.occurs)
                 if it.redefines and it.section != "FILE" and sizes[it.name] > sizes.get(it.redefines, 0):
-                    if it.section != "WORKING-STORAGE" or not self.ibm and self.initial:
+                    if it.section not in ("WORKING-STORAGE", "LOCAL-STORAGE" if self.ibm else "") or not self.ibm and self.initial:
                         raise Unsupported("REDEFINES larger than its target", it.line)
                     first = redefined(it, self.p.items)
                     longer[first.name] = first, max(sizes[it.name], longer.get(first.name, (0, 0))[1])
@@ -97,11 +102,9 @@ class DataLayoutParser(ParserState):
         """The storage of `first` has the size of its longest redefinition. The rest of it becomes a FILLER that
         follows; returns its size. GnuCOBOL only allows it at level 01, and leaves binary zeros there."""
         n = size - first.size * max(1, first.occurs)
-        self.app.filler += 1
-        rest = Item(first.level, "FILLER", f"filler_{self.app.filler}", ("text", n), parent=group, line=first.line, section=first.section, size=n)
+        rest = Item(first.level, "FILLER", self.filler_name(), ("text", n), parent=group, line=first.line, section=first.section, size=n)
         if not self.ibm:
             rest.value = ("fill", "\0")
-        self.names.add(rest.name)
         among = group.children if group else self.p.items
         among.insert(among.index(first) + 1, rest)
         self.p.all.append(rest)
@@ -114,8 +117,7 @@ class DataLayoutParser(ParserState):
         if not before or c.section != "WORKING-STORAGE" or any(x.value for x in [group, *group.chain()]):
             raise Unsupported("SYNCHRONIZED at the start of a group", c.line)
         last, ch = before[-1], default_character(before[-1], c.line)
-        self.app.filler += 1
-        name = f"{'filler' if last.cob == 'FILLER' else 'slack'}_{self.app.filler}"
+        name = self.filler_name("filler" if last.cob == "FILLER" else "slack")
         pad = Item(c.level, "FILLER", name, ("text", n), parent=group, line=c.line, section=c.section, size=n, slack=True)
         if ch == "0":
             pad.kind = ("num", n, 0, False, "disp")
@@ -125,7 +127,6 @@ class DataLayoutParser(ParserState):
             if ch == "0":
                 raise Unsupported("SYNCHRONIZED after such a field", c.line)
             pad.value = ("fill", "\0")
-        self.names.add(pad.name)
         group.children.insert(group.children.index(c), pad)
         self.p.all.append(pad)
 
@@ -135,19 +136,15 @@ class DataLayoutParser(ParserState):
         if not f.get("recs") or f["org"] == "line" or f.get("sd"):
             return
         sizes = [r.size for r in f["recs"]]
-        lo = min([f.get("cmin") or sizes[0]] + sizes)
+        lo = min([f.get("cmin") or sizes[0], f.get("least") or sizes[0]] + sizes)
         hi = max([f.get("cmax") or 0] + sizes)
         if hi > max(sizes) and not self.ibm and (f["org"] != "sequential") and min(sizes) == max(sizes):
             return  # the end of the record, that no field describes, has no effect
         if hi > max(sizes) and not self.ibm and f["org"] == "sequential" and not f["depending"]:
-            # GnuCOBOL: records of several sizes, in an area whose end has no name
-            self.app.filler += 1
-            area = Item(1, "FILLER", f"filler_{self.app.filler}", ("text", hi), line=f["line"], section="FILE", size=hi)
-            area.redefines = f["rec"].name
-            self.names.add(area.name)
-            self.p.items.insert(self.p.items.index(f["recs"][-1]) + 1, area)
-            self.p.all.append(area)
-            f["recs"].append(area)
+            f["recs"].append(self.whole_area(f, hi))  # GnuCOBOL: records of several sizes
+        elif hi > max(sizes) and self.ibm and self.only_read(f) and f.get("recording", "F")[:1] == "F" and min(sizes) == max(sizes) and not f.get("cmin"):
+            f["whole"] = self.whole_area(f, hi)  # the end of each record is read, and nothing can see it
+            return
         elif hi > max(sizes):
             raise Unsupported("RECORD larger than its description", f["line"])
         mode = f.get("recording", "")[:1] if self.ibm else ""  # F, V, U or S; without it IBM looks at the sizes
@@ -158,6 +155,26 @@ class DataLayoutParser(ParserState):
         f["varying"] = lo if lo != hi or mode == "V" else 0
         if f["varying"] and f["org"] != "sequential":
             raise Unsupported("INDEXED with records of several sizes", f["line"])
+
+    def whole_area(self, f: dict[str, Any], size: int) -> Item:
+        """The record area of the size that RECORD CONTAINS gives. Its end has no name."""
+        area = Item(1, "FILLER", self.filler_name(), ("text", size), line=f["line"], section="FILE", size=size)
+        area.redefines = f["rec"].name
+        self.p.items.insert(self.p.items.index(f["recs"][-1]) + 1, area)
+        self.p.all.append(area)
+        return area
+
+    def only_read(self, f: dict[str, Any]) -> bool:
+        """Every OPEN of this file is for INPUT, and it is not a file that SORT reads or writes by itself."""
+        mode = ""
+        for t in self.t:
+            if t.text in VERBS and t.kind == "word":
+                mode = {"OPEN": "OPEN", "SORT": "SORT", "MERGE": "SORT"}.get(t.text, "")
+            elif mode and t.text in ("INPUT", "OUTPUT", "I-O", "EXTEND"):
+                mode = t.text
+            elif t.text == f["cob"] and mode not in ("", "INPUT"):
+                return False
+        return f["org"] == "sequential"
 
 
 def redefined(it: Item, among: list[Item]) -> Item:

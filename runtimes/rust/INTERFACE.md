@@ -94,7 +94,7 @@ fn main() {
 
 **Numbers**: `+ - *`, `-x` and `== != < <= > >=` are the operators of `Dec`, with a `Dec` or an `i64` on the right. They are exact and never fail. As in the model, the scale of a `Dec` is never reduced silently: `1.0` keeps scale 1, which matters for "is an integer".
 
-**Functions**: the names and arguments of `prim` and `effect` in `Cobol/Runtime.lean`, in the same order. A function that reads only its arguments is free (`div(a, b)?`); the others are methods of `ws`. Methods among `prim`: `text_to_num unedit numval numval_c numval_c_error test_numval is_numeric is_numeric_field clock environment command_line argument_count current_date at_end invalid_key failed opened_as`. Every `effect` is a method.
+**Functions**: the names and arguments of `prim` and `effect` in `Cobol/Runtime.lean`, in the same order. A function that reads only its arguments is free (`div(a, b)?`); the others are methods of `ws`. Methods among `prim`: `text_to_num unedit numval numval_c numval_c_error test_numval is_numeric is_numeric_field moved clock environment command_line argument_count current_date at_end invalid_key failed opened_as`. Every `effect` is a method.
 
 - A numeric argument accepts `Dec` and `i64`; a text argument accepts a text, a literal and a figurative constant.
 - A file is passed as a `FileId`. The field named by `bind` and `unbind` (first argument) or by `reset` is passed as a `Field`.

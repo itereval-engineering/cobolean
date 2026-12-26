@@ -2,7 +2,14 @@
 
 > **Experimental.** Nothing here has been compared with a real Db2 or a real CICS. The simulator is for tests and demonstrations, not for production.
 
-`EXEC SQL` and `EXEC CICS` need [IBM mode](ibm-mode.md) (`--ibm COMPAT` or `--ibm EXTEND`).
+`EXEC CICS` needs [IBM mode](ibm-mode.md) (`--ibm COMPAT` or `--ibm EXTEND`). `EXEC SQL` works in both modes.
+
+Without IBM mode, a program with `EXEC SQL` is read as one for GnuCOBOL and a precompiler such as GixSQL or Open-COBOL-ESQL:
+
+- its `SQLCA` is the copybook of your folders, or the one of Db2 if there is none;
+- the precompiler puts a `CALL` in place of each statement, and GnuCOBOL sets `RETURN-CODE` after a `CALL`, so each statement may change `RETURN-CODE`;
+- the names that a precompiler adds to the program (`GIXSQL-...`) are not known, and a program that uses them is refused;
+- nothing here has been compared with a precompiler.
 
 ## What is proved, and what is not
 
@@ -13,6 +20,29 @@ Each command becomes a call that sends the command and its values, then stores t
 
 - **Trusted:** the table that says which options of a CICS command are sent, and which ones the answer fills (`cobolean/cics_options.py`). It follows the IBM documentation, but it was not compared with a CICS translator. Every option that names a field is listed as sent, filled, or both (`cobolean/cics_documented.py`, with the pages of IBM). *Both* is for the fields that IBM reads and writes, and for the few whose description leaves a doubt: no answer is lost then. A program that uses an option outside the list is refused. The same holds for SQL: a host variable is sent, filled or both according to the statement (`cobolean/host_variables.py`), and a statement that is not known to do either is refused.
 - **Trusted:** which host variables an SQL statement reads, and which it writes (`cobolean/host_variables.py`). A statement whose variables we cannot sort is refused.
+
+## CICS programs that reach each other by CALL
+
+CICS adds `DFHEIBLK` and `DFHCOMMAREA` before the arguments of any program that has `EXEC CICS`. So the `CALL` must give them:
+
+```cobol
+CALL "SUBP" USING DFHEIBLK DFHCOMMAREA WS-AMOUNT
+```
+
+`SUBP` then works on the areas of its caller, and `EXEC CICS RETURN` in `SUBP` ends the task. These are refused:
+
+- a `CALL` that does not give both areas to a program with `EXEC CICS`;
+- a `CALL` that gives `DFHEIBLK` to a program without `EXEC CICS`, unless it names `DFHEIBLK` first after `USING`;
+- `HANDLE` in any of the programs, when more than one has `EXEC CICS`.
+
+## Random numbers
+
+IBM does not say how `FUNCTION RANDOM` draws its numbers, so no translation can draw the same ones. In IBM mode, `COMPUTE X = ((999 - 1) * FUNCTION RANDOM(SEED)) + 1` is sent to the outside, as a command with the formula and the values of its fields, and the answer fills `X`.
+
+- **Proved:** both programs send the same formula with the same values, and do the same thing with the answer.
+- **Not proved:** that the answer is the result of the formula. `region.py` computes it with the random numbers of Python.
+
+The `COMPUTE` must have one field to fill, without `ROUNDED` and without `ON SIZE ERROR`, and only numbers, fields, `+ - * /`, `FUNCTION INTEGER` and `FUNCTION INTEGER-PART`. Other forms are refused.
 
 ## Addresses
 
@@ -33,7 +63,7 @@ cobolean LISTING.cbl --ibm COMPAT -o py > /dev/null
 python3 -c "import sqlite3; sqlite3.connect('branch.db').executescript(open('accounts.sql').read())"
 ```
 
-`region.py` is copied next to the translation. It answers SQL from a SQLite database and plays a small CICS: one terminal, keyed files, queues, screens, `LINK`, `XCTL` and `RETURN`. This command runs a screen session, with the keys listed in `keys.json`:
+`region.py` and `answers.py` are copied next to the translation. They answer SQL from a SQLite database and play a small CICS: one terminal, keyed files, queues, screens, `LINK`, `XCTL` and `RETURN`. This command runs a screen session, with the keys listed in `keys.json`:
 
 ```sh
 python3 py/region.py region.json keys.json
@@ -83,4 +113,4 @@ A copybook is looked for under its name alone, then with `.cpy`, `.copy`, `.cbl`
 
 ## Refused
 
-Dynamic SQL with descriptors, rowsets, tables used as host variables, `SET (:A, :B) = ...`, host structures whose indicator table has another number of elements, the commands `EXEC CICS DOCUMENT`, CICS commands in a program reached by `CALL`, IMS (`EXEC DLI`) and `DFHVALUE` outside a CICS command. `EXEC SQL` without an `SQLCA` is refused, as by Db2.
+Dynamic SQL with descriptors, rowsets, tables used as host variables, `SET (:A, :B) = ...`, host structures whose indicator table has another number of elements, the commands `EXEC CICS DOCUMENT`, IMS (`EXEC DLI`), and `DFHVALUE` outside a CICS command unless it is moved to, or compared with, a field `PIC S9(8) COMP`. `EXEC SQL` without an `SQLCA` is refused, as by Db2.

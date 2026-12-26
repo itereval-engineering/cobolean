@@ -14,34 +14,21 @@ LOADS = {"value": "get", "text": "text", "show": "show", "zoned": "zoned", "digi
 STORES = {"move": "set", "raw": "set_raw", "round": "set_rounded", "check": "set_checked", "checkround": "set_checked_rounded"}
 # Functions that read the program or its machine: methods of `ws`, like all the effects.
 METHODS = set(
-    """text_to_num unedit numval numval_c numval_c_error test_numval is_numeric is_numeric_field clock environment
+    """text_to_num unedit unedit_as numval numval_c numval_c_error test_numval is_numeric is_numeric_field moved clock environment
 command_line argument_count current_date at_end invalid_key failed opened_as""".split()
 )
 # Functions with any number of arguments: how many come before the array.
 FIXED = {
-    "display": 0,
-    "display_no_advancing": 0,
-    "display_error": 0,
-    "concatenate": 0,
-    "fmax": 0,
-    "fmin": 0,
-    "reset": 0,
-    "inspect_tally": 1,
-    "inspect_replace": 1,
-    "sort_file": 1,
-    "sort_using": 1,
-    "sort_giving": 1,
-    "string_into": 2,
-    "sort_table": 2,
-    "exchange": 2,
-    "inspect_replace_part": 3,
-    "string_into_part": 4,
-    "unstring": 4,
+    **dict.fromkeys("display display_no_advancing display_error concatenate fmax fmin reset".split(), 0),
+    **dict.fromkeys("inspect_tally inspect_replace sort_file sort_ordered sort_using sort_giving".split(), 1),
+    **dict.fromkeys("string_into sort_table exchange".split(), 2),
+    **dict.fromkeys("inspect_replace_part".split(), 3),
+    **dict.fromkeys("string_into_part unstring".split(), 4),
 }
 CLOSES = ("close", "close_lock", "close_no_rewind", "close_unit")
 FILE_FIRST = set(
     """at_end invalid_key failed opened_as file_error open_input open_output open_extend open_io read read_at_end
-read_previous read_key start write write_or write_after write_before rewrite delete sort_begin release sort_file sort_end return_
+read_previous read_key start write write_or write_after write_before rewrite delete sort_begin release sort_file sort_ordered sort_end return_
 sort_using sort_giving""".split()
 ) | set(CLOSES)
 USAGES = {
@@ -68,7 +55,7 @@ OURS = set(
     """program main run times data file group num text text_right edited div power compare compare_ebcdic quotient cut
 ord_ebcdic char_ebcdic part overlay remainder upper lower reverse trim trim_left trim_right length ord_ fmax fmin floor intpart
 fabs fmod frem is_alpha is_upper is_lower concatenate char integer_of_date integer_of_day date_of_integer test_date drawn sqrt
-as_picture as_picture_rounded round_to is_class edit_text within
+as_picture as_picture_rounded round_to is_class edit_text within whole_within float_error settled certain positive_root
 para ws run_with parse_small outside""".split()
 )
 CONSTS = {"ITEMS", "LINKAGE", "FILES", "DATA", "SPACES", "ZEROS", "HIGH_VALUES", "LOW_VALUES", "QUOTES", "EBCDIC_HIGH_VALUES", "ALL", "NONE"}

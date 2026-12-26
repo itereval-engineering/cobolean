@@ -1,0 +1,31 @@
+--- start
+ 4|     in
+ 5|xxyy
+cursor 24,1
+--- ENTER
+ 4|     in
+ 5|xxyy
+ 7|        aa bb
+ 8|  cc
+cursor 24,1
+--- ENTER
+ 1|zero
+ 4|     in
+ 5|xxyy
+ 7|        aa bb
+ 8|  cc
+12|       one  twothree
+13|   fourfive
+16|   six                       seven
+cursor 24,1
+--- ENTER
+ 1|zero
+ 4|     in
+ 5|xxyy
+ 7|        aa bb
+ 8|  cc
+12|       one  twothree
+13|   fourfive
+16|   six                       seven
+cursor 24,1
+--- exit 0

@@ -29,10 +29,8 @@ from pathlib import Path
 from types import FrameType
 from typing import Any, NoReturn
 
-from cobolean.copying import expand_copy
 from cobolean.dialect import Ibm
-from cobolean.lexer import tokenize
-from cobolean.loading import decimal_comma
+from cobolean.loading import decimal_comma, with_copies
 from cobolean.parser import parse
 from cobolean.source import Tok, Unsupported, read
 from cobolean.source_format import free_format
@@ -128,7 +126,7 @@ def load(row: Row, ibm: Ibm | None = IBM) -> list[Tok]:
     directive = bool(re.match(r"\s*>>\s*SOURCE\b.*\bFREE\b", text, re.I))
     free = free_format(text) if row["fmt"] == "auto" else row["fmt"] == "free" or directive
     comma = decimal_comma(text, free)
-    return expand_copy(tokenize(text, free, comma), incs(row["repo"], file), free, comma, bool(ibm))
+    return with_copies(text, incs(row["repo"], file), free, comma, bool(ibm))
 
 
 def programs(repo: str) -> list[Row]:

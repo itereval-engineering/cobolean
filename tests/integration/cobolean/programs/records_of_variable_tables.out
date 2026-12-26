@@ -1,0 +1,45 @@
+G00
+K00
+X00
+Y00
+G00
+K00
+X00
+Y00
+G00
+K00
+X00
+Y00
+G00
+K00
+X00
+Y00
+G00
+K00
+X00
+Y00
+Y00
+00 005 [005aabbccddee][005aabbccddee       ]
+00 005 [005aabbccddee][005aabbccddee       ]
+00 005 [005aabbccddee]
+00 [005a]
+00 004 [004aabbccdd][004aabbccdd         ]
+00 004 [004aabbccdd][004aabbccdd         ]
+00 004 [004aabbccdd]
+00 [004a]
+00 003 [003aabbcc][003aabbcc           ]
+00 003 [003aabbcc][003aabbcc           ]
+00 003 [003aabbcc]
+00 [003a]
+00 002 [002aabb][002aabb             ]
+00 002 [002aabb][002aabb             ]
+00 002 [002aabb]
+00 [002a]
+00 001 [001aa][001aa               ]
+00 001 [001aa][001aa               ]
+00 001 [001aa]
+00 [001a]
+END
+END
+END
+00 [pqrs]

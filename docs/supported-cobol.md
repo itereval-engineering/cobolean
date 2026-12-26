@@ -13,11 +13,15 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | Construct | Default | IBM |
 |---|---|---|
 | `DISPLAY` numbers, signed or not, `SIGN LEADING` or `TRAILING`, `SEPARATE` | yes | yes |
+| A number with `SIGN SEPARATE` that `REDEFINES` an item of level 01 or 77. GnuCOBOL sets it to zero at the start | yes | yes |
 | `COMP`, `COMP-3`, `COMP-5`, `BINARY`, `PACKED-DECIMAL` | yes | yes |
 | Edited numbers (`Z`, `*`, `$`, `+`, `-`, `CR`, `DB`, `,`, `/`, `B`) | yes | yes |
 | Groups, `REDEFINES` no longer than its target (at level 01, it can be longer), level 88, level 77 | yes | yes |
+| Level 66, `RENAMES`. Refused for GnuCOBOL: another name for one field that has `USAGE`, `SIGN`, `JUSTIFIED` or `BLANK WHEN ZERO` (GnuCOBOL forgets them) | yes | yes |
 | `OCCURS`, several dimensions, `INDEXED BY` | yes | yes |
-| `OCCURS ... DEPENDING ON` in `WORKING-STORAGE`, elements used one by one | yes | yes |
+| `OCCURS ... DEPENDING ON` in `WORKING-STORAGE` and `LINKAGE`, at the end of its group. The group has the size of the present occurrences | yes | yes |
+| `OCCURS ... DEPENDING ON` in the records of a sequential file. IBM: only when the program reads the file, and without `INTO` unless `RECORD ... DEPENDING ON` gives the size | yes | partly |
+| `INITIALIZE`, `INSPECT REPLACING` and `INSPECT CONVERTING` of a group that ends with such a table. `INITIALIZE`: a table of groups, without `FILLER` or `REDEFINES` in the group | yes | **no** |
 | `CURRENCY SIGN` with `PICTURE SYMBOL "$"`: the program prints `$`, like GnuCOBOL 3.1.2, not the sign | yes | **no** |
 | Other forms of `CURRENCY SIGN` | **no** | **no** |
 | `COMP-1`, `COMP-2` (floating point) | **no** | **no** |
@@ -26,9 +30,9 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | `GLOBAL` | **no** | **no** |
 | `BINARY-LONG` and similar types | yes | **no** |
 | `SYNCHRONIZED` on a simple field, outside tables | yes | yes |
-| `PICTURE` with `P` | **no** | **no** |
-| Alphanumeric edited `PICTURE` (`XXBXX`) | yes | **no** |
-| Numbers of 19 to 31 digits, `DISPLAY` or `COMP-3` | yes | **no** |
+| `PICTURE` with `P`, `USAGE DISPLAY`. Refused: `DISPLAY` of a field with `P` on the right (GnuCOBOL shows a wrong character). A text moved to it must be made of digits, or the program stops | yes | **no** |
+| Alphanumeric edited `PICTURE` (`XX/XX/XX`). IBM: refused after `MOVE ALL "..."` or `HIGH-VALUES` | yes | yes |
+| Numbers of 19 to 31 digits, `DISPLAY` or `COMP-3`. IBM: read with `ARITH(EXTEND)` | yes | yes |
 | `LOCAL-STORAGE SECTION` | yes | yes |
 | `SCREEN SECTION` ([experimental](full-screens.md)) | yes | **no** |
 | `REPORT SECTION` (Report Writer) | **no** | **no** |
@@ -40,9 +44,13 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | `MOVE`, `MOVE CORRESPONDING`, reference modification | yes | yes |
 | `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`, `COMPUTE`, with `ROUNDED` and `ON SIZE ERROR` | yes | yes |
 | A calculation with several results that share bytes with what it reads | **no** | **no** |
-| `ON SIZE ERROR` with several receiving fields | yes | **no** |
+| `ON SIZE ERROR` with several receiving fields | yes | yes |
+| `ON SIZE ERROR` on an edited field, without a floating `$` (IBM: also with one before the point) | yes | yes |
+| A receiving field that is also an operand of `COMPUTE A B = ...` or `... GIVING A B` | yes | yes |
 | Power with a small whole exponent (`N ** 2`) | yes | yes |
-| Power with a variable exponent (`N ** M`) | yes | **no** |
+| Power of whole numbers with a variable exponent (`2 ** N`) | yes | yes |
+| Power of a number with decimals and a variable exponent (`(1 + RATE) ** N`) | yes | **no** |
+| Exponent of `0.25`, `0.5`, `1.5`... (IBM: stops when the rounded result is not sure) | **no** | yes |
 | Division inside a condition | yes | **no** |
 | `IF`, `EVALUATE` (with `ALSO`, `THRU`, `TRUE`), abbreviated conditions, class conditions | yes | yes |
 | `PERFORM` (`TIMES` with a counter that fits in a signed 64-bit number, `UNTIL`, `VARYING ... AFTER`, `THRU`, inline) | yes | yes |
@@ -51,6 +59,7 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | `SEARCH`, `SEARCH ALL` | yes | yes |
 | `STRING`, `UNSTRING`, `INSPECT`, `INITIALIZE`, `SET` | yes | yes |
 | `ACCEPT` from the keyboard, `DATE`, `DAY`, `TIME`, `DAY-OF-WEEK` | yes | yes |
+| `ACCEPT ... ON EXCEPTION`, from the keyboard, `ENVIRONMENT` or `ARGUMENT-VALUE` | yes | **no** |
 | `DISPLAY ... AT`, `ACCEPT ... AT` (full screen, [experimental](full-screens.md)) | yes | **no** |
 | `CALL` of a missing program, `ON EXCEPTION` | yes | yes |
 | `CALL` of a nested program | yes | yes |
@@ -58,7 +67,8 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | `CALL` with arguments that share bytes, when the called program reads one after it writes the other | **no** | **no** |
 | `CALL` of a translated program with an `EXTERNAL` record as argument | **no** | **no** |
 | `CALL "SYSTEM"` with one command | yes | **no** |
-| `CALL` of another system routine (most `CBL_` and `C$` names) | **no** | **no** |
+| `CALL` of `CBL_RENAME_FILE`, `CBL_COPY_FILE`, `CBL_DELETE_FILE`, `CBL_CREATE_DIR`, `CBL_DELETE_DIR`, `C$GETPID` | yes | **no** |
+| `CALL` of another system routine (most `CBL_` and `C$` names), or of a function of the C, `ncurses`, `gmp`, `db` or `xml2` libraries | **no** | **no** |
 | `ALLOCATE`, `FREE` | **no** | **no** |
 | `JSON`, `XML` | **no** | **no** |
 
@@ -66,13 +76,16 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 
 | Construct | Default | IBM |
 |---|---|---|
-| `SUM`, `PI`, `E` | yes | **no** |
+| `SUM`, `RANGE`, `MIDRANGE`, `PI`, `E` | yes | **no** |
 | `LENGTH`, `UPPER-CASE`, `LOWER-CASE`, `REVERSE`, `TRIM`, `NUMVAL`, `NUMVAL-C`, `ORD`, `CURRENT-DATE` | yes | yes |
 | `MOD`, `REM`, `ABS`, `INTEGER`, `INTEGER-PART`, `MAX`, `MIN` of numbers | yes | yes |
 | `INTEGER-OF-DATE`, `DATE-OF-INTEGER` | yes | yes |
-| `SQRT`, `INTEGER-OF-DAY` | yes | **no** |
+| `INTEGER-OF-DAY` | yes | yes |
+| `SQRT` (IBM: stops when the rounded result is not sure) | yes | yes |
 | Functions of whole numbers inside a larger expression | yes | yes |
-| Most functions of decimal numbers inside a larger expression, `NUMVAL` | yes | **no** |
+| `NUMVAL`, `NUMVAL-C` inside a larger expression (IBM: stops when the rounded result is not sure) | yes | yes |
+| `MAX`, `MIN`, `ABS`, `INTEGER`, `INTEGER-PART` of decimal numbers inside a larger expression; IBM: without a division in their arguments | yes | yes |
+| Other functions of decimal numbers inside a larger expression | yes | **no** |
 | Other functions: `SIN`, `LOG`, `ANNUITY`... | **no** | **no** |
 
 ## Files
@@ -83,19 +96,19 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | Line sequential files | yes | yes |
 | Indexed files, alternate keys with duplicates, `START`, `READ NEXT`, `REWRITE`, `DELETE` | yes | yes |
 | `DECLARATIVES` with `USE AFTER ERROR` | yes | yes |
-| Relative files | **no** | **no** |
+| Relative files with records of one size. Refused: `OPEN EXTEND`, `READ PREVIOUS` | yes | yes |
 | `WRITE ... ADVANCING` lines or `PAGE` | yes | yes |
 | `WRITE ... AT END-OF-PAGE` | **no** | **no** |
 | `SORT` with `USING`, `GIVING`, `INPUT PROCEDURE`, `OUTPUT PROCEDURE` | yes | yes |
 | `SORT` with indexed files | yes | **no** |
-| `MERGE` | yes | **no** |
+| `MERGE` (IBM: stops if the records of a file are not in order) | yes | yes |
 | `SORT` of a table in memory | yes | yes |
 
 ## SQL, CICS and IMS (experimental)
 
 | Construct | Default | IBM |
 |---|---|---|
-| `EXEC SQL` with host variables, cursors, `WHENEVER` | **no** | yes |
+| `EXEC SQL` with host variables, cursors, `WHENEVER` | yes | yes |
 | Dynamic SQL with descriptors, rowsets | **no** | **no** |
 | `EXEC CICS` (`SEND`, `RECEIVE`, `READ`, `WRITE`, `LINK`, `RETURN`...) | **no** | yes |
 | `EXEC CICS` with `SET(ADDRESS OF ...)` | **no** | **no** |
@@ -117,6 +130,7 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 - A program name held in a field is accepted only if its possible values are literals in the source.
 - A program that calls itself, directly or not, is refused.
 - `CALL "SYSTEM"` runs the same shell command as the COBOL program did. What the command does is not part of the proof, which holds whatever it answers and whatever it does to the files. If a file is open, only a command that touches none (`clear`, `sleep`, `echo`...) is run: any other one stops the program with exit code 77. A Java program also stops with exit code 77 when the command ends with an exit code above 128, which Java cannot tell from a signal, or when the command has a character outside ASCII. Python and Rust go on in both cases.
+- `CALL` of `CBL_RENAME_FILE` and the other routines about files does the same thing to the files as the COBOL program did, under the same terms as `CALL "SYSTEM"`: the proof holds whatever the routine answers. The program stops with exit code 77 if a file is open, or if the name has a quote or a backslash.
 
 ## Pointers in IBM mode
 

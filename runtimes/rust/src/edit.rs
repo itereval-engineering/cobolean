@@ -46,7 +46,7 @@ fn is_point(c: &u8) -> bool {
 }
 
 /// Decimals that the picture shows on IBM.
-fn decimals(pic: &[u8]) -> u32 {
+pub(crate) fn decimals(pic: &[u8]) -> u32 {
     let after = pic.iter().skip_while(|c| !is_point(c)).skip(1);
     after.filter(|c| b"9Z*".contains(c) || b"+-$".contains(c) && count(pic, **c) > 1).count() as u32
 }

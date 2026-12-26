@@ -1,4 +1,4 @@
-//! What answers EXEC SQL and EXEC CICS. Not part of `cobol::*`: a program does not name it.
+//! What answers EXEC SQL, EXEC CICS and the full-screen statements (terminal.rs). Not part of `cobol::*`: a program does not name it.
 pub use crate::data::{Kind, Num, Usage};
 use crate::dec::Dec;
 use crate::value::*;
@@ -62,8 +62,12 @@ impl Ws {
             places.push(l);
             areas.push(self.seen(l)?);
         }
-        let Some(outside) = &mut self.outside else { return bad("no answer to a command") };
-        let answer = outside.ask(&command, &given, &areas).map_err(Stop::Model)?;
+        let answer = if command.starts_with(b"SCREEN ") {
+            self.terminal.ask(&mut self.console, &command, &given, &areas)?
+        } else {
+            let Some(outside) = &mut self.outside else { return bad("no answer to a command") };
+            outside.ask(&command, &given, &areas).map_err(Stop::Model)?
+        };
         if answer.areas.len() != areas.len() {
             return bad("answer to a command");
         }

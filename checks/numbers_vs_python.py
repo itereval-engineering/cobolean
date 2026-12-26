@@ -37,17 +37,23 @@ def tried(f):
         return "model"  # IndexError: an edited PICTURE outside the model
 
 
+def read(ws, usage):
+    """What the statements of a program can see of the field."""
+    shown = [tried(lambda: text(ws.x)), tried(lambda: ws.show.x), tried(lambda: ws.digits.x), str(rt.is_numeric_field(ws.ref.x)).lower()]
+    return "|".join(shown + ([tried(lambda: ws.zoned.x.encode("latin-1").hex())] if usage[0] == "z" else []))
+
+
 def python(line):
     """The answer of cobolrt.py to a case, in the form of NumbersRun.java."""
     f = line.split(" ")
     if f[0] in "SL":
         d, s, g, u = f[2:6]
-        ws = rt.W.ws = rt.Storage([rt.Item("x", rt.Num(int(d), int(s), g == "1", u))], comma=f[0] == "L" and f[1] == "1")
+        ws = rt.W.ws = rt.Storage([rt.Item("x", rt.Num(int(d), int(s), g == "1", u))], comma=f[0] == "L" and f[1] == "1", ibm=u[0] == "z")
         if f[0] == "S":
             (ws if f[1] == "value" else getattr(ws, f[1])).x = val(f[6])
             return ws._mem.hex()
         ws._mem[:] = bytes.fromhex(f[6])
-        return "|".join([tried(lambda: text(ws.x)), tried(lambda: ws.show.x), tried(lambda: ws.digits.x), str(rt.is_numeric_field(ws.ref.x)).lower()])
+        return read(ws, u)
     if f[0] == "E":
         ws = rt.W.ws = rt.Storage([rt.Item("x", rt.Edited(f[4], f[2] == "1", f[3] == "1"))], comma=f[3] == "1")
         (ws.rounded if f[1] == "1" else ws).x = val(f[5])

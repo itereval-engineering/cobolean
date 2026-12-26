@@ -35,6 +35,8 @@ def source(tmp_path: Path) -> Path:
     [
         ("DISPLAY A", "DISPLYA A", "line 8", "Check the spelling"),
         ("DISPLAY A", "DISPLAY B", "line 8", "B is not declared"),
+        ("PROCEDURE DIVISION.", "PROCEDUR DIVISION.", "program:", "the spelling of this header"),
+        ("VALUE 7.", "VALUE 7", "program:", "the period before it"),
         ("DISPLAY A", "PERFORM NOWHERE", "line 8", "the paragraph NOWHERE does not exist"),
         ("DISPLAY A", "COMPUTE A = 1.5 ** 2.5", "line 8", "put one of the constants in a field"),
     ],

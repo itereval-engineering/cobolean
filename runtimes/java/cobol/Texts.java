@@ -201,6 +201,16 @@ public final class Texts {
         return v.negate();
     }
 
+    /** The number of an edited field whose picture is `pic`. IBM describes no result for a text that this picture cannot give. */
+    public static Dec uneditAs(CharSequence text, CharSequence pic, int blankWhenZero) {
+        String p = Edited.point(pic.toString(), Run.ws.comma);
+        Dec v = unedit(text);
+        if (p.indexOf('V') >= 0) v = Dec.of(v.coefficient(), v.scale() + Edited.ibmDecimals(p));
+        if (Run.ws.ibm && !Edited.point(IbmEdit.edit(p, blankWhenZero != 0, v.coefficient(), v.scale()), Run.ws.comma).contentEquals(text))
+            throw new CobolError("text that is not of the PICTURE of its edited field");
+        return v;
+    }
+
     /** FUNCTION NUMVAL */
     public static Dec numval(CharSequence text) { return CoboleanText.numval(pointed(text.toString()), Run.ws.ibm); }
     /** FUNCTION NUMVAL-C */

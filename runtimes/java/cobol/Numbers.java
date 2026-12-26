@@ -1,6 +1,7 @@
 package cobol;
 
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 
 /** The functions on numbers. A calculated number is a Dec; a size known at compile time is an int. */
 public final class Numbers {
@@ -84,8 +85,16 @@ public final class Numbers {
 
     /** `a`, which must have at most `digits` digits before the point. */
     public static Dec within(Dec a, int digits) {
-        if (!a.digitsAtMost(digits + a.scale())) throw new CobolError("packed field over its PICTURE");
+        if (!a.digitsAtMost(digits + a.scale())) throw new CobolError("number over its PICTURE, or not translated: a key of 0 in a RELATIVE file, a text not made of digits for a PICTURE with P");
         return a;
+    }
+
+    /** `a`, which must be a whole number of at most `digits` digits, and not below zero unless `negative` is 1. */
+    public static Dec wholeWithin(Dec a, int digits, int negative) {
+        Dec whole = intpart(a);
+        if (whole.compareTo(a) != 0 || !whole.digitsAtMost(digits) || negative == 0 && whole.sign() < 0)
+            throw new CobolError("number that the calculation of IBM could round");
+        return whole;
     }
 
     // -- FUNCTION RANDOM
@@ -100,5 +109,21 @@ public final class Numbers {
         if (!(r.item() instanceof Num n)) throw new CobolError("number expected");
         if (n.format == GnuFormats.COMP3) return GnuFormats.numericPacked(n, r.off());
         try { n.load(r.off()); return true; } catch (CobolError e) { return false; }
+    }
+
+    // -- MOVE
+    /** The bytes of target after a MOVE from source: two numbers with a sign, DISPLAY or COMP-3.
+     * GnuCOBOL copies the sign apart from the digits, so that a zero can keep a minus.
+     * Between two COMP-3 of other sizes it looks at the number instead, once its decimals are cut. */
+    public static String moved(Ref source, Ref target) {
+        if (!(target.item() instanceof Num t && source.item() instanceof Num s && t.signed && s.signed)) throw new CobolError("numbers with a sign expected");
+        Dec n = s.load(source.off());
+        boolean minus = n.sign() < 0 || source.text().equals(GnuFormats.minusZero(s));
+        n = n.toScale(t.scale, false);
+        if (t.format == GnuFormats.COMP3 && s.format == GnuFormats.COMP3 && (t.digits != s.digits || t.scale != s.scale)) minus = n.sign() < 0;
+        if (minus && n.coefficient().remainder(Dec.pow10(t.digits)).signum() == 0 && GnuFormats.minusZero(t) instanceof String zero) return zero;
+        byte[] b = new byte[t.size];
+        t.format.store(b, 0, t, n);
+        return new String(b, StandardCharsets.ISO_8859_1);
     }
 }

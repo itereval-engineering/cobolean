@@ -334,13 +334,14 @@ fn step(ws: &mut Ws, name: &str, a: &[A]) -> Result<Out, Stop> {
     free
         div(x n, y n) power(x n, y n) quotient(x n, y n, z n) cut(x n, y n, z n) remainder(x n, y n, z n)
         fmax(x s) fmin(x s) floor(x n) intpart(x n) fabs(x n) fmod(x n, y n) frem(x n, y n) sqrt(x n) drawn(x n)
+        float_error(x n, y n) settled(x n, y n, z n) certain(x n, y n) positive_root(x n)
         within(x n, y n) as_picture(x n, y n, z n) as_picture_rounded(x n, y n, z n) round_to(x n, y n, z v) is_class(x v, y v) edit_text(x v, y v)
         test_date(x n) integer_of_date(x n) integer_of_day(x n) date_of_integer(x n)
         compare(x v, y v) compare_ebcdic(x v, y v) part(x v, y n, z n) overlay(x v, y n, z n, t v)
         upper(x v) lower(x v) reverse(x v) trim(x v) trim_left(x v) trim_right(x v) concatenate(x s) length(x v)
         ord_(x v) ord_ebcdic(x v) char(x n) char_ebcdic(x n) is_alpha(x v) is_upper(x v) is_lower(x v);
     methods
-        text_to_num(x v, y n, z n) unedit(x v) numval(x v) numval_c(x v) numval_c_error(x v) test_numval(x v)
+        text_to_num(x v, y n, z n) unedit(x v) unedit_as(x v, y v, z n) numval(x v) numval_c(x v) numval_c_error(x v) test_numval(x v)
         is_numeric(x v) is_numeric_field(x l) clock(x v) environment(x v) command_line() argument_count() current_date()
         at_end(x d) invalid_key(x d) failed(x d) opened_as(x d, y v)
         display(x s) display_no_advancing(x s) display_error(x s) accept(x l) accept_raw(x l) accept_omitted()
@@ -353,7 +354,7 @@ fn step(ws: &mut Ws, name: &str, a: &[A]) -> Result<Out, Stop> {
         read(x d) read_at_end(x d) read_previous(x d, y n) read_key(x d, y n, z n) start(x d, y v, z n, t n, u n)
         write(x d, y v) write_or(x d, y v) write_after(x d, y v, z v) write_before(x d, y v, z v) rewrite(x d, y v, z n) delete(x d, y n)
         file_error(x d) several_files() call_external(x v) call_unknown() past_end() exchange(x v, y n, z s)
-        sort_table(x l, y n, z s) sort_begin(x d) release(x d, y v) sort_file(x d, y s) return_(x d)
+        sort_table(x l, y n, z s) sort_begin(x d) release(x d, y v) sort_file(x d, y s) sort_ordered(x d, y s) return_(x d)
         sort_using(x d, y s) sort_giving(x d, y s) sort_end(x d)
     })
 }
@@ -365,7 +366,7 @@ fn pure(name: &str) -> bool {
         inspect_convert inspect_convert_part open_input open_output open_extend open_io close_checked close_lock_checked \
         close_no_rewind_checked close_unit_checked read read_at_end read_previous read_key start write write_or write_after \
         write_before rewrite delete file_error several_files call_external call_unknown past_end exchange sort_table sort_begin \
-        release sort_file return_ sort_using sort_giving sort_end";
+        release sort_file sort_ordered return_ sort_using sort_giving sort_end";
     !EFFECTS.split_whitespace().any(|e| e == name)
 }
 

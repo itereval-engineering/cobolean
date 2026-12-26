@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from cobolean.source import Unsupported
+from cobolean.source import Tok, Unsupported
 
 FIG = {
     "ZERO": "0",
@@ -64,7 +64,7 @@ ENDS = {
     "END",
 }
 PYRES = set(keyword.kwlist) | set(
-    """within unbind edit_text is_class round_to past_end close_unit close_lock close_no_rewind several_files call_unknown failed opened_as file_error string_into_part accept_raw as_picture as_picture_rounded char_ebcdic compare_ebcdic cut ord_ebcdic quotient zoned inspect_replace_part inspect_convert_part sort_table sleep run_command argument_position accept_omitted call_external calendar char concatenate date_of_integer datetime integer_of_date integer_of_day sqrt draw drawn reset test_date test_numval accept_argument argument_count at_end bind bisect call command_line delete display_error environment invalid_key open_io read_key read_previous release return_ return_code rewrite sort_begin sort_end sort_file sort_giving sort_using start write_after write_before write_or accept checked checked_rounded clock close compare current_date decimal digits display display_no_advancing div fabs floor fmax fmin fmod frem initialize inspect_convert inspect_replace inspect_tally intpart is_alpha is_lower is_numeric is_numeric_field is_upper length lower main numval numval_c numval_c_error open_extend open_input open_output ord_ os overlay part perform power range raw re read read_at_end ref reverse rounded run show string_into sys text text_to_num time trim trim_left trim_right unedit unstring upper write ws""".split()
+    """sort_ordered float_error settled certain positive_root within whole_within moved unbind edit_text is_class round_to past_end close_unit close_lock close_no_rewind several_files call_unknown failed opened_as file_error string_into_part accept_raw as_picture as_picture_rounded char_ebcdic compare_ebcdic cut ord_ebcdic quotient zoned inspect_replace_part inspect_convert_part sort_table sleep run_command system_routine has_environment argument_position accept_omitted call_external calendar char concatenate date_of_integer datetime integer_of_date integer_of_day sqrt draw drawn reset test_date test_numval accept_argument argument_count at_end bind bisect call command_line delete display_error environment invalid_key open_io read_key read_previous release return_ return_code rewrite sort_begin sort_end sort_file sort_giving sort_using start write_after write_before write_or accept checked checked_rounded clock close compare current_date decimal digits display display_no_advancing div fabs floor fmax fmin fmod frem initialize inspect_convert inspect_replace inspect_tally intpart is_alpha is_lower is_numeric is_numeric_field is_upper length lower main numval numval_c numval_c_error open_extend open_input open_output ord_ os overlay part perform power range raw re read read_at_end ref reverse rounded run show string_into sys text text_to_num time trim trim_left trim_right unedit unedit_as unstring upper write ws""".split()
 )
 
 
@@ -76,6 +76,7 @@ class Item:
     kind: tuple = ("group",)
     occurs: int = 0
     odo: str | None = None
+    least: int = 0  # the smallest number of occurrences of a table OCCURS DEPENDING ON
     odo_in: list = field(default_factory=list)  # the names after OF
     redefines: str = ""
     value: tuple | None = None
@@ -83,6 +84,7 @@ class Item:
     children: list = field(default_factory=list)
     parent: Item | None = None
     line: int = 0
+    at: Tok | None = None  # the level number it was read from
     conds: list = field(default_factory=list)
     section: str = ""
     size: int = 0
@@ -90,6 +92,8 @@ class Item:
     mask: str = ""  # PICTURE of an alphanumeric-edited field
     sync: bool = False
     slack: bool = False  # bytes that SYNCHRONIZED adds
+    tens: int = 0  # P on the right of the PICTURE: zeros of the number that the field does not hold
+    length_field: Item | None = None  # ANY LENGTH: the field that holds the size of the argument received
 
     def dims(self) -> list[int]:
         d = self.parent.dims() if self.parent else []
@@ -161,6 +165,9 @@ def pic_kind(p: str, usage: str, sign: str, just: bool, bwz: bool, line: int, co
         return ("textj" if just else "text", len(e))
     if (m := re.fullmatch(r"(S?)(9*)(?:V(9*))?", e)) and (m[2] or m[3]) and not bwz:
         return number_kind(bool(m[1]), len(m[2]), len(m[3] or ""), usage, sign, line)
+    if (m := re.fullmatch(r"(S?)(?:V?(P+)(9+)|(9+)(P+)V?)", e)) and usage == "display" and not bwz:  # GnuCOBOL gets the others wrong
+        k = number_kind(bool(m[1]), 0, len(m[3] or m[4]), usage, sign, line)
+        return (*k[:2], len(m[2]) + len(m[3]) if m[2] else 0, *k[3:])
     if "P" in e:
         raise Unsupported("PIC P", line)
     if usage != "display":
@@ -240,8 +247,10 @@ class Program:
         self.paras: list[tuple[str, str, list]] = []  # (python name, cobol name, body)
         self.issues: list[Unsupported] = []
         self.using: list[str] = []
+        self.renames: list[tuple[Item, Item, list[Item]]] = []  # (level 66, its record, the first field and the last)
         self.distinct: set[frozenset[str]] = set()  # LINKAGE records that must not share bytes, for a statement to be right
         self.dpc = False
+        self.widened = False  # read with ARITH(EXTEND), because a number has more than 18 digits
         self.intrinsic = False
         self.linkage: list[Item] = []
         self.ndecl = 0  # paragraphs of DECLARATIVES (the last ones)

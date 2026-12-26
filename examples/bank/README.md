@@ -48,6 +48,31 @@ GnuCOBOL keeps indexed files on disk, the translations keep them in memory: thes
 
 **A wrong translation is caught.** The command also divides the interest by 1201 instead of 1200 in the Python. Lean refuses the proof, and the files differ.
 
+## One program at a time
+
+```sh
+python3 examples/bank/migrate.py
+```
+
+A bank does not change everything in one night. This command moves the four programs of the night from COBOL to Python [one after the other](../../docs/migration.md), with CardDemo's own JCL. It takes about a minute, and needs neither Java nor Rust. Measured on 25 December 2026:
+
+- Three nights with both: the COBOL is kept, and the four translations are identical to it.
+- Then one program more moves each night. The files stay those of a night in COBOL alone.
+- All 16 mixtures of COBOL and Python give the same files.
+
+It also makes faults on purpose:
+
+| Fault | What stops it | Harm done |
+|---|---|---|
+| A translation changed after its proof | its fingerprint: it is not run | none |
+| A quotient rounded instead of cut, in the library, which Lean does not read | the first night with both: 28 accounts of 50 differ | none, the COBOL is kept |
+| Letters in an amount, after the move | the translation stops, the COBOL does the night again on the same files | none |
+| The same rounding, but only for large amounts | **nothing on the night itself**: three identical nights had not shown it. The check of the next morning finds it | one wrong interest was written |
+
+The last line is there on purpose: this way of working lowers the risk, it does not remove it.
+
+On 5,000 accounts and 30,000 transactions, the three programs of the speed table above were also run with both, in Python, Java and Rust: identical.
+
 ## Two findings to check for yourself
 
 A faithful translation keeps what the original does, so all three languages do this too. Line numbers are those of `carddemo/cbl/`, at the commit in `carddemo/COMMIT`.
@@ -65,7 +90,7 @@ Both checks were made with GnuCOBOL alone, without Cobolean. We do not know whet
 
 - **The statement program.** Cobolean refuses `CBSTM03A` as published, and it still counts as refused above. `repaired/` holds a version without the control blocks (they only displayed the job name and its files) and without `ALTER`. The comparison is between this repaired COBOL and its translations. `CHANGES.diff` shows every change, and nothing proves the repair itself.
 - **An assembler routine.** `CBACT01C` calls `COBDATFT`, written in IBM assembler. `glue/COBDATFT.cbl` replaces it, for COBOL and translations alike.
-- **JCL.** `glue/INTDRV.cbl` passes the date that JCL gives to `CBACT04C`. The sort and copy steps are done by `nightly.py`.
+- **JCL.** `glue/INTDRV.cbl` passes the date that JCL gives to `CBACT04C`. The sort and copy steps are done by `nightly.py`. `run_jcl.py` does without both: it runs AWS's own JCL, unchanged, and gets the same files. See [Run a job from its JCL](../../docs/jcl.md).
 - **Db2 declarations.** The `.dcl` files are copied with the extension `.cpy`. This is no longer necessary: Cobolean also finds a copybook that ends in `.dcl`.
 
 ## What this does not show
@@ -80,9 +105,11 @@ Both checks were made with GnuCOBOL alone, without Cobolean. We do not know whet
 
 | | |
 |---|---|
-| `carddemo/` | the COBOL programs, copybooks, batch JCL and data of CardDemo, unchanged, with its licence, notice and commit |
+| `carddemo/` | the COBOL programs, copybooks, batch JCL, procedures and data of CardDemo, unchanged, with its licence, notice and commit |
 | `repaired/`, `glue/` | what was changed or added for this example |
 | `replay.py` and the other Python files | the command above |
+| `run_jcl.py`, `expected-jcl.json` | the same night from its JCL, and the fingerprints for its test |
+| `migrate.py` | the move of one program at a time |
 | `expected.json` | fingerprints of GnuCOBOL's results, used by `tests/integration/cobolean/test_bank_example.py` |
 
 CardDemo is copyright Amazon.com, Inc. or its affiliates, under the [Apache License 2.0](carddemo/LICENSE). This example is not affiliated with or endorsed by AWS.

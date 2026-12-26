@@ -7,11 +7,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cobolean.source import Unsupported
+
 if TYPE_CHECKING:
     from cobolean.parser.model import Item
 
 EXACT = 10**15  # long hexadecimal floating point holds every whole number up to 2 ** 56
 Range = tuple[int, int]
+#: numeric functions with an integer result of at most 9 digits
+INTEGERS = {"length", "ord_", "integer_of_date", "integer_of_day", "date_of_integer", "test_date", "test_numval", "numval_c_error", "argument_count"}
 
 
 def of_field(it: Item) -> Range | None:
@@ -31,8 +35,46 @@ def of_quotient(e: tuple, items: dict[str, Item]) -> Range | None:
     return 0, a[1]
 
 
+def digits_of(top: int) -> int:
+    return len(str(top - 1)) if top > 1 else 1
+
+
+def guarded(e: tuple, items: dict[str, Item]) -> tuple:
+    """`e`, with a check at the run for what the translator cannot know: NUMVAL gives a whole number, and the number divided
+    in INTEGER is not below zero. The program stops when it is not so."""
+    if e[0] not in ("neg", "add", "sub", "mul", "div", "prim"):
+        return e
+    if e[0] != "prim":
+        return (e[0], *(guarded(x, items) for x in e[1:]))
+    if e[1] in ("numval", "numval_c"):
+        return ("prim", "whole_within", (e, ("num", min(length_of(e[2][0], items), 14), 0), ("num", 1, 0)))
+    if e[1] not in ("floor", "intpart", "fabs", "fmax", "fmin", "fmod", "frem"):
+        return e
+    args = [guarded(x, items) for x in e[2]]
+    if e[1] in ("floor", "intpart") and args[0][0] == "div":
+        a = whole_range(args[0][1], items)
+        if a and a[0] < 0 < a[1]:
+            args[0] = ("div", ("prim", "whole_within", (args[0][1], ("num", digits_of(a[1]), 0), ("num", 0, 0))), args[0][2])
+    return ("prim", e[1], tuple(args))
+
+
+def length_of(text: tuple, items: dict[str, Item]) -> int:
+    """The most characters that this text can have; a large number when it is not known."""
+    if text[0] == "str":
+        return len(text[1])
+    if text[:2] == ("prim", "part"):
+        size = text[2][2]
+        return size[1] if size[0] == "num" else length_of(text[2][0], items)
+    if text[0] == "prim" and text[1].startswith("trim"):
+        return length_of(text[2][0], items)
+    return items[text[2]].size or 99 if text[0] == "load" and text[2] in items else 99
+
+
 def of_function(e: tuple, items: dict[str, Item]) -> Range | None:
     name, args = e[1], e[2]
+    if name == "whole_within":
+        top = 10 ** args[1][1]
+        return (-top if args[2][1] else 0), top
     if name in ("floor", "intpart") and args[0][0] == "div":
         return of_quotient(args[0], items)
     if name not in ("floor", "intpart", "fabs", "fmax", "fmin", "fmod", "frem"):
@@ -68,3 +110,22 @@ def whole_range(e: tuple, items: dict[str, Item]) -> Range | None:
     else:
         return None
     return found if found and max(abs(found[0]), abs(found[1])) <= EXACT else None
+
+
+def is_whole(e: tuple, items: dict[str, Item]) -> bool:
+    """A whole number, without a calculation that could drop digits."""
+    if e[0] == "num":
+        return not e[2]
+    if e[0] == "load":
+        return e[1] == "value" and items[e[2]].kind[0] == "num" and not items[e[2]].kind[2]
+    if e[0] == "prim":
+        return e[1] in INTEGERS or whole_range(e, items) is not None
+    return e[0] in ("neg", "add", "sub", "mul") and all(is_whole(x, items) for x in e[1:])
+
+
+def check_mod(args: list[tuple], items: dict[str, Item], line: int) -> None:
+    """The result of MOD has as many digits as the shorter argument, and loses the others."""
+    first, second = (items[x[2]].kind if x[0] == "load" else None for x in args)
+    digits = second[1] if second else len(str(abs(args[1][1]))) if args[1][0] == "num" else 99
+    if first and first[3] and first[1] < digits or args[0][0] == "num" and args[0][1] < 0 and len(str(-args[0][1])) < digits:
+        raise Unsupported("FUNCTION MOD of a signed number shorter than the divisor (IBM)", line)

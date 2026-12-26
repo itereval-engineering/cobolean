@@ -1,0 +1,22 @@
+      *> KEYS: AB F1 CD ENTER F3 ENTER
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ESCKEY.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 K PIC 9(4).
+       01 K2 PIC 99.
+       01 W PIC X(4).
+       PROCEDURE DIVISION.
+       MAIN-P.
+           ACCEPT W AT 0505.
+           ACCEPT K FROM ESCAPE KEY.
+           ACCEPT K2 FROM ESCAPE KEY.
+           DISPLAY K AT 0705 K2 AT 0805.
+           ACCEPT W AT 0905.
+           ACCEPT K FROM ESCAPE KEY
+           DISPLAY K AT 1005.
+           ACCEPT W AT 1105.
+           IF W NOT = "ZZ" ACCEPT K FROM ESCAPE KEY END-ACCEPT
+               DISPLAY K AT 1205 END-IF.
+           ACCEPT W AT 1305.
+           STOP RUN.

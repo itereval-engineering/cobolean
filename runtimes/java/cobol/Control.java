@@ -80,10 +80,20 @@ public final class Control {
         return "";
     }
 
+    /** For the script of a job, which needs the whole RETURN-CODE and not the 8 bits that a process returns. */
+    private static boolean sayEnding(String ending) {
+        String place = System.getenv("COBOLEAN_ENDING");
+        if (place == null || place.isEmpty() || ending.isEmpty()) return true;
+        try {
+            java.nio.file.Files.writeString(java.nio.file.Path.of(place), ending);
+            return true;
+        } catch (java.io.IOException e) { return false; }
+    }
+
     /** Runs the program, then exits: RETURN-CODE, 1 for an error that stops COBOL too, 77 outside the model. */
     public static void run(String[] args, Storage ws, Runnable main, Para... all) {
         int code = 0;
-        String why = null;
+        String why = null, ending = "code 0";
         Run.ws = ws;
         Console.args = args;
         paras = List.of(all);
@@ -97,17 +107,25 @@ public final class Control {
                     if (ws.ibm && ws.files.stream().anyMatch(CobolFile::sorting)) throw new CobolError("end of the run inside a SORT");
                 }
                 Files.finishAll(ws);
-                if (ws.returnCode() != null) code = ws.returnCode().ref().getInt() & 255;
+                if (ws.returnCode() != null) {
+                    int whole = ws.returnCode().ref().getInt();
+                    code = whole & 255;
+                    ending = "code " + whole;
+                }
+                Run.terminal.finish();
             } catch (FatalError e) {
+                Run.terminal.finish();
                 Files.finishAll(ws);
-                why = "runtime error: " + e.getMessage(); code = 1;
+                why = "runtime error: " + e.getMessage(); code = 1; ending = "abend";
             }
         } catch (RuntimeException | Error e) {                   // CobolError, SizeError, or a defect of this library
-            why = "OUT OF MODEL: " + e.getClass().getSimpleName() + " " + e.getMessage() + where(e); code = 77;
+            why = "OUT OF MODEL: " + e.getClass().getSimpleName() + " " + e.getMessage() + where(e); code = 77; ending = "";
+            Run.terminal.close();
             try { Files.abandonAll(ws); } catch (RuntimeException f) { why += ", then " + f.getMessage(); }
         }
-        try { Console.flush(); } catch (CobolError e) { code = 77; }
+        try { Console.flush(); } catch (CobolError e) { code = 77; ending = ""; }
         if (why != null) System.err.println(why);
+        if (!sayEnding(ending)) code = 77;
         System.exit(code);
     }
 }

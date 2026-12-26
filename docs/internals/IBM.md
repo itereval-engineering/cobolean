@@ -16,7 +16,9 @@ The rules follow IBM's public documentation for Enterprise COBOL on z/OS. The co
 | Sign of `DISPLAY` numbers (`{`, `A` to `R`), size of `COMP` fields | GnuCOBOL `-fsign=EBCDIC -fbinary-size=2-4-8`; ironwork |
 | Display of a signed number without a separate sign, `X"..."` as EBCDIC bytes, `ACCEPT` without conversion | ironwork |
 | Edited numbers | ironwork, on random pictures |
+| Calculations in floating point, functions and whole powers inside an expression | ironwork, on random calculations |
 | Main program without `STOP RUN`: abnormal end [IGZ0037S](https://community.ibm.com/community/user/blogs/dan-zhang1/2020/04/02/why-does-a-iwz037i-message-occur-when-i-run-a-cobol-program) | ironwork |
+| Relative files: numbers given to the records, file status, `READ NEXT` after another access | ironwork, on random series of statements |
 | `PICTURE` of 18 digits at most (31 with `EXTEND`) | documentation only |
 | `REDEFINES` longer than the area it redefines, below level 01: allowed, and the group takes the longer size | documentation, [IBM extensions](https://www.ibm.com/docs/en/SS6SG3_6.2.0/lr/ref/rlext.html) |
 | `INITIALIZE` leaves `POINTER` and `INDEX` fields alone, because they belong to none of the categories it fills | documentation, [INITIALIZE](https://www.ibm.com/docs/en/SS6SG3_6.4.0/lr/ref/rlpsinit.html) |
@@ -28,7 +30,7 @@ The two published values:
 
 IBM mode gives both.
 
-**Measured on whole programs, on 23 December 2026.** With `ARITH(COMPAT)`, 3,742 of 6,842 public programs are translated, and all are proved. With `ARITH(EXTEND)`, 63 programs that `COMPAT` refuses are accepted, and all are proved. These programs were compared with our model of COBOL, not with an IBM compiler.
+**Measured on whole programs, on 25 December 2026.** With `ARITH(COMPAT)`, 4,017 of 6,842 public programs are translated, and all are proved. With `ARITH(EXTEND)`, measured on the first version, 63 programs that `COMPAT` refused were accepted, and all were proved. These programs were compared with our model of COBOL, not with an IBM compiler.
 
 ## More assumptions
 
@@ -37,7 +39,9 @@ These add to the list in [IBM mode](../ibm-mode.md#choices-to-check-on-your-syst
 - **Fields without `VALUE`:** IBM says that their content is [unpredictable](https://www.ibm.com/docs/en/SS6SG3_6.4.0/lr/ref/rlddeval.html). The option [`STORAGE`](https://www.ibm.com/docs/en/SS6SG3_6.3.0/perf/storage.html) sets it.
 - **Code page:** 037. Code page 1140 only differs by the euro sign.
 - **Record of a closed file:** a mainframe may stop with S0C4 where this mode lets the program use the record.
-- **`FUNCTION INTEGER` and `INTEGER-PART`** of a simple field, inside an expression, count as an integer. The program is refused if the result depends on the number of digits assumed.
+- **Floating point.** IBM evaluates in floating point the whole expression that contains `NUMVAL`, `NUMVAL-C`, `SQRT` or an exponent with decimals ([Intermediate results and arithmetic precision](https://www.ibm.com/support/knowledgecenter/SS6SG3_6.1.0/com.ibm.cobol61.ent.doc/PGandLR/concepts/cpinr02.html)), and rounds the result as it is stored, with or without `ROUNDED` (Programming Guide 6.4, "Conversions and precision"). It does not publish the accuracy of each operation. `cobolean/ibm_floating.py` computes the exact value with a bound of the error: one part in 10 ** 13 for each operation, 10 ** 28 with `ARITH(EXTEND)`, a hundred times more than these formats lose. The program stops when this bound reaches the middle of two values of the receiving field.
+- **`MAX`, `MIN`, `ABS`, `INTEGER` and `INTEGER-PART`** inside an expression have the digits that the Programming Guide gives them ("Intrinsic functions evaluated in fixed-point arithmetic").
+- **`MERGE`** needs files whose records are in order: each file is read once before, to check it.
 - **Line width of SYSOUT:** not modelled.
 - **An empty indexed file** opened again by a program that declares other keys opens normally here. This case is known and not handled.
 
@@ -45,14 +49,15 @@ These add to the list in [IBM mode](../ibm-mode.md#choices-to-check-on-your-syst
 
 The documentation does not say precisely enough what happens for:
 
-- a function inside an expression, except `INTEGER` and `INTEGER-PART` of a simple field, and expressions made of whole numbers that stay below 10 ** 15 (`cobolean/ibm_functions.py`): these are exact whatever the representation;
+- a function with a division in its arguments, inside an expression, unless it is made of whole numbers that stay below 10 ** 15 (`cobolean/ibm_functions.py`): these are exact whatever the representation;
 - a division in a condition;
-- a power, unless the exponent is a small whole number written in the source;
+- a power of a number with decimals whose exponent is a field: IBM says that it keeps more digits than its rules give, not how many;
+- `FUNCTION MOD` of a signed number shorter than the divisor;
 - decimals inside a divisor;
 - `MAX` and `MIN` of texts;
 - `MOVE ALL 'AB'` to a `JUSTIFIED RIGHT` field whose length is not a multiple of the length of the literal;
 - a literal such as `0.01`, `01.5` or `.01`, when the result depends on how its zeros are counted;
-- `RECORD CONTAINS` larger than the record described: the documentation says that it is the [size of the record](https://www.ibm.com/support/knowledgecenter/en/SS6SG3_6.2.0/com.ibm.cobol62.ent.doc/PGandLR/ref/rppgm25.html), not what the part left out contains;
+- `RECORD CONTAINS` larger than the record described, in a file that the program writes: the documentation says that it is the [size of the record](https://www.ibm.com/support/knowledgecenter/en/SS6SG3_6.2.0/com.ibm.cobol62.ent.doc/PGandLR/ref/rppgm25.html), not what the part left out contains;
 - `CANCEL`.
 
 `BINARY-LONG` and similar types, and `ASSIGN` to `KEYBOARD`, `DISPLAY` or `PRINTER`, belong to GnuCOBOL and are refused too.
@@ -61,8 +66,13 @@ The documentation does not say precisely enough what happens for:
 
 - division by zero without `ON SIZE ERROR`;
 - text that is not a number moved to a number;
+- an edited field moved to a number, when it holds a text that its `PICTURE` cannot give;
 - a binary number larger than its `PICTURE`;
 - a negative number whose edited form only keeps zeros;
+- a floating-point result too close to the middle of two values of the field that receives it;
+- a square root of a negative number;
+- a `MERGE` of a file whose records are not in order;
+- a called program that uses an argument which the `CALL` does not give;
 - `STOP RUN` during a `SORT`, or a `SORT` of a file that does not open;
 - an error on a closed indexed file without `FILE STATUS`;
 - `READ NEXT` of an indexed file after a read by key that found nothing;

@@ -38,6 +38,8 @@ class ControlParser(ParserState):
         while self.at("WHEN"):
             condition = self.when_phrases(subjects)
             body = self.stmts({"WHEN"})
+            if self.at("WHEN"):
+                self.left(ln)
             if condition is None:
                 other = body
                 if self.at("WHEN"):
@@ -49,20 +51,24 @@ class ControlParser(ParserState):
             other = [("if", condition, body, other)]
         out.extend(other)
 
+    def left(self, ln: int) -> None:
+        """GnuCOBOL forgets to leave the EVALUATE or the SEARCH after a WHEN or an AT END that ends with one of these."""
+        if self.i == self.no_way_out and not self.ibm:
+            raise Unsupported("EXIT or GO TO DEPENDING at the end of a WHEN", ln)
+
     def subject(self) -> tuple:
-        """What EVALUATE compares: TRUE, FALSE or a value. A condition is refused."""
+        """What EVALUATE compares: TRUE, FALSE, a value or a condition."""
         if self.at("TRUE", "FALSE"):
             return ("bool", self.next().text == "TRUE")
         save = self.i
         try:
             v = self.cvalue()
-            if not self.at("ALSO", "WHEN"):
-                raise self.bad("condition")
-            return v
+            if self.at("ALSO", "WHEN"):
+                return v
         except Unsupported:
-            self.i = save
-            named = self.token().kind == "word" and self.token().text in self.p.conds
-            raise self.bad("EVALUATE condition-name" if named else "EVALUATE condition")
+            pass
+        self.i = save
+        return ("holds", self.full_cond())
 
     def when_phrases(self, subjects: list[tuple]) -> tuple | None:
         """The condition of the WHEN phrases that share the same statements; None if one of them always holds."""
@@ -86,15 +92,29 @@ class ControlParser(ParserState):
                 parts.append(c)
         return reduce(lambda a, b: ("and", a, b), parts) if parts else None
 
+    def at_a_test(self) -> bool:
+        """At a class or a sign, that an object of EVALUATE may be. ZERO is a value there."""
+        k = 1 if self.at("NOT") else 0
+        return (
+            self.up(k) in ("NUMERIC", "ALPHABETIC", "ALPHABETIC-UPPER", "ALPHABETIC-LOWER", "POSITIVE", "NEGATIVE")
+            or self.up(k) in self.classes
+            and self.up(k) not in self.p.by
+        )
+
     def when_object(self, s: tuple) -> tuple | None:
         ln = self.line
         if self.opt("ANY"):
             return None
         if s[0] == "bool":
             if self.at("TRUE", "FALSE"):
-                raise self.bad("WHEN TRUE")
+                return None if s[1] == (self.next().text == "TRUE") else ("cmp", "eq", ("num", 0, 0), ("num", 1, 0))
             c = self.full_cond()
             return c if s[1] else ("not", c)
+        if s[0] == "holds":
+            c = s[1]
+            return c if self.need("TRUE", "FALSE").text == "TRUE" else ("not", c)
+        if not self.ibm and self.at_a_test() and (c := self.class_or_sign(s, ln)) is not None:
+            return c
         neg = self.opt("NOT")
         self.subj, self.lastop = s, "eq"
         op = self.relop()

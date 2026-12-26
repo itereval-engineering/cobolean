@@ -4,23 +4,22 @@
 //! cobc 3.1.2 as an external program. See SOURCES.md. A number is `n / 10^s`; the scale `s` is
 //! part of the result.
 use crate::data::{Num, Usage};
-use crate::dec::Dec;
+use crate::dec::{big10 as ten, Dec};
 use crate::value::{bad, Res, Stop};
 use num_bigint::{BigInt, BigUint, Sign};
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::path::PathBuf;
 
 const QUOTIENT_DECIMALS: u32 = 38;
+const STEP: i128 = 1000; // `short_quotient` finds three decimals at a time
+const STEP_DECIMALS: i64 = 3;
+const SHORT_DECIMALS: i64 = 18;
 const ROOT_DIGITS: usize = 96;
 const ROOT_WORDS: u64 = 6;
 const WORD: u64 = 64;
 const MAX_EXPONENT: u32 = 9999;
 const RAND_MAX: u64 = (1 << 31) - 1;
 const INDEX_WIDTH: usize = 9;
-
-fn ten(k: u32) -> BigInt {
-    BigInt::from(10u8).pow(k)
-}
 
 /// The same number at its smallest scale.
 fn tidy(mut n: BigInt, mut s: u32) -> (BigInt, u32) {
@@ -43,23 +42,56 @@ fn near(n: &BigUint, d: &BigUint) -> BigUint {
 /// An intermediate result inside the argument of a FUNCTION loses its trailing zeros.
 pub fn in_argument(v: impl Into<Dec>) -> Dec {
     let v = v.into();
+    if let Some((mut n, mut s)) = v.short() {
+        while s > 0 && n % 10 == 0 {
+            (n, s) = (n / 10, s - 1);
+        }
+        return Dec::new(n, s);
+    }
     let (n, s) = tidy(v.big(), v.scale());
     Dec::from_big(n, s)
 }
 
 // --- arithmetic ---
 
+/// The quotient of two numbers that are not zero, if it is exact and short. This is only a faster way: `div` gives the
+/// same number without it.
+fn short_quotient(a: &Dec, b: &Dec) -> Option<Dec> {
+    let ((n, s), (m, t)) = (a.short()?, b.short()?);
+    let (mut q, mut rest) = (n / m, n % m);
+    let mut scale = i64::from(s) - i64::from(t);
+    while rest != 0 || scale < 0 {
+        if scale >= SHORT_DECIMALS {
+            return None;
+        }
+        // most numbers fit in 64 bits: their division is much faster
+        let up = rest.checked_mul(STEP)?;
+        let (d, r) = match (i64::try_from(up), i64::try_from(m)) {
+            (Ok(up), Ok(m)) if m != -1 => ((up / m).into(), (up % m).into()),
+            _ => (up / m, up % m),
+        };
+        q = q.checked_mul(STEP)?.checked_add(d)?;
+        rest = r;
+        scale += STEP_DECIMALS;
+    }
+    Some(Dec::new(q, u32::try_from(scale).ok()?))
+}
+
 /// Quotient cut at 38 decimals, plus one for each decimal the dividend has over the divisor.
 pub fn div(a: impl Into<Dec>, b: impl Into<Dec>) -> Res<Dec> {
     let (a, b) = (a.into(), b.into());
-    let (n, s, m, t) = (a.big(), a.scale(), b.big(), b.scale());
-    if m.is_zero() {
+    if b.is_zero() {
         return Err(Stop::Size);
     }
-    if n.is_zero() {
-        return Ok(Dec::from_big(n, 0));
+    if a.is_zero() {
+        return Ok(Dec::new(0, 0));
     }
+    let (s, t) = (a.scale(), b.scale());
     let scale = QUOTIENT_DECIMALS + s.saturating_sub(t);
+    if let Some(q) = short_quotient(&a, &b) {
+        return Ok(if q.scale() > scale { q.to_scale(scale) } else { q.padded(scale) });
+    }
+    let (n, m) = (a.big(), b.big());
     Ok(Dec::from_big(n * ten(scale + t - s) / m, scale)) // BigInt division cuts toward zero
 }
 
@@ -67,14 +99,8 @@ pub fn div(a: impl Into<Dec>, b: impl Into<Dec>) -> Res<Dec> {
 pub fn remainder(a: impl Into<Dec>, b: impl Into<Dec>, scale: u32) -> Res<Dec> {
     let (a, b) = (a.into(), b.into());
     let quotient = div(a.clone(), b.clone())?;
-    let (mut q, mut u) = (quotient.big(), quotient.scale());
-    if u > scale {
-        q /= ten(u - scale);
-        u = scale;
-    }
-    let out = a.scale().max(u + b.scale());
-    let rest = a.big() * ten(out - a.scale()) - q * b.big() * ten(out - u - b.scale());
-    Ok(Dec::from_big(rest, out))
+    let decimals = quotient.scale().min(scale);
+    Ok(a - quotient.to_scale(decimals) * b)
 }
 
 /// `a ** b`, exact, for a whole exponent from 0 to 9999.
@@ -140,6 +166,16 @@ pub fn sqrt(v: impl Into<Dec>) -> Res<Dec> {
 pub fn rounded(v: &Dec, scale: u32) -> Dec {
     if v.scale() <= scale {
         return v.clone();
+    }
+    if let Some((n, s)) = v.short() {
+        if s <= scale {
+            return v.to_scale(scale);
+        }
+        let Some(unit) = 10i128.checked_pow(s - scale) else {
+            return Dec::new(0, scale); // the unit is over twice the largest `i128`
+        };
+        let (q, rest) = (n / unit, (n % unit).abs());
+        return Dec::new(if rest >= unit - rest { q + n.signum() } else { q }, scale);
     }
     let n = v.big();
     let q = near(n.magnitude(), ten(v.scale() - scale).magnitude());

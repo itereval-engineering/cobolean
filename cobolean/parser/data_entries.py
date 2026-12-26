@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from cobolean.parser.clauses import CLAUSES
 from cobolean.parser.model import Item, expand_pic, pic_kind, text_mask
+from cobolean.parser.scaled import first_value, tens_of
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import it_parent
 from cobolean.source import Unsupported
@@ -23,7 +24,7 @@ class DataEntryParser(ParserState):
         section, cur_file, given = "", None, False
         stack: list[Item] = []
         while self.i < len(self.t):
-            u = self.up()
+            u = self.after_periods()
             if u == "PROCEDURE" and self.up(1) == "DIVISION":
                 break
             if self.up(1) == "SECTION":
@@ -58,7 +59,7 @@ class DataEntryParser(ParserState):
                     raise self.bad("data entry" if section in ("WORKING-STORAGE", "LINKAGE", "FILE", "LOCAL-STORAGE", "") else section + " SECTION")
                 if t.text in ("1", "01", "77"):  # CICS gives these areas to the program  # ty: ignore[missing-union-attribute]
                     given = self.in_cics and self.up(1) in ("DFHCOMMAREA", "DFHEIBLK")
-                it = self.entry(stack, "WORKING-STORAGE" if given else section)
+                it = self.entry(stack, ("LINKAGE" if self.prefix else "WORKING-STORAGE") if given else section)
                 if it is not None and it.level in (1, 77) and section == "FILE":
                     if cur_file is None:
                         raise self.bad("record without FD")
@@ -136,7 +137,7 @@ class DataEntryParser(ParserState):
         if t.kind == "word" and t.text not in ("PIC", "PICTURE", "VALUE", "OCCURS", "REDEFINES", "USAGE", "COMP", "COMP-3", "BINARY", "COMP-5"):  # ty: ignore[missing-union-attribute]
             cob = self.next().text
         if level == 66:
-            raise self.bad("RENAMES")
+            return self.renames(cob, stack[0] if stack else None, lv)
         if level == 78 or self.at("CONSTANT"):
             self.constant(cob)
             return None
@@ -167,7 +168,7 @@ class DataEntryParser(ParserState):
             self.check_condition(owner, vals, lv.line)
             self.p.conds.setdefault(cob, []).append((owner, vals))
             return None
-        it = Item(level, cob, line=lv.line, section=section)
+        it = Item(level, cob, line=lv.line, at=lv, section=section)
         pic = None
         usage = sign = ""
         bwz = False
@@ -227,7 +228,7 @@ class DataEntryParser(ParserState):
                     raise Unsupported("REDEFINES target", c.line)
                 it.redefines = sib[-1].name
             elif u == "OCCURS":
-                it.occurs = self.occurrences(c.line)
+                it.least, it.occurs = self.occurrences(c.line)
                 self.opt("TIMES")
                 while True:
                     if self.at("DEPENDING"):
@@ -272,10 +273,11 @@ class DataEntryParser(ParserState):
                 self.opt("LEFT", "RIGHT")
                 it.sync = True
             elif u in ("EXTERNAL", "GLOBAL"):
-                if u == "EXTERNAL":
-                    it.external = True  # ty: ignore[missing-attribute]
-                elif section != "FILE":
+                it.external = u == "EXTERNAL"  # ty: ignore[missing-attribute]
+                if u == "GLOBAL" and section != "FILE":
                     raise Unsupported("GLOBAL", c.line)
+            elif u == "ANY" and level == 1 and self.any_length(it):
+                pass
             else:
                 raise Unsupported("data clause " + u, c.line)
         # tree
@@ -293,30 +295,29 @@ class DataEntryParser(ParserState):
             pass
         elif pic is not None:
             it.alphabetic = set(expand_pic(pic.text, lv.line)) == {"A"}  # ty: ignore[missing-attribute]
-            it.mask = "" if self.ibm or usage or it.just or bwz else text_mask(pic.text, lv.line)
+            it.mask = "" if usage or it.just or bwz else text_mask(pic.text, lv.line)
             it.kind = ("text", len(it.mask)) if it.mask else pic_kind(pic.text, usage or "display", sign, it.just, bwz, lv.line, self.p.dpc)
             if self.ibm:
                 it.kind = self.ibm.kind(it.kind, lv.line)
+            it.tens = tens_of(pic.text, it.kind, bool(self.ibm), lv.line)
         it.parent = parent
         if parent is not None and parent.kind != ("group",):
             raise Unsupported("data level", lv.line)
         (parent.children if parent else self.p.items).append(it)
         if cob == "FILLER":
-            self.app.filler += 1
-            it.name = f"filler_{self.app.filler}"
-            self.names.add(it.name)
+            it.name = self.filler_name()
         else:
             it.name = self.pyname(cob, self.names)
             self.p.by.setdefault(cob, []).append(it)
         self.p.all.append(it)
+        it.value = first_value(it.value, it.tens, lv.line)
         it.declared, it.value = it.value, self.init_value(it, lv.line)
         if getattr(it, "external", False):  # EXTERNAL storage starts with zero bytes
             binary = not self.ibm and it.kind[0] == "num" and it.kind[4] in ("comp", "comp5", "index", "zcomp", "zcomp5")
             if it.kind[0] not in ("group", "text", "textj") and not binary:
                 raise Unsupported("EXTERNAL number", lv.line)
             it.value = ("num", 0, 0) if binary else ("fill", "\0")
-        if section == "LINKAGE" and it.redefines and parent is None:
-            raise Unsupported("LINKAGE REDEFINES", lv.line)
+        self.linkage_record(it, pic)
         for x in indexes:
             ix = Item(77, x, self.pyname(x, self.names), ("num", 9, 0, True, "index"), section="INDEX", line=lv.line)
             ix.value = ("num", 1, 0)

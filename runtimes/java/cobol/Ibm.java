@@ -31,6 +31,33 @@ public final class Ibm {
         return Dec.of(r.coefficient(), decimals);
     }
 
+    // -- floating point
+
+    /** How far the floating-point number that stands for `a` can be from it. None for a small whole number, which it holds exactly. */
+    public static Dec floatError(Dec a, int digits) {
+        return a.lowDigitsZero(a.scale()) && a.digitsAtMost(a.scale() + digits + 2) ? Dec.of(0, 0) : Dec.of(a.coefficient().abs(), a.scale() + digits);
+    }
+
+    /** The floating-point result `a`, known within `error`, rounded to `scale` decimals as it is stored. */
+    public static Dec settled(Dec a, Dec error, int scale) {
+        Dec low = a.minus(error).toScale(scale, true);
+        if (error.sign() < 0 || low.compareTo(a.plus(error).toScale(scale, true)) != 0)
+            throw new CobolError("floating-point result too close to the middle of two values of the field");
+        return low;
+    }
+
+    /** The floating-point result `a`, known within `error`, whose sign must be sure. */
+    public static Dec certain(Dec a, Dec error) {
+        if (!error.isZero() && a.abs().compareTo(error) <= 0) throw new CobolError("floating-point result too close to zero");
+        return a;
+    }
+
+    /** FUNCTION SQRT, whose argument cannot be negative. */
+    public static Dec positiveRoot(Dec a) {
+        if (a.sign() < 0) throw new CobolError("square root of a negative number");
+        return Numbers.sqrt(a);
+    }
+
     // -- characters
 
     /** Compares in the EBCDIC order, the shorter side padded with spaces: -1, 0 or 1. A figurative constant has the size of the other side. */

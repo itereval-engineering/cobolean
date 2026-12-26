@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from cobolean.parser.state import ParserState
-from cobolean.parser.trees import falls_through, walk_stmts
+from cobolean.parser.trees import falls_through, mark_of, marked, walk_stmts
 from cobolean.source import Unsupported
 
 
@@ -11,11 +11,11 @@ class LinkParser(ParserState):
     """What PERFORM, GO TO and EXIT SECTION reach, once every paragraph is known."""
 
     def link(self) -> None:
+        self.here = -1  # the paragraph being linked
         try:
             self.switches(self.place)
         except Unsupported as e:
             self.p.issue(e)
-        self.here = 0  # the paragraph being linked
         self.ends: set[str] = set()  # the paragraphs, other than sections, where a PERFORM ends
         self.exits: list[tuple[str, int]] = []  # EXIT SECTION in the last paragraph of a section
         linked = []
@@ -29,7 +29,7 @@ class LinkParser(ParserState):
         found = []
         for s in body:
             try:
-                found.append(self.linked(s))
+                found.append(marked(self.linked(s), mark_of(s)))
             except Unsupported as e:
                 self.p.issue(e)
         return found
@@ -44,7 +44,7 @@ class LinkParser(ParserState):
             return ("goto", self.first(s[1]))
         if s[0] == "exitsection":
             return self.exit_section(s[1])
-        return tuple([self.linked(y) for y in x] if isinstance(x, list) else x for x in s)
+        return tuple([marked(self.linked(y), mark_of(y)) for y in x] if isinstance(x, list) else x for x in s)
 
     def exit_section(self, ln: int) -> tuple:
         """A jump to the last paragraph of the section, or a return from it."""
@@ -56,10 +56,16 @@ class LinkParser(ParserState):
         self.exits.append((self.p.paras[self.here][0], ln))
         return ("return",)
 
+    def section_of(self, here: int) -> str:
+        """The name of the section of this paragraph; "" without one."""
+        return next((name for name, r in self.sections.items() if r[0] <= here <= r[1]), "")
+
     def place(self, ref: tuple) -> tuple[int, str]:
         """The number of a paragraph and its section; for a section, the number of its first paragraph and ""."""
         _, name, section, ln = ref
         found = [x for x in self.para_names.get(name, []) if not section or x[1] == section]
+        if len(found) > 1 and not section:  # the paragraph of the same section comes first
+            found = [x for x in found if x[1] == self.section_of(self.here)] or found
         if len(found) != 1:
             raise Unsupported("ambiguous paragraph" if found else "unknown paragraph", ln, name)
         return found[0]

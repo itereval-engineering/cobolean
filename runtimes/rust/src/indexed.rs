@@ -173,6 +173,10 @@ impl Indexed {
         self.order[k].range((v.to_vec(), 0, vec![])..)
     }
 
+    pub fn key_count(&self) -> usize {
+        self.keys.len()
+    }
+
     /// START and READ KEY: the key in the record area, on its first `size` bytes.
     pub fn find(&mut self, op: &[u8], k: usize, size: usize, area: &[u8]) -> Res<Option<Vec<u8>>> {
         if k >= self.keys.len() {

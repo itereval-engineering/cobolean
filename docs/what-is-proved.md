@@ -3,18 +3,20 @@
 ## The limits
 
 - The proof compares two **models** written in Lean, one of COBOL and one of the target language. If a model is wrong about real COBOL, the proof does not see it.
-- The proof is about the program **as the reader of Cobolean understood it**. For example, the reader decides which program the `CALL` of a variable names, before the proof. A mistake there gives two texts with the same mistake, and a proof that passes. Only the runs compared with GnuCOBOL check this part.
-- The runtime library that the translated program uses is **tested against its model, not proved**.
-- **The two models share one model of the runtime library**, `lean/Cobol/Runtime.lean`: storing a value in a field, conversions, text functions, divisions, powers, files and the screen. Additions, subtractions, multiplications, comparisons of numbers, conditions and the flow of control are modelled separately on each side, and the theorem links them. If the shared part is wrong about COBOL, both sides are wrong in the same way and the proof still passes. Only the runs compared with GnuCOBOL can show it.
+- The proof is about the program **as the reader of Cobolean understood it**. For example, the reader decides which program the `CALL` of a variable names, before the proof. A mistake there gives two texts with the same mistake, and a proof that passes. [A second reading](#the-second-reading) of each program checks a large part of this work, and runs compared with GnuCOBOL check the rest.
+- The runtime library that the translated program uses is **tested against its model, not proved**, except the numbers of the Python library: see [The numbers](#the-numbers).
+- **The two models share one model of the runtime library**, `lean/Cobol/Runtime.lean`: storing a value in a field, conversions, text functions, divisions, powers, files and the screen. Additions, subtractions, multiplications, comparisons of numbers, conditions and the flow of control are modelled separately on each side, and the theorem links them. If the shared part is wrong about COBOL, both sides are wrong in the same way and the theorem still passes. For the numbers, a second proof compares this part with a definition written apart: see [The numbers](#the-numbers). For the rest, only the runs compared with GnuCOBOL can show it.
 - In [IBM mode](ibm-mode.md), the model of COBOL follows documentation. It has **not been validated on a mainframe**.
 - [SQL and CICS](sql-and-cics.md) are experimental: nothing is proved about what the database or CICS answers.
 - [Full screens](full-screens.md) are experimental: nothing is proved about what the terminal shows or what is typed.
+- For a [job](jcl.md), the order of the steps and their conditions are proved, not what `SORT` and `IDCAMS` do.
 - Speed and memory use are not covered.
 - The original program's own bugs are preserved.
 - **One known difference with GnuCOBOL.** Moving a `COMP` or `COMP-3` field whose content is already outside its `PICTURE` (for example after text was moved to its group) can give another value, without stopping. So can the `REMAINDER` of a `DIVIDE` of such a field into itself. In the same way, `FUNCTION TRIM` of a signed number that holds spaces does not show the same text.
+- **A zero with a minus sign**, for example `-000` read from a file, keeps its sign in a `MOVE` to another signed `DISPLAY` or `COMP-3` field, as with GnuCOBOL. One case is left: with a `P` in one of the two `PICTURE`s, Cobolean writes a plus sign. The two values are equal, but the byte differs.
 - **Another known difference with GnuCOBOL.** A `CALL` finds a program whose name differs only by upper and lower case. On Linux, GnuCOBOL does not: see [CALL](supported-cobol.md#call).
 - **One known defect of GnuCOBOL 3.1.2 that is not copied.** With `ASSIGN TO WORD`, where `WORD` is not declared, GnuCOBOL can open a file of another name once the program has used a substring or a subscript. Cobolean opens `WORD`. To compare the two, compile with `cobc -fassign-clause=ibm`.
-- **A third defect of GnuCOBOL 3.1.2 that is not copied.** When a `WHEN` ends with a plain `EXIT`, or with a `GO TO ... DEPENDING ON` whose number is out of range, GnuCOBOL does not leave the `EVALUATE` or the `SEARCH`: it goes on, and can run the next `WHEN`. Cobolean leaves it, as the COBOL standard says, without a message. Write `CONTINUE` in place of `EXIT` to have the same result everywhere.
+- **Refused because of a third defect of GnuCOBOL 3.1.2.** When a `WHEN` ends with a plain `EXIT`, or with a `GO TO ... DEPENDING ON` whose number is out of range, GnuCOBOL does not leave the `EVALUATE` or the `SEARCH`: it goes on, and can run the next `WHEN`. Cobolean refuses such a `WHEN` when another one follows, and in every `SEARCH`. Write `CONTINUE` in place of `EXIT`. In IBM mode, the statement is left, as the documentation says.
 - **A `SORT` can stop when it did not need to.** The translation reads every key of every record first, so invalid digits in any key stop it with exit code 77. The model of COBOL reads the second key only when the first ones are equal.
 - **Another defect of GnuCOBOL 3.1.2 that is not copied.** When a program cancels a `RECURSIVE` one that has already run, GnuCOBOL sometimes stops giving the data their first values after a few calls, or crashes. Cobolean gives them each time.
 
@@ -33,18 +35,60 @@ The code that writes the Python is therefore not trusted. If it makes a mistake,
 
 Java and Rust each have their own theorem, built in the same way: `JavaProof` and `RustProof`.
 
+## The numbers
+
+The two models of the theorem above share the same arithmetic: a wrong division there would be wrong on both sides, and the theorem would still hold. Three more steps deal with it. They do not depend on your program, and the tests of this repository run them.
+
+1. **The model is proved against a definition written apart** (`lean/Spec/`). `Decimal.lean` says with exact fractions what it means to cut a number, to round it, and what each `ROUNDED MODE` does. `Formats.lean` says how each `USAGE` keeps a number in bytes. The two files are short, they do not mention the model, and they are the ones to read. For every number, Lean proves that:
+   - additions, subtractions, multiplications and comparisons are exact, and a division is the exact quotient cut at its last decimal;
+   - `ROUNDED` and its modes give the number that the definition names, without rounding twice;
+   - `ON SIZE ERROR` happens exactly when the result does not fit the field;
+   - a store writes the bytes that the definition names, a read gives that number back, and the other fields do not change.
+2. **The numbers of the Python library are proved against the model** (`lean/Library/`). A program rewrites 30 functions of `cobolrt.py` in Lean, from their source. Lean proves that:
+   - division, remainder, power, comparison, rounding, cutting, `ON SIZE ERROR` and the number that a statement stores give the number of the model, or stop where the model stops;
+   - a store writes the bytes of the model and a read gives its number, for every `USAGE`, every length and every content of the field, invalid ones included;
+   - the faster ways that `cobolrt.py` takes when it can do the same, and the last number that it remembers for a field is always the right one.
+
+   If one of these functions changes, a test fails until the proof is done again. `Field.lean` holds the two theorems to read first. They cover every numeric `PICTURE` that Cobolean accepts, for a field at a place inside the memory: how the place of an element of a table or of a `LINKAGE` item is found is not part of them.
+3. **The rest is compared with the model, not proved**: the Java and Rust libraries. `checks/numbers_vs_model.py` asks the three libraries and the model the same questions: every number and every content of small fields, then random ones of any size. [The results](../checks/NUMBERS.md) are in the repository.
+
+What these steps leave out: edited pictures, `FUNCTION SQRT` and `RANDOM`, the text that `DISPLAY` shows, and conversions between text and numbers are only tested. That GnuCOBOL and IBM round and store as the definition says comes from their documentation and from measurements: no proof can replace them.
+
 ## What you have to trust
 
 | Part | Where | Why it matters |
 |---|---|---|
-| The COBOL reader | `cobolean/source.py`, `lexer.py`, `copying.py`, `cobolean/parser/`, `cobolean/lean_writer.py` and the modules they use | If it misreads the source, the proof is about another program |
-| The model of COBOL | `lean/Cobol/` | It says what each statement does |
+| The COBOL reader | `cobolean/source.py`, `lexer.py`, `copying.py`, `cobolean/parser/`, `cobolean/lean_writer.py` and the modules they use | If it misreads the source, the proof is about another program. [A second reading](#the-second-reading) must agree |
+| The model of COBOL | `lean/Cobol/` | It says what each statement does. Its arithmetic is proved against `lean/Spec/Decimal.lean` and `Formats.lean` |
 | The model of Python | `lean/Python/` | It says what the generated Python does |
 | The Python reader | `cobolean/python_reader.py` | It gives Lean the text of the translation |
-| The runtime library | `runtimes/python/cobolrt.py` | It holds fields, numbers and files at run time |
+| The runtime library | `runtimes/python/cobolrt.py` | It holds fields, numbers and files at run time. Its numbers are proved, if `checks/python_library.py` reads their functions right and `lean/Library/Semantics.lean` says what Python does. `checks/semantics_vs_python.py` runs this description against Python |
 | Lean, and Python itself | | The proof checker and the interpreter |
 
 These parts are tested, by comparing runs with GnuCOBOL and by comparing the runtime library with its model. A bug is still possible in any of them.
+
+## The second reading
+
+Each time a program is translated, with or without the proof, a second reader (`cobolean/second_reading/`) reads the same source. It was written separately, with other algorithms, and shares no parsing code with the first. The two results are compared. If they differ, or if the second reader does not know a form, the program is refused and the line is named.
+
+It compares:
+
+- the words of the source: columns, comments, continuations, literals, the decimal comma, and what `COPY REPLACING` and `REPLACE` put in them;
+- the files: organization, access, keys, status, records;
+- the data: levels, position and size of each field, `PICTURE`, `USAGE`, sign, `REDEFINES`, `OCCURS`, indexes, `VALUE`, level 88;
+- the statements: which ones there are, in which order, and which `IF`, `ELSE`, `WHEN`, `AT END` or `END-` each belongs to;
+- the conditions, abbreviated ones included, the arithmetic expressions, the subscripts and the substrings;
+- the operands and the options of each statement, and the paragraphs that `PERFORM` and `GO TO` name.
+
+It does not compare:
+
+- which file a `COPY` names;
+- the words of a source with `>>IF`, `$SET` or other directives of this kind: both readers start from the words of the first;
+- which program the `CALL` of a variable names;
+- what `EXEC SQL` and `EXEC CICS` ask for, the positions and the texts of full screens, the files that a `USE AFTER` declarative names, and the arguments of system routines;
+- the choices made after the reading, such as how a `MOVE` converts a number: these are part of the translation from COBOL to its model, and only runs compared with GnuCOBOL check them.
+
+**This is a safeguard, not a proof.** The two readers can share a wrong idea of COBOL. In that case, they agree and nothing is reported.
 
 ## Check a proof yourself
 
@@ -93,7 +137,7 @@ Your COBOL system may well give an answer in such a case. Files written before t
 
 ### On programs that we had never opened
 
-On 23 December 2026, once the code was frozen, we measured it once on two sets of programs from public GitHub repositories.
+On 23 December 2026, once the code of the first version was frozen, we measured it once on two sets of programs from public GitHub repositories. We have not repeated this measure on new programs since: the figures below are those of the first version.
 
 **Against GnuCOBOL 3.1.2.** 1,400 programs. Some give nothing to compare, for example because GnuCOBOL does not compile them. The input was made in two ways: random lines, then lines that follow the `PICTURE` of the fields. The second way favours Cobolean, because its input is cleaner.
 
@@ -108,7 +152,7 @@ On 23 December 2026, once the code was frozen, we measured it once on two sets o
 
 **How a program is counted.** Each one runs with 4 different inputs. It counts as the same only if every run that can be compared is identical: screen, return code and files. If we keep only the programs whose 4 runs can all be compared, the result is 483 of 647 (75%) and 480 of 640 (75%). Three limits: the content of indexed files is not compared (about 46 of the 629 programs declare one), about 168 of the 629 contain neither `ACCEPT` nor `SELECT` and probably read no input, so their 4 runs are the same test, and we did not measure which branches the inputs reach. The scripts, the list of the programs and each verdict are in [checks/blind](../checks/blind/README.md).
 
-The wrong one calls an `ENTRY` of another program of the same file. The figures are those of the version measured. Three corrections came after it, and are in the version published here. This `CALL` is now refused, because of that program. And our own tests found another wrong result, without any message: `CALL P` could run the program that the `VALUE` of `P` names, when a subprogram or a `REDEFINES` had changed `P`. The third one came from another set of programs that we had never opened, and it concerns ordinary COBOL: in `READ ... AT END ... WRITE ... NOT AT END`, without `END-WRITE`, the `WRITE` took the `NOT AT END`, and the records were read but not processed. We then compared thousands of nested statements with GnuCOBOL, and corrected or refused the rarer forms of the same kind that this found. Java and Rust give the same table within one or two programs, and Rust was never too slow. Every program translated from this set was also proved: 987 in Python, 921 in Java and 921 in Rust. Programs of 100 lines or more do less well: 55% and 62% give the same result.
+The wrong one calls an `ENTRY` of another program of the same file. The figures are those of the version measured. Three corrections came after it, and are in this version. This `CALL` is now refused, because of that program. And our own tests found another wrong result, without any message: `CALL P` could run the program that the `VALUE` of `P` names, when a subprogram or a `REDEFINES` had changed `P`. The third one came from another set of programs that we had never opened, and it concerns ordinary COBOL: in `READ ... AT END ... WRITE ... NOT AT END`, without `END-WRITE`, the `WRITE` took the `NOT AT END`, and the records were read but not processed. We then compared thousands of nested statements with GnuCOBOL, and corrected or refused the rarer forms of the same kind that this found. Java and Rust give the same table within one or two programs, and Rust was never too slow. Every program translated from this set was also proved: 987 in Python, 921 in Java and 921 in Rust. Programs of 100 lines or more do less well: 55% and 62% give the same result.
 
 **In IBM mode.** 647 programs from 130 repositories:
 
@@ -118,18 +162,29 @@ The wrong one calls an `ENTRY` of another program of the same file. The figures 
 
 ### On the programs that helped to develop Cobolean
 
-Also from public GitHub repositories, with GnuCOBOL 3.1.2 as the reference:
+Measured on 25 December 2026 on this version, with programs from public GitHub repositories and GnuCOBOL 3.1.2 as the reference:
 
-| | Programs tried | Translated to Python | Of these, proved by Lean | Runs compared with GnuCOBOL | Different |
-|---|---|---|---|---|---|
-| GnuCOBOL mode | 4,706 | 3,605 | 3,605 | 9,696 identical | **0** |
-| IBM mode (`ARITH(COMPAT)`) | 6,842 | 3,742 | 3,742 | not compared with an IBM compiler | |
+| | Programs tried | Translated to Python | Of these, proved by Lean | First version |
+|---|---|---|---|---|
+| GnuCOBOL mode | 4,706 | 3,835 | 3,835 | 3,605 |
+| IBM mode (`ARITH(COMPAT)`) | 6,842 | 4,017 | 4,017 | 3,739 |
+
+The 3,835 programs of the GnuCOBOL mode were run in Python and in COBOL, with three sets of input. We compare the screen, the return code and the files:
+
+| Result | Programs |
+|---|---|
+| Every run identical | 3,439 |
+| Some runs identical, the others without a conclusion | 108 |
+| No conclusion: exit code 77, no end, or GnuCOBOL crashed | 282 |
+| Different: the program shows the date of its compilation (4) or its process number (2) | 6 |
+| **Wrong result** | **0** |
 
 - The other programs were refused, with the reason, or are not valid COBOL for the compiler that we compare with.
-- This table shows that Cobolean is consistent, not how much of your code it will accept, nor how often a new program is right. Try `cobolean FOLDER --survey table.csv` on your own code.
-- Three programs of the IBM mode, counted above, are now refused: they read a file with `AT END` and without `NEXT` when the access is not sequential, and IBM documents `NEXT` as required.
-- In IBM mode, the Python programs were compared with the Lean model of COBOL: 5,014 runs are identical and one is different, where Python stops with exit code 77 and the model goes on.
-- Java: 2,915 programs of the GnuCOBOL mode translated and proved, and 1,466 in IBM mode. Rust: 3,902 and 194; 8,513 runs identical to GnuCOBOL, none different.
+- This shows that Cobolean is consistent, not how much of your code it will accept, nor how often a new program is right. Try `cobolean FOLDER --survey table.csv` on your own code.
+- The 1,400 programs of the measure above have since been used to improve Cobolean, so they no longer say anything about new code. With random lines, 602 of the 818 that can be compared now give the same result, and none is wrong. With lines that follow the `PICTURE`, it is 666 of 854.
+- Programs of 100 lines or more still do less well: 245 of 410, and 302 of 446.
+- In IBM mode, nothing was compared with an IBM compiler. The Python programs were compared with the Lean model of COBOL: 2,485 are identical on every run, 314 on some, 1,215 have no conclusion, and 3 differ. Two of these show the date of compilation, and in the third Python stops with exit code 77 where the model goes on.
+- Java and Rust: the same 3,835 and 4,017 programs were also translated, and all proved. They were run on the sample of 1,400 programs only, with the same results as Python within one program, and none wrong.
 
 ## Before you rely on a translation
 

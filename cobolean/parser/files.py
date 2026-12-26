@@ -20,8 +20,6 @@ class FileParser(ParserState):
         return self.usable(f, t.line)  # ty: ignore[invalid-explicit-return]
 
     def usable(self, f: dict[str, Any], ln: int) -> dict[str, Any] | None:
-        if f["org"] == "relative":
-            raise Unsupported("file RELATIVE", ln)
         if f["rec"] is None or f["assign"] is None:
             raise Unsupported("file without record", ln)
         if f.get("issue"):
@@ -29,6 +27,8 @@ class FileParser(ParserState):
         if f.get("sd"):
             raise Unsupported("sort file used as a file", ln)
         self.used(f)
+        if f["org"] == "relative":
+            self.keep_as_indexed(f, ln)
         if f["org"] == "indexed" and "keys" not in f:
             if not f["key"]:
                 raise Unsupported("INDEXED without RECORD KEY", ln)
@@ -67,6 +67,8 @@ class FileParser(ParserState):
                     self.next()
                 if self.at("NO", "WITH", "REVERSED"):
                     raise self.bad("OPEN WITH")
+                if f.get("disk") and mode == "extend":
+                    raise Unsupported("OPEN EXTEND of a RELATIVE file", ln)
                 more = self.at("INPUT", "OUTPUT", "EXTEND", "I-O") or self.peek() is not None and self.token().text in self.p.files
                 out.append(("eff", "open_" + mode, (("str", f["name"]), ("num", self.checked(more, n), 0))))
                 n += 1
@@ -94,6 +96,7 @@ class FileParser(ParserState):
             more = self.peek() is not None and self.token().text in self.p.files
             c = self.checked(more, n - 1)
             out.append(("eff", how, (("str", f["name"]),) + ((("num", c, 0),) if c != 1 else ())))
+            out += self.forget(f)
         if not n:
             raise Unsupported("syntax", ln)
         if self.at("WITH", "REEL", "UNIT", "NO", "LOCK"):
@@ -129,7 +132,10 @@ class FileParser(ParserState):
     def into(self, f: dict, target: tuple, ln: int) -> tuple:
         """The MOVE of READ INTO and RETURN INTO. With RECORD ... DEPENDING ON, only the characters that were read move."""
         part = None
-        if f.get("depending"):
+        several = f.get("sized") and (self.ibm or len(f["recs"]) > 1)
+        if several or f.get("least") and f["org"] == "line":  # GnuCOBOL can then move characters left in the record too
+            raise Unsupported("INTO after a record of variable size", ln)
+        if f["depending"] or f.get("sized"):
             if target[2] is None and target[0].kind[0] not in ("group", "text"):
                 raise Unsupported("INTO after a record of variable size", ln)
             if f.get("sd") and self.ibm:  # RETURN sets the size, and the translated program does not
@@ -137,14 +143,16 @@ class FileParser(ParserState):
             if not self.ibm and not f.get("sd") and f["org"] != "line" and self.fits(target, f["rec"].size):
                 raise Unsupported("INTO a field that is not longer than a record of variable size", ln)  # GnuCOBOL moves the characters left in the record too
             if not f.get("sd"):  # GnuCOBOL: RETURN does not set the size
-                part = (("num", 1, 0), ("load", "value", self.resolve(f["depending"], [], ln).name, ()))
+                part = (("num", 1, 0), ("load", "value", (f.get("sized") or self.resolve(f["depending"], [], ln)).name, ()))
         elif f["org"] != "line" and len({r.size for r in f["recs"]}) > 1:
             raise Unsupported("INTO after records of several sizes", ln)
         elif not self.ibm and (target[2] is not None or target[0].mask or target[0].kind[0] not in ("group", "text")):
             if f["org"] == "line" and target[0].kind[0] == "textj":
                 raise Unsupported("INTO a JUSTIFIED field from a LINE SEQUENTIAL file", ln)  # the length of the line decides
             part = (("num", 1, 0), ("num", f["rec"].size, 0))  # GnuCOBOL: the record is a text, whatever its description
-        return self.move(("ref", (f["rec"], [], part)), target, ln)
+        if f.get("whole") and (target[2] is not None or target[0].mask or target[0].kind[0] not in ("group", "text")):
+            raise Unsupported("RECORD larger than its description", ln)
+        return self.move(("ref", (f.get("whole") or f["rec"], [], part)), target, ln)
 
     def s_read(self, out: list[tuple], ln: int) -> None:
         f = self.file()
@@ -153,9 +161,8 @@ class FileParser(ParserState):
         into = key = None
         if self.opt("INTO"):
             into = self.ref()
-        if self.at("WITH", "NO", "IGNORING", "LOCK"):
-            while self.at("WITH", "NO", "KEPT", "LOCK", "IGNORING"):
-                self.next()
+        while self.at("WITH", "NO", "KEPT", "LOCK", "IGNORING"):
+            self.next()
         if self.opt("KEY"):
             self.opt("IS")
             key = self.ref()[0]
@@ -164,16 +171,16 @@ class FileParser(ParserState):
         if self.ibm and not way and f["org"] == "indexed" and f["access"] != "sequential" and self.end_ahead():
             self.p.issue(Unsupported("READ AT END without NEXT (IBM)", ln))  # GnuCOBOL reads the next record; IBM documents NEXT as required
         first = [self.into(f, into, ln)] if into is not None else []
+        if f.get("disk") and key is None:
+            return self.read_relative(out, f, way, first)
         F = ("str", f["name"])
         if f["org"] == "indexed" and not way and f["access"] == "dynamic" and self.end_ahead():
             way = "NEXT"  # READ ... AT END reads the next record; with KEY, which GnuCOBOL then ignores, it is refused
         if f["org"] == "indexed" and not way and f["access"] != "sequential":
-            k = 0
-            if key is not None:
-                c = [i for i, x in enumerate(f["keys"]) if x is key]
-                if not c:
-                    raise Unsupported("READ KEY", ln)
-                k = c[0]
+            c = [i for i, x in enumerate([*f["keys"], None if self.ibm else key]) if x is key or key is None]  # GnuCOBOL finds no record for another field
+            if not c or f.get("disk"):
+                raise Unsupported("READ KEY", ln)
+            k = c[0]
             self.handled("END-READ", out, f, "read_key", [F, ("num", k, 0)], "INVALID", first)
             return
         if key is not None:
@@ -200,7 +207,10 @@ class FileParser(ParserState):
         self.usable(f, ln)
         if self.opt("FROM"):
             out.append(self.move(self.value(), r, ln))
-        args = [("str", f["name"]), ("load", "text", r[0].name, tuple(r[1]))]
+        if f.get("disk") and not self.at("BEFORE", "AFTER"):
+            self.write_relative(out, f, r[0])
+            return
+        args = [("str", f["name"]), self.written_part(out, f, r)]
         if self.at("BEFORE", "AFTER"):
             way = self.next().text.lower()
             self.opt("ADVANCING")
@@ -233,21 +243,37 @@ class FileParser(ParserState):
         self.usable(f, ln)
         if self.opt("FROM"):
             out.append(self.move(self.value(), r, ln))
+        if f.get("disk"):
+            self.change_relative(out, f, "REWRITE", r[0])
+            return
         self.handled("END-REWRITE", out, f, "rewrite", [("str", f["name"]), ("load", "text", r[0].name, tuple(r[1]))], "INVALID")
 
     def s_delete(self, out: list, ln: int) -> None:
-        if self.at("FILE"):
-            raise self.bad("DELETE FILE")
+        if self.opt("FILE"):
+            self.delete_files(out, ln)
+            return
         f = self.file()
         self.opt("RECORD")
         if f["org"] != "indexed":
             raise Unsupported("syntax", ln)
+        if f.get("disk"):
+            self.change_relative(out, f, "DELETE")
+            return
         self.handled("END-DELETE", out, f, "delete", [("str", f["name"])], "INVALID")
 
     def s_start(self, out: list, ln: int) -> None:
-        f = self.file()
+        self.starts += 1
+        before = self.starts
+        self.start_file(out, self.file(), ln)
+        if self.starts != before and not self.ibm:
+            raise Unsupported("START inside START", ln)  # GnuCOBOL compares the key with the relation of the inner one
+
+    def start_file(self, out: list, f: dict[str, Any], ln: int) -> None:
         if f["org"] != "indexed":
             raise Unsupported("syntax", ln)
+        if f.get("disk"):
+            self.start_relative(out, f, ln)
+            return
         op, k, n = "eq", 0, f["keys"][0].size
         if self.opt("KEY"):
             op = self.relop()
@@ -262,8 +288,4 @@ class FileParser(ParserState):
             k, n = c[0], it.size
         if self.at("WITH", "FIRST", "LAST"):
             raise self.bad("START WITH")
-        self.starts += 1
-        before = self.starts
         self.handled("END-START", out, f, "start", [("str", f["name"]), ("str", op), ("num", k, 0), ("num", n, 0)], "INVALID")
-        if self.starts != before and not self.ibm:
-            raise Unsupported("START inside START", ln)  # GnuCOBOL compares the key with the relation of the inner one

@@ -1,0 +1,15 @@
+LA=[hdrqq1122] LG=[qq1122]
+000000009 000000006
+[qq1122      ]
+LA=[hdrQRSTUVWX] LG=[QRSTUVWX]
+EQ
+LA=[hdrQRSTUVWX] LG=[QRSTUVWX]
+LA=[hdr        ] LG=[        ]
+[77777777    ]
+LA=[hdr77777777] LG=[77777777]
+A=[hdr77777777] N=03
+A=[hdr7777777700] N=04
+[abcd]
+12cZefghijklmnopqrstuvwxyz    
+[1]
+12cZefghijklmnopqrstuvwxyz    

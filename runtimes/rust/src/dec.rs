@@ -1,11 +1,13 @@
 //! An exact decimal number: coefficient * 10^-scale, in an `i128` while it fits, else in a `BigInt`.
 //!
 //! Twin of `V.num v s` in Cobol/Runtime.lean. A number of scale 0 is an integer (subscripts, lengths...).
+//! The zeros that end a quotient of 38 decimals are counted, not written: the coefficient stays in an `i128`.
 use crate::numbers;
 use num_bigint::{BigInt, Sign};
 use num_traits::{Signed, ToPrimitive};
 use std::cmp::Ordering;
 use std::ops::{Add, Mul, Neg, Sub};
+use std::sync::LazyLock;
 
 /// `Small` never holds `i128::MIN`, so that its opposite always exists.
 #[derive(Clone, Debug)]
@@ -15,9 +17,11 @@ enum Coef {
 }
 use Coef::{Big, Small};
 
+/// The number is `coef * 10^-kept`; `scale - kept` more decimals are zeros. `kept <= scale`.
 #[derive(Clone, Debug)]
 pub struct Dec {
     coef: Coef,
+    kept: u32,
     scale: u32,
 }
 
@@ -66,20 +70,27 @@ fn pow10(n: u32) -> Option<i128> {
     10i128.checked_pow(n)
 }
 
+static POWERS: LazyLock<Vec<BigInt>> = LazyLock::new(|| (0..128).map(|n| BigInt::from(10).pow(n)).collect());
+
 pub(crate) fn big10(n: u32) -> BigInt {
-    BigInt::from(10).pow(n)
+    POWERS.get(n as usize).cloned().unwrap_or_else(|| BigInt::from(10).pow(n))
 }
 
 impl Dec {
     pub fn new(coef: i128, scale: u32) -> Dec {
-        Dec { coef: if coef == i128::MIN { Big(coef.into()) } else { Small(coef) }, scale }
+        Dec { coef: if coef == i128::MIN { Big(coef.into()) } else { Small(coef) }, kept: scale, scale }
     }
 
     pub fn from_big(coef: BigInt, scale: u32) -> Dec {
         match coef.to_i128() {
             Some(c) => Dec::new(c, scale),
-            None => Dec { coef: Big(coef), scale },
+            None => Dec { coef: Big(coef), kept: scale, scale },
         }
+    }
+
+    /// The same number with zeros after its decimals, up to `scale` of them.
+    pub(crate) fn padded(self, scale: u32) -> Dec {
+        Dec { scale: scale.max(self.kept), ..self }
     }
 
     /// For `dec!`: a literal too large for `parse_small`.
@@ -100,17 +111,27 @@ impl Dec {
 
     /// The coefficient, whatever its size.
     pub fn big(&self) -> BigInt {
-        match &self.coef {
-            Small(c) => (*c).into(),
-            Big(b) => b.clone(),
-        }
+        self.up_big(self.scale)
     }
 
     /// The coefficient if it is small.
     pub fn small(&self) -> Option<i128> {
+        self.up_small(self.scale)
+    }
+
+    /// The coefficient without the zeros that are only counted, if it is small, and its number of decimals.
+    pub(crate) fn short(&self) -> Option<(i128, u32)> {
         match self.coef {
-            Small(c) => Some(c),
+            Small(c) => Some((c, self.kept)),
             Big(_) => None,
+        }
+    }
+
+    /// Has the number at most `digits` digits before the point?
+    pub(crate) fn below(&self, digits: u32) -> bool {
+        match (&self.coef, 10u128.checked_pow(digits + self.kept)) {
+            (Small(c), p) => p.is_none_or(|p| c.unsigned_abs() < p),
+            (Big(b), _) => b.magnitude() < big10(digits + self.kept).magnitude(),
         }
     }
 
@@ -134,28 +155,36 @@ impl Dec {
         self.sign() == 0
     }
 
-    /// The coefficient at a scale that is not smaller.
+    /// The coefficient at a scale that is not smaller than `kept`.
     fn up_small(&self, scale: u32) -> Option<i128> {
         match self.coef {
-            Small(c) if scale == self.scale => Some(c),
-            Small(c) => c.checked_mul(pow10(scale - self.scale)?),
+            Small(c) if scale == self.kept || c == 0 => Some(c),
+            Small(c) => c.checked_mul(pow10(scale - self.kept)?).filter(|c| *c != i128::MIN),
             Big(_) => None,
         }
     }
 
     fn up_big(&self, scale: u32) -> BigInt {
-        self.big() * big10(scale - self.scale)
+        let coef = match &self.coef {
+            Small(c) => (*c).into(),
+            Big(b) => b.clone(),
+        };
+        if scale == self.kept {
+            coef
+        } else {
+            coef * big10(scale - self.kept)
+        }
     }
 
     /// `shift` of the model: the same number at another scale, extra decimals dropped.
     pub fn to_scale(&self, scale: u32) -> Dec {
-        if scale >= self.scale {
+        if scale >= self.kept {
             return match self.up_small(scale) {
                 Some(c) => Dec::new(c, scale),
                 None => Dec::from_big(self.up_big(scale), scale),
             };
         }
-        let drop = self.scale - scale;
+        let drop = self.kept - scale;
         match &self.coef {
             Small(c) => Dec::new(pow10(drop).map_or(0, |p| c / p), scale), // 10^drop > |c| when it overflows
             Big(b) => Dec::from_big(b / big10(drop), scale),
@@ -169,30 +198,30 @@ impl Dec {
 
     /// `|coefficient| mod 10^digits`, for at most 38 digits.
     pub fn low_digits(&self, digits: u32) -> u128 {
-        match (&self.coef, 10u128.checked_pow(digits)) {
-            (Small(c), Some(p)) => c.unsigned_abs() % p,
-            (Small(c), None) => c.unsigned_abs(),
-            (Big(b), _) => (b.abs() % big10(digits)).to_u128().unwrap_or_else(|| unreachable!("38 digits fit")),
+        match (self.small(), 10u128.checked_pow(digits)) {
+            (Some(c), Some(p)) => c.unsigned_abs() % p,
+            (Some(c), None) => c.unsigned_abs(),
+            (None, _) => (self.big().abs() % big10(digits)).to_u128().unwrap_or_else(|| unreachable!("38 digits fit")),
         }
     }
 
     /// The absolute value of the coefficient in decimal.
     pub fn abs_digits(&self) -> Vec<u8> {
-        match &self.coef {
-            Small(c) => c.unsigned_abs().to_string(),
-            Big(b) => b.magnitude().to_string(),
+        match self.small() {
+            Some(c) => c.unsigned_abs().to_string(),
+            None => self.big().magnitude().to_string(),
         }
         .into_bytes()
     }
 
     fn combine(&self, o: &Dec, small: fn(i128, i128) -> Option<i128>, big: fn(BigInt, BigInt) -> BigInt) -> Dec {
-        let scale = self.scale.max(o.scale);
-        if let (Some(a), Some(b)) = (self.up_small(scale), o.up_small(scale)) {
+        let (kept, scale) = (self.kept.max(o.kept), self.scale.max(o.scale));
+        if let (Some(a), Some(b)) = (self.up_small(kept), o.up_small(kept)) {
             if let Some(c) = small(a, b) {
-                return Dec::new(c, scale);
+                return Dec::new(c, kept).padded(scale);
             }
         }
-        Dec::from_big(big(self.up_big(scale), o.up_big(scale)), scale)
+        Dec::from_big(big(self.up_big(kept), o.up_big(kept)), kept).padded(scale)
     }
 }
 
@@ -217,22 +246,23 @@ impl Sub for Dec {
 impl Mul for Dec {
     type Output = Dec;
     fn mul(self, o: Dec) -> Dec {
-        let scale = self.scale + o.scale;
+        let (kept, scale) = (self.kept + o.kept, self.scale + o.scale);
         if let (Small(a), Small(b)) = (&self.coef, &o.coef) {
             if let Some(c) = a.checked_mul(*b) {
-                return Dec::new(c, scale);
+                return Dec::new(c, kept).padded(scale);
             }
         }
-        Dec::from_big(self.big() * o.big(), scale)
+        Dec::from_big(self.up_big(self.kept) * o.up_big(o.kept), kept).padded(scale)
     }
 }
 impl Neg for Dec {
     type Output = Dec;
     fn neg(self) -> Dec {
-        match self.coef {
-            Small(c) => Dec::new(-c, self.scale),
-            Big(b) => Dec::from_big(-b, self.scale),
-        }
+        let n = match self.coef {
+            Small(c) => Dec::new(-c, self.kept),
+            Big(b) => Dec::from_big(-b, self.kept),
+        };
+        n.padded(self.scale)
     }
 }
 impl Add<i64> for Dec {
@@ -263,10 +293,10 @@ impl PartialEq for Dec {
 impl Eq for Dec {}
 impl Ord for Dec {
     fn cmp(&self, o: &Dec) -> Ordering {
-        let scale = self.scale.max(o.scale);
-        match (self.up_small(scale), o.up_small(scale)) {
+        let kept = self.kept.max(o.kept);
+        match (self.up_small(kept), o.up_small(kept)) {
             (Some(a), Some(b)) => a.cmp(&b),
-            _ => self.up_big(scale).cmp(&o.up_big(scale)),
+            _ => self.up_big(kept).cmp(&o.up_big(kept)),
         }
     }
 }

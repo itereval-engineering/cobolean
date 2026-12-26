@@ -12,6 +12,8 @@ public final class Sorts {
     public static void sortBegin(CobolFile f) { f.sortBegin(); }
     public static void release(CobolFile f, CharSequence rec) { f.release(FileHost.bytes(rec.toString())); }
     public static void sortFile(CobolFile f, SortKey... keys) { f.sort(keys); }
+    /** IBM: MERGE needs files whose records are already in order. The same as `sortFile`, which must change nothing. */
+    public static void sortOrdered(CobolFile f, SortKey... keys) { f.sortOrdered(keys); }
     /** The next record in order; false at the end. */
     public static boolean returnRecord(CobolFile f) { return f.returnRecord(); }
     public static void sortUsing(CobolFile f, CobolFile... from) { f.sortUsing(from); }

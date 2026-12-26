@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cobolean.ibm_floating import Floating, alone, is_floating
 from cobolean.parser.model import ZEROW, ZONED, ksize
 from cobolean.parser.state import ParserState
-from cobolean.parser.trees import contains, lit_as_value, literal, made_of
+from cobolean.parser.trees import lit_as_value, literal, made_of
 from cobolean.source import Unsupported
 
 if TYPE_CHECKING:
@@ -94,35 +95,42 @@ class ConditionParser(ParserState):
         a = self.cvalue()
         op = self.relop()
         if op is None:
-            save = self.i
-            self.opt("IS", "ARE")
-            neg = self.opt("NOT")
-            u = self.up()
-            if u in ("NUMERIC", "ALPHABETIC", "ALPHABETIC-UPPER", "ALPHABETIC-LOWER"):
-                self.next()
-                if a[0] != "ref" and (self.ibm or a[0] not in ("text", "prim")):
-                    raise Unsupported("class condition", ln)
-                it, subs, rm = a[1] if a[0] == "ref" else (None, (), None)
-                if u == "NUMERIC" and a[0] == "ref" and self.is_num(a[1]):
-                    c = ("test", ("prim", "is_numeric_field", (("load", "ref", it.name, tuple(subs)),)))  # ty: ignore[missing-union-attribute]
-                else:
-                    f = {"NUMERIC": "is_numeric", "ALPHABETIC": "is_alpha", "ALPHABETIC-UPPER": "is_upper", "ALPHABETIC-LOWER": "is_lower"}[u]
-                    c = ("test", ("prim", f, (self.load(a[1], "text") if a[0] == "ref" else self.as_text(a, ln),)))
-                return ("not", c) if neg else c
-            if u in self.classes and u not in self.p.by and a[0] in ("ref", "text"):
-                self.next()
-                c = ("test", ("prim", "is_class", (self.as_bytes(a, ln), ("str", self.classes[u]))))
-                return ("not", c) if neg else c
-            if u in ("POSITIVE", "NEGATIVE") or (u in ZEROW and save != self.i):
-                self.next()
-                c = self.sign_test(a, u, ln)
-                return ("not", c) if neg else c
-            self.i = save
+            c = self.class_or_sign(a, ln)
+            if c is not None:
+                return c
             if self.subj is not None and self.lastop:
                 return self.compare(self.subj, self.lastop, a, ln)
             raise Unsupported("condition", ln, f"relation expected near {self.up()!r}")
         self.subj, self.lastop = a, op
         return self.compare(a, op, self.cvalue(), ln)
+
+    def class_or_sign(self, a: tuple, ln: int) -> tuple | None:
+        """[IS] [NOT] and a class or a sign, about `a`; None (position unchanged) if it is something else."""
+        save = self.i
+        self.opt("IS", "ARE")
+        neg = self.opt("NOT")
+        u = self.up()
+        if u in ("NUMERIC", "ALPHABETIC", "ALPHABETIC-UPPER", "ALPHABETIC-LOWER"):
+            self.next()
+            if a[0] != "ref" and (self.ibm and u != "NUMERIC" or a[0] not in ("text", "prim")):
+                raise Unsupported("class condition", ln)
+            it, subs, rm = a[1] if a[0] == "ref" else (None, (), None)
+            if u == "NUMERIC" and a[0] == "ref" and self.is_num(a[1]):
+                c = ("test", ("prim", "is_numeric_field", (("load", "ref", it.name, tuple(subs)),)))  # ty: ignore[missing-union-attribute]
+            else:
+                f = {"NUMERIC": "is_numeric", "ALPHABETIC": "is_alpha", "ALPHABETIC-UPPER": "is_upper", "ALPHABETIC-LOWER": "is_lower"}[u]
+                c = ("test", ("prim", f, (self.load(a[1], "text") if a[0] == "ref" else self.as_text(a, ln),)))
+            return ("not", c) if neg else c
+        if u in self.classes and u not in self.p.by and a[0] in ("ref", "text"):
+            self.next()
+            c = ("test", ("prim", "is_class", (self.as_bytes(a, ln), ("str", self.classes[u]))))
+            return ("not", c) if neg else c
+        if u in ("POSITIVE", "NEGATIVE") or (u in ZEROW and save != self.i):
+            self.next()
+            c = self.sign_test(a, u, ln)
+            return ("not", c) if neg else c
+        self.i = save
+        return None
 
     def sign_test(self, a: tuple, word: str, ln: int) -> tuple:
         """`a` IS POSITIVE, NEGATIVE or ZERO."""
@@ -149,12 +157,26 @@ class ConditionParser(ParserState):
         """Operand of a condition: a value, or an arithmetic expression."""
         save = self.i
         if self.at("("):
-            return ("expr", self.expr())
+            return self.text_in_parentheses() or ("expr", self.expr())
         v = self.value()
         if self.at("+", "-", "*", "/", "**"):
             self.i = save
             return ("expr", self.expr())
         return v
+
+    def text_in_parentheses(self) -> tuple | None:
+        """`(text)`, that GnuCOBOL compares like the text alone; None (position unchanged) if it is a number."""
+        save = self.i
+        if not self.ibm and self.up(1) != "(":
+            self.next()
+            try:
+                v = self.value()
+            except Unsupported:
+                v = ("num",)
+            if v[0] in ("ref", "str", "text") and not self.numeric_value(v) and self.opt(")") and not self.at("+", "-", "*", "/", "**"):
+                return v
+        self.i = save
+        return None
 
     def as_num(self, v: tuple, ln: int) -> tuple:
         if v[0] == "expr":
@@ -186,9 +208,9 @@ class ConditionParser(ParserState):
             if literal(x) and literal(y) and not (x[0] == y[0] == "num" and x[2] == y[2] == 0):
                 raise Unsupported("condition without any field", ln)
             if self.ibm:
-                if contains(x, "div") or contains(y, "div"):
-                    raise Unsupported("division in a condition (IBM)", ln)
-                x, y = (self.ibm.arithmetic(e, [], self.by_name(), ln) for e in (x, y))
+                if is_floating((x, y), self.by_name()) and not alone(x, y):
+                    return ("cmp", op, *Floating(self.ibm.arith, self.by_name(), ln).compared(x, y))
+                x, y = self.ibm.compared(x, y, self.by_name(), ln)
             return ("cmp", op, *self.as_compared(a, b, x, y, ln))
         if a[0] == "expr" or b[0] == "expr":
             raise Unsupported("number compared with text", ln)

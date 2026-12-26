@@ -1,6 +1,6 @@
 name = "cobolean"
 version = "0.1.0"
-defaultTargets = ["Proof", "JavaProof", "RustProof"]
+defaultTargets = ["Proof", "JavaProof", "RustProof", "JobProof"]
 
 # Trusted: the runtime model and the two semantics.
 [[lean_lib]]
@@ -29,7 +29,31 @@ name = "Rust"
 [[lean_lib]]
 name = "RustProof"
 
+# Jobs: the model of JCL and of the script that runs it (trusted), and the proof.
+[[lean_lib]]
+name = "Jcl"
+
+[[lean_lib]]
+name = "JobScript"
+
+[[lean_lib]]
+name = "JobProof"
+
 # Answers the cases of checks/numbers_vs_python.py with the model.
 [[lean_exe]]
 name = "numbersrun"
 root = "NumbersRun"
+
+# What COBOL numbers mean, written without the model, and the proof that the model respects it.
+[[lean_lib]]
+name = "Spec"
+
+# The calculations of runtimes/python/cobolrt.py, rewritten by checks/python_library.py, and the proof that they are those of
+# the model.
+[[lean_lib]]
+name = "Library"
+
+# Answers the cases of checks/semantics_vs_python.py with what lean/Library/Semantics.lean says that Python does.
+[[lean_exe]]
+name = "semanticsrun"
+root = "SemanticsRun"

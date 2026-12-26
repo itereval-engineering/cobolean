@@ -2,17 +2,39 @@
 
 from __future__ import annotations
 
+import os
+from datetime import datetime, timezone
+
+from cobolean.ibm_functions import check_mod
 from cobolean.parser.constants import FUNCTION_SCALE, computed_like_fields, past_64_bits
 from cobolean.parser.model import FIG, ZONED
-from cobolean.parser.state import ParserState, outside_compute
-from cobolean.parser.trees import largest, literal, made_of, numlit, subterms
+from cobolean.parser.state import ParserState, like_compute, outside_compute
+from cobolean.parser.trees import above_zero, largest, literal, made_of, numlit, subterms
 from cobolean.source import Unsupported
+
+START = datetime.now().astimezone()  # the same for all the WHEN-COMPILED of a translation
+
+
+def ends(divisor: tuple) -> bool:
+    """A division by this constant has few decimals: GnuCOBOL keeps them all."""
+    n = divisor[1] if divisor[0] == "num" else 0
+    for p in (2, 5):
+        while n and n % p == 0:
+            n //= p
+    return abs(n) == 1 and abs(divisor[1]) <= 2**24
+
+
+def translation_time() -> str:
+    """FUNCTION WHEN-COMPILED: the time of the translation, or the one that SOURCE_DATE_EPOCH sets for a build that can be repeated."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    now = datetime.fromtimestamp(int(epoch), timezone.utc) if epoch else START
+    return now.strftime("%Y%m%d%H%M%S00%z")
 
 
 class ExpressionParser(ParserState):
     """Arithmetic expressions and functions."""
 
-    computing = False  # in the expression of a COMPUTE, outside subscripts and arguments
+    computing = False  # in the expression of a COMPUTE, or in an argument, outside subscripts
 
     def expr(self) -> tuple:
         e = self.term()
@@ -156,6 +178,7 @@ class ExpressionParser(ParserState):
         "REM": ("frem", 2, "num"),
         "ORD": ("ord_", 1, "num"),
         "CURRENT-DATE": ("current_date", 0, "text"),
+        "WHEN-COMPILED": ("", 0, "text"),
     }
     CONSTANTS = {"PI": 3141592653589793238462643383279502884, "E": 2718281828459045235360287471352662497}
 
@@ -172,13 +195,29 @@ class ExpressionParser(ParserState):
             raise Unsupported("FUNCTION SUM of constants", ln)  # shown as a field of nine digits, not as a number
         return total
 
+    def extreme(self, name: str, ln: int) -> tuple:
+        """MAX, MIN, RANGE (their difference) and MIDRANGE (half of their sum)."""
+        args = []
+        self.need("(")
+        while not self.opt(")"):
+            args.append(self.number_argument(ln))
+        largest, smallest = ("prim", "fmax", tuple(args)), ("prim", "fmin", tuple(args))
+        if name == "MIDRANGE":
+            return ("mul", ("add", largest, smallest), ("num", 5, 1))
+        return {"MAX": largest, "MIN": smallest, "RANGE": ("sub", largest, smallest)}[name]
+
+    @like_compute
     def number_argument(self, ln: int, name: str = "") -> tuple:
         """An arithmetic expression, argument of a function. GnuCOBOL computes a division there in its own way: by zero it
         gives 0, and its decimals depend on those of the operands without their last zeros."""
         e = self.inside(True)
         if not self.ibm:
             for x in subterms(e):
-                if x[0] == "div" and (x[2][0] != "num" or not x[2][1] or any(y[0] in ("mul", "div", "pow") for z in x[1:] for y in subterms(z))):
+                if (
+                    x[0] == "div"
+                    and not ends(x[2])
+                    and (x[2][0] != "num" or not x[2][1] or any(y[0] in ("mul", "div", "pow") for z in x[1:] for y in subterms(z)))
+                ):
                     raise Unsupported("division in the argument of a function", ln)
             if name == "CHAR" and e[0] != "num" and largest(e, lambda x: self.by_name()[x].kind) > 2**32:
                 return ("prim", "within", (e, ("num", 9, 0)))  # GnuCOBOL drops the bits above 32: the program stops before
@@ -199,13 +238,8 @@ class ExpressionParser(ParserState):
             if v[0] == "ref" and v[1][2] is None:
                 return self.present_size(v[1][0], ln), "num"
             return ("prim", "length", (self.as_text(v, ln),)), "num"
-        if name in ("MAX", "MIN"):
-            args = []
-            self.need("(")
-            while not self.at(")"):
-                args.append(self.number_argument(ln))
-            self.next()
-            return ("prim", "f" + name.lower(), tuple(args)), "num"
+        if name in ("MAX", "MIN") or name in ("RANGE", "MIDRANGE") and not self.ibm:
+            return self.extreme(name, ln), "num"
         if name in self.CONSTANTS and not self.ibm:
             return ("num", self.CONSTANTS[name], FUNCTION_SCALE), "num"
         if name == "SUM" and not self.ibm:
@@ -214,9 +248,7 @@ class ExpressionParser(ParserState):
             return self.random(ln), "num"
         if name not in self.FUNCS:
             raise Unsupported("FUNCTION " + name, ln)
-        if name in ("SQRT", "INTEGER-OF-DAY") and self.ibm:  # floating point; an invalid date is not described
-            raise Unsupported("FUNCTION " + name + " (IBM)", ln)
-        fn, n, ty = self.FUNCS[name]
+        fn, n, ty = self.FUNCS[name] if name != "SQRT" or not self.ibm else ("positive_root", 1, "num")
         args = []
         if n or fn == "concatenate":
             self.need("(")
@@ -236,6 +268,8 @@ class ExpressionParser(ParserState):
             self.next()
             if n and len(args) != n:
                 raise Unsupported("FUNCTION " + name + " arguments", ln)
+        if name == "MOD" and self.ibm:
+            check_mod(args, self.by_name(), ln)
         if name == "STORED-CHAR-LENGTH":
             args = [("prim", "trim_right", tuple(args))]
         if name == "TEST-NUMVAL-C" or self.ibm and name == "TEST-NUMVAL":  # the position of the error is not modelled
@@ -244,7 +278,7 @@ class ExpressionParser(ParserState):
             if not zero or before not in ("IF", "AND", "OR", "NOT", "(", "WHEN", "UNTIL") or self.at("+", "-", "*", "/", "**"):
                 raise Unsupported("FUNCTION " + name, ln)
             self.i = save
-        e = ("prim", fn, tuple(args))
+        e = ("str", translation_time()) if name == "WHEN-COMPILED" else ("prim", fn, tuple(args))
         if self.at("(") and ty == "text":
             if made_of(e, "digits"):
                 raise Unsupported("part of a FUNCTION of a number", ln)
@@ -256,7 +290,7 @@ class ExpressionParser(ParserState):
             b = self.expr()
             self.need(")")
             e = ("prim", "part", (e, a, b))
-        return e, ty
+        return above_zero(e) if name == "INTEGER-OF-DAY" and self.ibm else e, ty
 
     # -- conditions ----------------------------------------------------------------------------
     RELS = {"=": "eq", "EQUAL": "eq", "EQUALS": "eq", ">": "gt", "GREATER": "gt", "<": "lt", "LESS": "lt", ">=": "ge", "<=": "le", "<>": "ne", "EXCEEDS": "gt"}

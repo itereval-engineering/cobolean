@@ -20,6 +20,7 @@ from pathlib import Path
 BLOCK = re.compile(r"(<!-- not run: (?P<why>.*?) -->\n)?```(?P<kind>sh|text)\n(?P<body>.*?)```", re.S)
 INSTALL = "python3 -m venv .venv && . .venv/bin/activate && pip install --quiet ."
 WARM = "cobolean docs/examples/PAYROLL.cbl -o /tmp/unused-$$ --prove && rm -r /tmp/unused-$$"
+WARM_JOB = "cobolean-job docs/examples/job/PAYDAY.jcl -o /tmp/unused-$$ --prove && rm -r /tmp/unused-$$"
 IGNORED = shutil.ignore_patterns(".venv", ".lake", "build", "target", "__pycache__", "*.egg-info", "out", ".git")
 
 
@@ -62,6 +63,8 @@ def page(repo: Path, work: Path, name: str) -> list[str]:
         run(INSTALL)
         if name in ("first-program.md", "what-is-proved.md"):  # the message of the first proof belongs to installation.md
             run(WARM)
+        if name == "jcl.md":
+            run(WARM_JOB)
     for i, b in enumerate(blocks):
         if b["kind"] == "text":
             continue

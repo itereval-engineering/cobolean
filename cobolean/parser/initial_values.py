@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from cobolean.parser.model import FIG, ZONED, Item, has_marks, ksize
+from cobolean.parser.sign_over import refusal
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import numlit, shifted
 from cobolean.source import Tok, Unsupported
@@ -35,10 +36,12 @@ class ValueParser(ParserState):
         """The initial content that a VALUE clause gives; None without one."""
         above = {getattr(x, "gsign", "") for x in it.chain()} & {"sepL", "sepT"}
         if not self.ibm and it.redefines and (above or it.kind[0] == "num" and it.kind[4] in ("sepT", "sepL")):  # GnuCOBOL sets it too
-            raise Unsupported("REDEFINES with SIGN SEPARATE", ln)
+            if above or it.parent or it.value:
+                raise refusal(ln)
+            self.zeros.append(it)
         v, k = it.value, it.kind[0]
         if v is None:
-            return ("str", it.mask.translate({66: " ", 65: " ", 88: " ", 57: " "})) if has_marks(it) else None
+            return ("str", it.mask.translate({66: " ", 65: " ", 88: " ", 57: " "})) if has_marks(it) and not self.ibm else None
         if k == "num":
             return self.initial_number(it, v, ln)
         if k == "edited" and v == ("fill", "0"):
@@ -54,9 +57,9 @@ class ValueParser(ParserState):
             return ("str", v[1].ljust(it.kind[1]))
         return v
 
-    def occurrences(self, line: int) -> int:
-        """The largest number of occurrences that OCCURS gives."""
-        n = self.next()
+    def occurrences(self, line: int) -> tuple[int, int]:
+        """The smallest and the largest number of occurrences that OCCURS gives."""
+        n = least = self.next()
         if n.kind != "num":
             raise Unsupported("OCCURS with constant", line)
         if self.opt("TO"):
@@ -65,7 +68,7 @@ class ValueParser(ParserState):
             n = self.next()
         if not int(n.text):  # GnuCOBOL gives no byte to the table
             raise Unsupported("OCCURS 0", line)
-        return int(n.text)
+        return int(least.text), int(n.text)
 
     def check_condition(self, owner: Item, values: list[tuple], line: int) -> None:
         """GnuCOBOL takes digits BLANK WHEN ZERO for a plain number, when it sets their first value, if they have a level 88."""

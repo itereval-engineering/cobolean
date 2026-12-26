@@ -17,7 +17,7 @@ from pathlib import Path
 
 from cobolean import proving
 from cobolean.compiler_profile import CompilerProfile
-from cobolean.experimental import notices, refusal
+from cobolean.experimental import notices
 from cobolean.installed import installed
 from cobolean.loading import ReadOptions, load
 from cobolean.refusals import explain
@@ -111,9 +111,6 @@ def _run() -> int:
     program, refusals = load(args.source, options)
     if refusals or program is None:
         print("Refused, nothing is written:\n  " + "\n  ".join(explain(refusals)), file=sys.stderr)
-        return REFUSED
-    if reason := refusal(program, args.target):
-        print(f"Refused, nothing is written:\n  {reason}", file=sys.stderr)
         return REFUSED
     target = TARGETS[args.target](program, args.source, args.output)
     try:

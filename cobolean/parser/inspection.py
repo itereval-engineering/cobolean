@@ -43,13 +43,21 @@ class InspectParser(ParserState):
             elif r is None:
                 raise Unsupported("INSPECT refmod", ln0)
             else:
-                self.inspect(out, ln, (self.loc((r[0], r[1], None)), *e[2][1:]), "_part")
+                self.inspect(out, ln, (self.loc((r[0], r[1], None), True), *e[2][1:]), "_part")
             return
         if r[0].kind[0] == "num" and r[0].kind[4] != "disp":
             raise self.bad("INSPECT of COMP")
         if r[0].kind[0] == "num" and r[0].kind[3]:
             raise self.bad("INSPECT of signed")
-        self.inspect(out, ln, (self.loc(r),))
+        present = self.extent(r[0]) if r[0].kind[0] == "group" else None  # the size of a group that ends with OCCURS DEPENDING ON
+        if present is None:
+            self.inspect(out, ln, (self.loc(r, True),))
+        elif self.at("TALLYING"):
+            self.inspect(out, ln, (self.load(r, "text"),))
+        elif self.ibm:
+            raise Unsupported("INSPECT that changes a group OCCURS DEPENDING ON (IBM)", ln)
+        else:
+            self.inspect(out, ln, (self.loc(r, True), ("num", 1, 0), present), "_part")
 
     def inspect(self, out: list[tuple], ln: int, tgt: tuple, part: str = "") -> None:
         """`tgt`: the field, or a text to count in, or with part="_part": field, start, length."""

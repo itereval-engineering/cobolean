@@ -65,8 +65,8 @@ impl Ws {
         Err(Stop::Fatal("the program ran past its last statement".into()))
     }
 
-    /// Runs the program to its end: the exit code.
-    fn whole(&mut self, program: Paragraph) -> Res<i32> {
+    /// Runs the program to its end: RETURN-CODE.
+    fn whole(&mut self, program: Paragraph) -> Res<i128> {
         match program(self) {
             Ok(()) | Err(Stop::StopRun | Stop::GoBack) => (),
             Err(Stop::GoTo(_)) => return bad("jump out of the program"),
@@ -76,10 +76,12 @@ impl Ws {
             return bad("end of the run inside a SORT");
         }
         self.finish_all()?;
-        match self.layout.find("return_code") {
-            Ok(f) => Ok(integer(self.get(Field(f))?)?.rem_euclid(256) as i32),
-            Err(_) => Ok(0),
-        }
+        let code = match self.layout.find("return_code") {
+            Ok(f) => integer(self.get(Field(f))?)?,
+            Err(_) => 0,
+        };
+        self.terminal.finish(&mut self.console)?;
+        Ok(code)
     }
 }
 
@@ -103,24 +105,39 @@ pub(crate) fn execute(data: &Data, paras: &[Paragraph], program: Paragraph, outs
     };
     ws.outside = outside;
     let r = catch_unwind(AssertUnwindSafe(|| ws.whole(program))).unwrap_or_else(|_| bad("defect of the library"));
-    let (code, message) = match r {
-        Ok(code) => (code, None),
-        Err(Stop::Fatal(why)) => match ws.finish_all() {
-            Ok(()) => (1, Some(format!("runtime error: {why}"))),
+    let mut ending = String::new();
+    let (mut code, message) = match r {
+        Ok(whole) => {
+            ending = format!("code {whole}");
+            (whole.rem_euclid(256) as i32, None)
+        }
+        Err(Stop::Fatal(why)) => match ws.terminal.finish(&mut ws.console).and_then(|()| ws.finish_all()) {
+            Ok(()) => {
+                ending = "abend".into();
+                (1, Some(format!("runtime error: {why}")))
+            }
             Err(e) => (77, Some(format!("OUT OF MODEL: {e:?}"))),
         },
         Err(Stop::Model(why)) => (77, Some(format!("OUT OF MODEL: {why}"))),
         Err(_) => (77, Some("OUT OF MODEL: SizeError".into())),
     };
+    let closed = ws.terminal.close(&mut ws.console);
     let flushed = ws.console.flush();
     if let Some(m) = message {
         let _ = writeln!(ws.console.err, "{m}");
     }
     // what is written stays, but an indexed file is not saved: dropping `ws` flushes the others
-    if flushed.is_err() {
-        77
-    } else {
-        code
+    if closed.is_err() || flushed.is_err() || !say_ending(&ending) {
+        code = 77;
+    }
+    code
+}
+
+/// For the script of a job, which needs the whole RETURN-CODE and not the 8 bits that a process returns.
+fn say_ending(ending: &str) -> bool {
+    match std::env::var_os("COBOLEAN_ENDING") {
+        Some(place) if !place.is_empty() && !ending.is_empty() => std::fs::write(place, ending).is_ok(),
+        _ => true,
     }
 }
 

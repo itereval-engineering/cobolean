@@ -79,6 +79,16 @@ final class GnuFormats {
         }
     }
 
+    /** Zero with a minus sign, which no calculation gives; null for a binary field. */
+    static String minusZero(Num k) {
+        String zeros = "0".repeat(k.size - 1);
+        if (k.format == DISPLAY) return zeros + "p";
+        if (k.format == LEADING) return "p" + zeros;
+        if (k.format == SEPARATE_TRAILING) return zeros + "-";
+        if (k.format == SEPARATE_LEADING) return "-" + zeros;
+        return k.format == COMP3 ? "\0".repeat(k.size - 1) + "\r" : null;
+    }
+
     /** IS NUMERIC of a COMP-3: digits, then the sign C or D of a field with S, F of a field without. The half byte that is not used counts as a digit. */
     static boolean numericPacked(Num k, int o) {
         byte[] m = k.st.mem;

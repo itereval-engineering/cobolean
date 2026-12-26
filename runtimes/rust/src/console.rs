@@ -20,11 +20,15 @@ pub(crate) struct Console {
     line: Vec<u8>,
     /// The start of that line is no longer in `line`.
     cut: bool,
+    /// The last line read had its end.
+    ended: bool,
+    /// A full screen is shown: a statement for lines would spoil it.
+    pub covered: bool,
 }
 
 impl Console {
     pub fn new(input: Box<dyn BufRead>, out: Box<dyn Write>, err: Box<dyn Write>) -> Self {
-        Console { input, out, err, line: vec![], cut: false }
+        Console { input, out, err, line: vec![], cut: false, ended: false, covered: false }
     }
 
     /// The next line without its end; `None` at the end.
@@ -37,11 +41,20 @@ impl Console {
         self.read_line(true)
     }
 
+    fn uncovered(&self) -> Flow {
+        if self.covered {
+            return bad("a statement for lines while a screen is shown");
+        }
+        Ok(())
+    }
+
     fn read_line(&mut self, file: bool) -> Res<Option<Vec<u8>>> {
+        self.uncovered()?;
         if std::io::stdout().is_terminal() {
             self.flush().or_else(|_| bad("cannot write on the screen"))?; // a person must see the question
         }
         let mut b = vec![];
+        self.ended = false;
         match self.input.read_until(b'\n', &mut b) {
             Err(_) => return bad("cannot read the standard input"),
             Ok(0) => return Ok(None),
@@ -49,6 +62,7 @@ impl Console {
         }
         if b.last() == Some(&b'\n') {
             b.pop();
+            self.ended = true;
         } else if file && b.iter().all(|c| *c == b'\r') {
             return Ok(None);
         }
@@ -56,6 +70,7 @@ impl Console {
     }
 
     pub fn write(&mut self, b: &[u8]) -> Flow {
+        self.uncovered()?;
         let end = b.iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1);
         let mut out = vec![];
         if end > 0 {
@@ -122,17 +137,19 @@ impl Ws {
         let mut t = joined(v)?;
         t.push(b'\n');
         let c = &mut self.console;
+        c.uncovered()?;
         c.out.flush().and_then(|()| c.err.write_all(&t)).or_else(|_| bad("cannot write on the screen"))?;
         Ok(true)
     }
 
+    /// False if the input ends before the end of the line.
     pub fn accept(&mut self, l: Loc) -> Bool {
         let i = self.info(l.field)?;
         let most = if matches!(i.kind, Kind::Num(k) if k.usage.zoned()) { i.size } else { usize::MAX };
         let mut line = self.console.line()?.unwrap_or_else(|| b" ".to_vec());
         line.truncate(most);
         self.put_text(l, &line)?;
-        Ok(true)
+        Ok(self.console.ended)
     }
 
     /// IBM: the characters of an 80-byte record, not converted.
@@ -176,6 +193,15 @@ impl Ws {
         Ok(self.now().format("%Y%m%d%H%M%S00%z").to_string().into_bytes())
     }
 
+    pub fn has_environment<'a>(&self, name: impl Into<Val<'a>>) -> Bool {
+        let name = name.into().text()?;
+        Ok(match std::str::from_utf8(without_end(&name)) {
+            Ok(name) if name.is_empty() => false,
+            Ok(name) if name.is_ascii() && !name.contains(['=', '\0']) => std::env::var_os(name).is_some(),
+            _ => return bad("name of an environment variable"),
+        })
+    }
+
     pub fn environment<'a>(&self, name: impl Into<Val<'a>>) -> Text {
         let name = name.into().text()?;
         let Ok(name) = std::str::from_utf8(without_end(&name)) else { return bad("name of an environment variable") };
@@ -203,7 +229,7 @@ impl Ws {
             let a = outside(a.clone())?;
             self.put_text(l, &a)?;
         }
-        Ok(true)
+        Ok(self.arg <= self.args.len())
     }
 
     /// DISPLAY n UPON ARGUMENT-NUMBER: the argument that the next ACCEPT ... FROM ARGUMENT-VALUE gives.
@@ -232,7 +258,7 @@ impl Ws {
     }
 
     /// The end of a command, cut to the digits of the field as by MOVE.
-    fn put_end(&mut self, l: Loc, n: i128) -> Flow {
+    pub(crate) fn put_end(&mut self, l: Loc, n: i128) -> Flow {
         match self.info(l.field)?.kind {
             Kind::Num(k) if !matches!(k.usage, Usage::Comp5 | Usage::Index) => self.put_move(l.field, l.off, &Val::Num(Dec::new(n, 0))),
             _ => self.put_int(l, n),
@@ -258,7 +284,8 @@ impl Ws {
             return bad("shell command in the middle of a long screen line");
         }
         self.console.out.flush().or_else(|_| bad("cannot write on the screen"))?;
-        self.put_end(l, shell(c)?.into())?;
+        let code = self.terminal.lend(&mut self.console, || shell(c))?;
+        self.put_end(l, code.into())?;
         Ok(true)
     }
 }

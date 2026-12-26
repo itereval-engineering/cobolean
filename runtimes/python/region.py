@@ -27,6 +27,7 @@ from functools import partialmethod
 from pathlib import Path
 
 import cobolrt
+from answers import Draws, dialect
 from cobolrt import CobolError, Num, W
 
 KEYS = {
@@ -91,21 +92,6 @@ class Sql:
     def __init__(self, connection):
         self.db, self.cursors = connection, {}
 
-    @staticmethod
-    def dialect(sql):
-        """The forms of Db2 that sqlite does not have."""
-        for a, b in (
-            (r"\bWITH\s+(UR|CS|RS|RR)\b", ""),
-            (r"\bFOR\s+(READ|FETCH)\s+ONLY\b", ""),
-            (r"\bFOR\s+UPDATE(\s+OF\s+[\w, ]+)?", ""),
-            (r"\bOPTIMIZE\s+FOR\s+\d+\s+ROWS?\b", ""),
-            (r"\bFETCH\s+FIRST\s+(\d+)\s+ROWS?\s+ONLY\b", r"LIMIT \1"),
-            (r"\bFETCH\s+FIRST\s+ROW\s+ONLY\b", "LIMIT 1"),
-            (r"\bCURRENT\s+(DATE|TIME|TIMESTAMP)\b", r"CURRENT_\1"),
-        ):
-            sql = re.sub(a, b, sql, flags=re.I)
-        return sql
-
     def host(self, passed):
         """A host variable: a VARCHAR group gives its text; CHAR keeps its length, without the spaces at the end."""
         info = passed.info
@@ -127,11 +113,15 @@ class Sql:
         return b[: info.size].ljust(info.size)
 
     def ask(self, command, sent, areas):
+        if command.startswith("SQL DECLARE "):
+            return False, [number_bytes(areas[0], 0)]
         if self.db is None:
             raise CobolError("no database in the configuration")
         out = [None] * len(areas)
         code, rows, state = 0, 0, "00000"
         body, ca = command[4:].rsplit(" ", 1)
+        if m := re.search(r" RETURN-CODE=>(\d+)$", body):  # in GnuCOBOL, the CALL written by the precompiler ends well
+            body, out[int(m[1])] = body[: m.start()], number_bytes(areas[int(m[1])], 0)
         try:
             row, rows = self.run(body, sent)
             if row is None:
@@ -163,7 +153,7 @@ class Sql:
 
         if verb == "OPEN":
             name, query = sql[5:].split(" FOR ", 1)
-            self.cursors[name.upper()] = iter(self.db.execute(self.dialect(re.sub(r"<(\d+)(:<\d+)?", param, query)), args).fetchall())
+            self.cursors[name.upper()] = iter(self.db.execute(dialect(re.sub(r"<(\d+)(:<\d+)?", param, query)), args).fetchall())
             return (), 0
         if verb == "FETCH":
             name = re.sub(r"\s+INTO\s.*", "", sql, flags=re.S | re.I).split()[-1].upper()
@@ -187,7 +177,7 @@ class Sql:
             left, right = sql[4:].split("=", 1)
             sql = f"SELECT {right}"
         sql = re.sub(r"\bINTO\s+>\d+(:>\d+)?(\s*,\s*>\d+(:>\d+)?)*", "", sql)
-        cur = self.db.execute(self.dialect(re.sub(r"<(\d+)(:<\d+)?", param, sql)), args)
+        cur = self.db.execute(dialect(re.sub(r"<(\d+)(:<\d+)?", param, sql)), args)
         if verb in ("SELECT", "WITH", "VALUES", "SET"):
             found = cur.fetchmany(2)
             if len(found) > 1:
@@ -252,6 +242,7 @@ class Region:
     def __init__(self, config, steps=()):
         self.config, self.steps = config, list(steps)
         self.sql = Sql(sqlite3.connect(config["database"]) if config.get("database") else None)
+        self.draws = Draws()
         self.files = {}
         for alias in (False, True):
             for n, s in config.get("files", {}).items():
@@ -324,6 +315,14 @@ class Region:
             return False, [self.address(command[11:].split("=")[0])]
         if command.startswith("SQL "):
             return self.sql.ask(command, sent, areas)
+        if command.startswith("RANDOM "):
+            try:
+                return False, [number_bytes(areas[0], self.draws.answer(command, [value(x) for x in sent]))]
+            except ArithmeticError:
+                raise CobolError("division by zero in a formula with FUNCTION RANDOM") from None
+        return self.cics(command, sent, areas)
+
+    def cics(self, command, sent, areas):
         words = command.split()[1:]
         verb, options, flags = words[0], {}, set()
         for w in words[1:]:
@@ -431,6 +430,7 @@ class Region:
     # program control
     def do_task(self):
         self.put("COMMAREA", self.levels[-1]["area"])
+        [self.put(n, k) for k, n in enumerate(self.options) if n.startswith("DFHVALUE-")]  # not the numbers of IBM: only different ones
 
     def commarea(self):
         return self.data("COMMAREA") if "COMMAREA" in self.options else b""

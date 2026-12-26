@@ -1,0 +1,22 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DTOP.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 VU PIC S9(9)V9(6) SIGN LEADING SEPARATE.
+       01 T. 02 FILLER PIC X(8) VALUE "0.012345".
+          02 FILLER PIC X(8) VALUE ".98765  ".
+          02 FILLER PIC X(8) VALUE "12.5    ".
+          02 FILLER PIC X(8) VALUE " .00123 ".
+          02 FILLER PIC X(8) VALUE "7       ".
+          02 FILLER PIC X(8) VALUE "        ".
+          02 FILLER PIC X(8) VALUE "1234567.".
+       01 R REDEFINES T. 02 X PIC X(8) OCCURS 7.
+       01 I PIC 9.
+       01 P6 PIC S9(2)P(2).
+       01 P7 PIC V9(3).
+       PROCEDURE DIVISION.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 7
+             MOVE X(I) TO P6 MOVE P6 TO VU DISPLAY I " C " VU
+             MOVE X(I) TO P7 MOVE P7 TO VU DISPLAY I " D " VU
+           END-PERFORM.
+           STOP RUN.

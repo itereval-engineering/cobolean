@@ -1,0 +1,31 @@
+{
+ "POSTTRAN": {
+  "code": 4,
+  "files": {
+   "TRAN": "1ed6fe908b6edbfafad35adafd35837ea0b5c3026e60efbda758f0299a730f0d",
+   "ACCT": "f8dfda6e7b749ced757a7fc42b99f968b6cf01a3d3405b7f0d9130549c26e558",
+   "TCAT": "95b36069a2570e01fef4e0fed55bf5c7463a1d4a910d169555bdd34389c460ac",
+   "REJS": "42c8df20262c281549ee1c461c2554ae0ddfc88e1736a5edc07ff7b22b449379"
+  }
+ },
+ "INTCALC": {
+  "code": 0,
+  "files": {
+   "ACCT": "dbeba66b016757bcccfb8e602b6b8a0f8a632d7f8361fc147be31ba7c21c21e1",
+   "INTEREST": "dd123a99b55e6ef73afa8eda127af0f4322f5962391cfd03ad87470c9eaa272f"
+  }
+ },
+ "TRANREPT": {
+  "code": 0,
+  "files": {
+   "REPORT": "8610973c82f9c0254087b8131aa9c5c07f21509e2fb98addcce6a0507a25db2e"
+  }
+ },
+ "CREASTMT": {
+  "code": 0,
+  "files": {
+   "STATEMENT.TXT": "9ba1a310989056a3c5535444601d21fcdc6d97fe08e3cb80588a65a8239de084",
+   "STATEMENT.HTML": "a5353675616e3da32c5e9af329768ccf55fa9e4087cd872b9728c8028b7dd0e9"
+  }
+ }
+}

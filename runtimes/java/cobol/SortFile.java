@@ -28,6 +28,14 @@ final class SortFile {
         next = 0;
     }
 
+    /** Sorts, and tells if a record moved. */
+    boolean sortChanges(Storage st, Sorts.SortKey... keys) {
+        List<byte[]> before = new ArrayList<>(recs);
+        sort(st, keys);
+        for (int i = 0; i < before.size(); i++) if (!Arrays.equals(before.get(i), recs.get(i))) return true;
+        return false;
+    }
+
     byte[] next() {
         if (next < 0) throw new CobolError("RETURN outside SORT");
         return next == recs.size() ? null : recs.get(next++);

@@ -1,0 +1,23 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CALLER.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC X(3) VALUE "ONE".
+       01 B PIC X(3) VALUE "TWO".
+       PROCEDURE DIVISION.
+           CALL "CALLED" USING A B.
+           MOVE "END" TO A.
+           CALL "CALLED" USING A.
+           GOBACK.
+       END PROGRAM CALLER.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CALLED.
+       DATA DIVISION.
+       LINKAGE SECTION.
+       01 X PIC X(3).
+       01 Y PIC X(3).
+       PROCEDURE DIVISION USING X Y.
+           DISPLAY X.
+           IF X NOT = "END" DISPLAY Y END-IF.
+           GOBACK.
+       END PROGRAM CALLED.

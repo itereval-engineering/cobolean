@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from cobolean.dialect import dialect
+from cobolean.parser.any_length import bindings, give_storage
 from cobolean.parser.application import App
+from cobolean.parser.c_library import in_c_library
 from cobolean.parser.called_programs import cancel, misses, reset, resets_others, sleep_code, visible
+from cobolean.parser.computed_calls import computed_calls, same_translator
 from cobolean.parser.final_checks import checked, whole
 from cobolean.parser.model import Program
-from cobolean.parser.trees import SYSTEM, falls_through, flat, in_c_library, refers, walk_stmts
+from cobolean.parser.scaled import write_scaled
+from cobolean.parser.trees import SYSTEM, falls_through, flat, walk_stmts
 from cobolean.parser.whole_parser import Parser
+from cobolean.second_reading.check import confirm
 from cobolean.source import Tok, Unsupported
 
 if TYPE_CHECKING:
@@ -25,7 +32,7 @@ def parse(toks: list[Tok], find: Callable | None = None, ibm: Ibm | None = None,
     `terminal`: a statement of the application needs a terminal (found by a first reading).
     `ibm`: an `Ibm` for the dialect of IBM Enterprise COBOL, else GnuCOBOL."""
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 20_000))  # long chains of ELSE IF
-    wrong_options = None
+    wrong_options, asked = None, ibm
     if ibm:
         try:
             ibm = ibm.with_options(toks)
@@ -38,12 +45,28 @@ def parse(toks: list[Tok], find: Callable | None = None, ibm: Ibm | None = None,
     main = calls.read((name.upper(), source, ""), units, "", [name.upper()])
     if app.asks_terminal and not terminal:
         return parse(toks, find, ibm, True)
+    in_cics = [q for q in calls.order if q.in_cics]
+    if len(in_cics) > 1 and any(q.handlers for q in in_cics):  # a label in force in one program, a condition in another
+        main.p.issue(Unsupported("HANDLE in CICS programs that call each other"))
     p = merge(main, calls.order)
+    if asked and asked.arith == "COMPAT" and any(e.tag == OVER_18 for e in p.issues) and not sets_arith(toks):
+        p = parse(toks, find, replace(asked, arith="EXTEND"), terminal)
+        p.widened = True
+        return p
     if wrong_options:
         p.issue(wrong_options)
     reached = {q.unit for q in calls.order}
     p.external, p.rules, p.unreached = app.external, app.rules, [name for name, *_ in units[1:] if name not in reached]
     return p
+
+
+OVER_18 = "PIC over 18 digits (IBM)"  # the compiler of IBM accepts it with ARITH(EXTEND) only, so this option is known
+
+
+def sets_arith(toks: list[Tok]) -> bool:
+    """Does a CBL or PROCESS statement choose the ARITH option?"""
+    before = itertools.takewhile(lambda t: t.text not in ("IDENTIFICATION", "ID", "PROGRAM-ID"), toks)
+    return any(t.text in ("ARITH", "AR") for t in before)
 
 
 Unit = tuple[str, list[Tok], str]  # the name of a program, its tokens, the program that contains it
@@ -61,17 +84,23 @@ class Calls:
         name, source, outer = unit
         q = Parser(source, self.app, prefix)
         q.program()
+        if not q.p.issues and (refusal := confirm(source, q)):
+            q.p.issue(refusal)
+        for f in q.p.files.values():
+            f["rec"] = f.get("disk") or f.get("whole") or f["rec"]
+        write_scaled(q.p)
         q.exchanged([s for _, _, b in q.p.paras for s in b])
         self.order.append(q)
         q.unit, q.outer, q.calls = name, outer, {}
         self.app.rules |= q.p.rules
-        if any(s[0] == "callref" and s[4] for _, _, b in q.p.paras for s in walk_stmts(b)):
+        if any(s[0] == "cancelheld" or s[0] == "callref" and s[4] for _, _, b in q.p.paras for s in walk_stmts(b)):
             computed_calls(q, source, siblings, chain, self.app.find)
         for s in [s for _, _, b in q.p.paras for s in walk_stmts(b) if s[0] == "callref"]:
             called, line = s[1].strip().upper(), s[5]
             if called not in q.calls:
                 try:
                     q.calls[called] = self.called(s[1], line, siblings, chain)
+                    same_translator(q, q.calls[called], s[2], line)
                 except Unsupported as e:
                     q.p.issue(e)
         return q
@@ -117,50 +146,6 @@ class Calls:
         if not found:
             raise Unsupported("CALL of a program not in the repository", line, name)
         return found
-
-
-def may_change(q: Parser, name: str) -> bool:
-    """Whether this field may hold something else than its VALUE when a CALL reads it."""
-    it = next(x for x in q.p.all if x.name == name)
-    around = {name, *(x.name for x in it.chain())}
-    if any(x.redefines in around or x.redefines and x.name in around for x in q.p.all):
-        return True  # its bytes have another name
-    record = [it, *it.chain()][-1]
-    for s in [s for _, _, b in q.p.paras for s in walk_stmts(b)]:
-        if s[0] in ("assign", "try") and s[2] in around or any(refers(x, n) for x in s for n in around):
-            return True
-        if s[0] == "callref" and any(a and a[0] is record for a in map(q.area, s[2])):
-            return True  # the program called may write there
-    return False
-
-
-def computed_calls(q: Parser, seg: list[Tok], siblings: list[tuple], chain: list[str], find: Callable | None) -> None:
-    """CALL of a name held in a field: a choice between the programs whose name is a literal of the source.
-    A field that is never modified keeps its VALUE."""
-    names = []
-    for t in seg:
-        n = t.text.rstrip()
-        if (
-            t.kind == "str"
-            and re.fullmatch(r"[\w$-]{1,30}", n)
-            and n not in names
-            and n.upper() not in chain
-            and (any(u[0] == n.upper() for u in siblings) or find and find(n.upper()))
-        ):
-            names.append(n)
-
-    def go(s):
-        if s[0] != "callref" or not s[4] or s[1] and not may_change(q, s[4][2]):
-            return None
-        if not names:  # no program of the repository can be the one: the run stops there
-            return [("eff", "call_unknown", ())]
-        inner = [flat(x, go) for x in s[6:8]]
-        r = [("eff", "call_unknown", ())]
-        for n in reversed(names):
-            r = [("if", ("cmp", "eq", ("prim", "compare", (s[4], ("str", n))), ("num", 0, 0)), [("callref", n, *s[2:4], None, s[5], *inner, *s[8:])], r)]
-        return r
-
-    q.p.paras = [(n, c, flat(b, go)) for n, c, b in q.p.paras]
 
 
 def close_program(q: Parser, main: Parser, several: bool) -> None:
@@ -214,29 +199,24 @@ def merge(main: Parser, order: list[Parser]) -> Program:
                     p.issue(bad or Unsupported("CALL of a program without procedure", ln))
                     return []
                 using = c.p.using
-                if why := "fewer arguments" if len(binds) < len(using) and (main.ibm or c.outer) else q.shared(binds, using, c.p.distinct):
+                if why := "fewer arguments" if len(binds) < len(using) and c.outer else q.shared(binds, using, c.p.distinct):
                     p.issue(Unsupported("CALL with " + why, ln))
                     return []
-                r = []
-                for n, loc in zip(using, [*binds, *[None] * (len(using) - len(binds))], strict=False):
-                    it = [x for x in c.p.by.get(n, []) if x.section == "LINKAGE" and x.parent is None]
-                    if len(it) != 1:
-                        p.issue(Unsupported("USING of a non-LINKAGE item", ln))
-                        return []
-                    if loc is None:  # GnuCOBOL: no address, and the program stops if it uses the item
-                        r.append(("eff", "unbind", (("str", it[0].name),)))
-                        continue
-                    r.append(("eff", "bind", (("str", it[0].name), loc)))
+                try:
+                    r, before, after = bindings(q, c, binds, ln)
+                except Unsupported as refused:
+                    p.issue(refused)
+                    return []
                 if c.initial and any(x.get("used") for x in c.p.files.values()):
                     p.issue(Unsupported("PROGRAM-ID INITIAL with files", ln))
                 if c.initial and (any(d and d.outer for d in c.calls.values()) or resets_others(c, order)):  # GnuCOBOL also resets those that it contains
                     p.issue(Unsupported("PROGRAM-ID INITIAL that calls a contained program", ln))
                 r += reset(c, lambda x: c.initial or x.section == "LOCAL-STORAGE")
-                r.append(("call", c.p.paras[0][0], c.p.paras[-1 - c.p.ndecl][0]))
+                r += [*before, ("call", c.p.paras[0][0], c.p.paras[-1 - c.p.ndecl][0]), *after]
                 if ret is not None or uses_rc and c.rc_item is not q.rc_item:
                     t = (ret[0].name, tuple(ret[1])) if ret is not None else (q.rc().name, ())
                     lost = not uses_rc or c.initial and not main.ibm  # GnuCOBOL: that of an INITIAL program is already 0 again
-                    r.append(("assign", "move", *t, ("num", 0, 0) if lost else ("load", "value", c.rc().name, ())))  # ty: ignore[invalid-argument-type]
+                    r.append(("assign", "move", *t, ("num", 0, 0) if lost else ("load", "value", c.rc().name, ())))
                 return r + flat(no, f)
             if s[0] == "cancelref":
                 return cancel(s[1], q, order, p, s[2])
@@ -274,7 +254,8 @@ def merge(main: Parser, order: list[Parser]) -> Program:
                             p.issue(Unsupported("unknown name", f_["line"], f_[k]))
                         f_[k + "_name"] = c[0].name if c else ""
                     else:
-                        f_[k + "_name"] = ""
+                        f_[k + "_name"] = f_["sized"].name if k == "depending" and f_.get("sized") else ""
+    give_storage(main, order)
     p.nmain = len(main.p.paras) - main.p.ndecl
     p.paras, p.units = paras, len(order)
     p.linkage = [x for x in p.items if x.section == "LINKAGE"]

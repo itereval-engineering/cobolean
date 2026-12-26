@@ -95,6 +95,16 @@ impl Ws {
         Ok(true)
     }
 
+    /// IBM: MERGE needs files whose records are already in order. The same as `sort_file`, which must change nothing.
+    pub fn sort_ordered(&mut self, f: FileId, keys: &[&dyn Arg]) -> Bool {
+        let before = self.disk(f)?.sort.as_ref().map(|s| s.records.clone());
+        self.sort_file(f, keys)?;
+        if before != self.disk(f)?.sort.as_ref().map(|s| s.records.clone()) {
+            return bad("MERGE of a file whose records are not in order");
+        }
+        Ok(true)
+    }
+
     /// RETURN. False at the end.
     pub fn return_(&mut self, f: FileId) -> Bool {
         let off = self.info(self.disk(f)?.record)?.off;

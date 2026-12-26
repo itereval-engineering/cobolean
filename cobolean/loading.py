@@ -6,10 +6,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from cobolean.compiler_profile import CompilerProfile
-from cobolean.copying import expand_copy
+from cobolean.copying import copybook, expand_copy
 from cobolean.dialect import Ibm
-from cobolean.lexer import tokenize
+from cobolean.lexer import joined, tokenize
+from cobolean.library import SUPPLIED
 from cobolean.parser import Program, parse
+from cobolean.second_reading.copies import confirmed_copies
+from cobolean.second_reading.text import confirmed
 from cobolean.source import Tok, Unsupported, read
 from cobolean.source_format import free_format
 
@@ -34,13 +37,30 @@ def decimal_comma(text: str, free: bool) -> bool:
     return re.search(r"DECIMAL-POINT\s+(IS\s+)?COMMA", "\n".join(line if free else line[7:72] for line in lines), re.I) is not None
 
 
+def words(text: str, free: bool, comma: bool) -> list[Tok]:
+    """The tokens of a text, which two readings must find."""
+    return confirmed(tokenize(text, free, comma), text, free, comma)
+
+
+def with_copies(text: str, dirs: list[Path], free: bool, comma: bool, ibm: bool) -> list[Tok]:
+    """The tokens of a program and of its copybooks, which two readings must find."""
+
+    def library(name: str, by_sql: bool) -> tuple[str, bool]:
+        if by_sql and ibm and name.upper() == "SQLCA":
+            return (SUPPLIED / "SQLCA.cpy").read_text(encoding="utf-8"), True
+        return copybook(name, dirs, ibm, 0)[1], free
+
+    found = confirmed_copies(expand_copy(words(text, free, comma), dirs, free, comma, ibm), text, library, free, comma)
+    return found if ibm else joined(found)
+
+
 def tokens(file: Path, options: ReadOptions) -> list[Tok]:
     """The tokens of a file, with its COPY statements replaced by the copybooks."""
     ibm = bool(options.ibm)
     text = read(file, ibm)
     free = free_format(text) if options.free is None else options.free
     comma = decimal_comma(text, free)
-    return expand_copy(tokenize(text, free, comma), [file.parent, *options.copybooks], free, comma, ibm)
+    return with_copies(text, [file.parent, *options.copybooks], free, comma, ibm)
 
 
 def cobol_files(folder: Path) -> list[Path]:
@@ -65,6 +85,8 @@ def load(source: Path, options: ReadOptions) -> tuple[Program | None, list[Unsup
         program = parse(tokens(source, options), called_programs(source, options), dialect)
         if not program.issues and all(name == "END-OF-PROGRAM" for _, name, _ in program.paras):
             return None, [Unsupported("no PROCEDURE DIVISION", 1)]
+        if options.profile and program.widened:
+            return None, [Unsupported("PIC over 18 digits", 1)]  # the profile was measured with ARITH(COMPAT)
         if options.profile and not program.issues:
             options.profile.check(program)
         return program, program.issues

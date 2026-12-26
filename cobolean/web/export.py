@@ -45,7 +45,7 @@ def library(target: str, text: str) -> dict[str, Path]:
         return rust_library()
     names = ["cobolrt.py"]
     names += ["terminal.py"] if 'exchange("SCREEN ' in text else []
-    names += ["region.py"] if re.search(r'exchange\((?!"SCREEN )', text) else []
+    names += ["region.py", "answers.py"] if re.search(r'exchange\((?!"SCREEN )', text) else []
     return {name: paths.PYTHON_RUNTIME / name for name in names}
 
 

@@ -32,6 +32,10 @@ class TargetError(Exception):
     """The program is not written, for a reason the user can act on."""
 
 
+#: in the proofs of every language: the same folder can receive another translation of the program
+LEAN_MARK = ".Check\nset_option maxRecDepth"
+
+
 @dataclass
 class Target:
     """One translation: the program, the name of its source, and the folder that receives the result."""
@@ -83,13 +87,13 @@ class PythonTarget(Target):
     def name(self) -> str:
         """Never the name of a module of Python or of the library, which this file would hide."""
         name = re.sub(r"\W", "_", self.source.stem.lower())
-        return f"{name}_cobol" if name in sys.stdlib_module_names or name in ("cobolrt", "region", "terminal") else name
+        return f"{name}_cobol" if name in sys.stdlib_module_names or name in ("answers", "cobolrt", "region", "terminal") else name
 
     def owned(self) -> Sequence[tuple[str, str]]:
         return (
             (f"{self.name}.py", "from cobolrt import *"),
             ("cobolrt.py", "Python programs translated from COBOL"),
-            (f"{self.name}.lean", "import Proof.Check"),
+            (f"{self.name}.lean", LEAN_MARK),
         )
 
     def write(self) -> list[str]:
@@ -108,8 +112,9 @@ class PythonTarget(Target):
             shutil.copy(paths.PYTHON_RUNTIME / "terminal.py", self.output)
             messages.append("This program shows full screens: terminal.py, beside it, drives the terminal.")
         if re.search(r'exchange\((?!"SCREEN )', text):
-            shutil.copy(paths.PYTHON_RUNTIME / "region.py", self.output)
-            messages.append("This program uses EXEC SQL or EXEC CICS: region.py, beside it, explains how to run it without a mainframe.")
+            for name in ("region.py", "answers.py"):
+                shutil.copy(paths.PYTHON_RUNTIME / name, self.output)
+            messages.append("This program uses EXEC SQL, EXEC CICS or FUNCTION RANDOM: region.py, beside it, explains how to run it without a mainframe.")
         return messages
 
     def read_back(self) -> str:
@@ -132,7 +137,7 @@ class JavaTarget(Target):
         return f"{name}Program" if name in java_writer.CLASSES else name
 
     def owned(self) -> Sequence[tuple[str, str]]:
-        return (f"{self.name}.java", "import cobol.*;"), (f"{self.name}.lean", "import JavaProof.Check"), ("cobol/Storage.java", "package cobol;")
+        return (f"{self.name}.java", "import cobol.*;"), (f"{self.name}.lean", LEAN_MARK), ("cobol/Storage.java", "package cobol;")
 
     def write(self) -> list[str]:
         file, classes = self.output / f"{self.name}.java", self.output / "classes"
@@ -179,7 +184,7 @@ class RustTarget(Target):
         return (
             ("src/main.rs", "use cobol::*;"),
             ("Cargo.toml", "cobol = { path = "),
-            (f"{self.name}.lean", "import RustProof.Check"),
+            (f"{self.name}.lean", LEAN_MARK),
             ("cobol/Cargo.toml", 'name = "cobol"'),
         )
 

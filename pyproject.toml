@@ -14,6 +14,8 @@ dependencies = []
 [project.scripts]
 cobolean = "cobolean.cli:main"
 cobolean-web = "cobolean.web.cli:main"
+cobolean-job = "cobolean.jcl.cli:main"
+cobolean-migrate = "cobolean.migration.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["cobolean"]

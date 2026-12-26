@@ -11,6 +11,7 @@ from cobolean.library import SUPPLIED, find_copy
 from cobolean.replacement import apply_replace, parse_replacing, replace_tokens, replaces
 from cobolean.replacing import marks, replace_parts
 from cobolean.screens import is_bms, symbolic
+from cobolean.second_reading.text import confirmed
 from cobolean.source import Tok, Unsupported, read
 
 INCLUDE = re.compile(r"INCLUDE\s+['\"]?([^\s'\"]+)['\"]?", re.I)
@@ -30,7 +31,7 @@ def copybook(name: str, dirs: list[Path], ibm: bool, line: int) -> tuple[Path, s
 def copied(p: Path, text: str, free: bool, comma: bool, line: int) -> list[Tok]:
     """The tokens of a copybook, at the line of the statement that copies it."""
     try:
-        return [replace(x, line=line) for x in tokenize(text, free, comma)]
+        return [replace(x, line=line) for x in confirmed(tokenize(text, free, comma), text, free, comma)]
     except Unsupported as e:
         raise Unsupported(e.tag, line, f"{e.msg} in the copybook {p.name}".strip()) from e
 

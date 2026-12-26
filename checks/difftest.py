@@ -15,6 +15,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
+import indexed_files
 import sandbox
 import scan
 from program_inputs import keyboard, make_files
@@ -31,9 +32,12 @@ Verdict = tuple[str, str]  # what a run shows, and the detail
 S = scan.WORK
 VARIANTS = 3
 FLAGS: list[str] = []  # options of cobc for the called programs
-BERKELEY_DB = (b"\x62\x31\x05\x00", b"\x00\x05\x31\x62")
+READER = S / "read_bdb"
 KILLED = (-9, -24, -25, 152, 153)  # stopped by a limit of the sandbox
 FAILURES = ("difference", "tool error")
+LOST_NAME = re.compile(r"\(status = 31\) for file \S+ \(''\)")  # ASSIGN TO WORD, where WORD is not declared
+NAME_LOST = "GnuCOBOL 3.1.2 lost the name of a file: docs/what-is-proved.md"
+UNFINISHED = ("outside the model", "endless")
 
 
 def prepare_work() -> None:
@@ -42,7 +46,9 @@ def prepare_work() -> None:
         (S / name).mkdir(parents=True, exist_ok=True)
     (S / "run").chmod(0o777)
     sandbox.check_ready(S / "run")
-    shutil.copy(PYTHON_RUNTIME / "cobolrt.py", S / "py")
+    for name in ("cobolrt.py", "terminal.py"):  # the second one shows the full screens
+        shutil.copy(PYTHON_RUNTIME / name, S / "py")
+    indexed_files.build_reader(READER)
 
 
 def compile_cobol(row: Row, output: Path, *options: str) -> subprocess.CompletedProcess[bytes]:
@@ -80,15 +86,32 @@ def libs(row: Row, used: dict[str, Row]) -> Extra:
     return (("COB_LIBRARY_PATH", str(folder)),)
 
 
+def as_ours(relative: bytes, record: int) -> bytes:
+    """A relative file of GnuCOBOL (the size of the record or 0, then its bytes) in the format of our runtime."""
+    slots = [relative[i : i + 8 + record] for i in range(0, len(relative), 8 + record)]
+    return b"".join(b"%010d" % (n + 1) + slot[8:] for n, slot in enumerate(slots) if any(slot[:8]))
+
+
+def same_content(reference: bytes, translated: bytes) -> bool:
+    if reference == translated:
+        return True
+    sizes = (n - 8 for n in range(9, len(reference) + 1) if len(reference) % n == 0 and len(translated) % (n + 2) == 0)
+    return any(as_ours(reference, size) == translated for size in sizes)
+
+
 def same_files(reference: Files, translated: Files) -> bool:
-    """Compare the files but the indexed ones: Berkeley DB on one side, the format of our runtime on the other."""
-    indexed = {name for name, content in reference.items() if content[12:16] in BERKELEY_DB}
-    skipped = indexed | {name.rsplit(".", 1)[0] for name in indexed if name.rsplit(".", 1)[-1].isdigit()}
-
-    def others(files: Files) -> Files:
-        return {name: content for name, content in files.items() if name not in skipped}
-
-    return others(reference) == others(translated)
+    """Compare the names and the content of the files; GnuCOBOL and our runtimes each have a format for the indexed and the relative ones."""
+    indexed = indexed_files.indexed_names(reference)
+    alternates = {name: indexed_files.alternate_files(name, indexed) for name in indexed}
+    beside = {other for others in alternates.values() for other in others}
+    if reference.keys() - beside != translated.keys():
+        return False
+    return all(
+        indexed_files.same_indexed(READER, reference[name], [reference[other] for other in alternates[name]], ours)
+        if name in indexed
+        else same_content(reference[name], ours)
+        for name, ours in translated.items()
+    )
 
 
 def workspace(prefix: str) -> tuple[Path, Path]:
@@ -106,6 +129,8 @@ def _interrupted(reference: Outcome, translated: Outcome) -> Verdict | None:
         return "endless" if sandbox.same_start(o1, o2) else "difference", f"return codes {rc} {rp}"
     if isinstance(rc, int) and (rc < 0 or rc == 139 or "SIGSEGV" in e1 or "SIGABRT" in e1):
         return "reference crash", str(rc)
+    if LOST_NAME.search(e1):
+        return "reference crash", NAME_LOST
     if rp == 77:
         return "outside the model" if o1.startswith(o2) else "difference", e2.strip()[-90:]
     if rp == 1 and "runtime error" in e2:
@@ -181,9 +206,13 @@ def one(row: Row) -> tuple[str, list[Verdict] | None]:
 
 
 def summary(verdicts: list[Verdict]) -> str:
-    """Sum up a program: one difference condemns it, and it needs one agreement to count."""
+    """Sum up a program: one difference condemns it, and it is "ok" only if no run stopped outside the model or without an end."""
     seen = {status for status, _ in verdicts}
-    return "difference" if seen & set(FAILURES) else "ok" if "ok" in seen else "inconclusive"
+    if seen & set(FAILURES):
+        return "difference"
+    if "ok" not in seen:
+        return "inconclusive"
+    return "partly ok" if seen & set(UNFINISHED) else "ok"
 
 
 def report(results: dict[str, list[Verdict]], total: Callable[[list[Verdict]], str] = summary) -> None:

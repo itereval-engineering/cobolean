@@ -2,61 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import dataclass, field
-
 from cobolean.embedded import Command
-from cobolean.parser.model import Item, ksize, pic_kind
+from cobolean.parser.model import pic_kind
+from cobolean.parser.screen_layout import Place, ScreenField, Shift, place_fields
 from cobolean.parser.terminal import CLAUSES, COLUMN, Clauses, TerminalParser
 from cobolean.parser.trees import shared
 from cobolean.source import Tok, Unsupported
-
-
-@dataclass
-class Place:
-    """A line or a column: a number, and the field or the entry before that it is added to."""
-
-    number: int
-    relative: bool = False
-    token: int | None = None  # where the source names a field
-
-    def after(self, n: int) -> Place:
-        return Place(self.number + n, token=self.token)
-
-
-@dataclass
-class ScreenField:
-    """An entry of the SCREEN SECTION."""
-
-    level: int
-    name: str
-    line_number: int  # in the source
-    parent: ScreenField | None
-    children: list[ScreenField] = field(default_factory=list)
-    clauses: Clauses = field(default_factory=Clauses)
-    line: Place | None = None
-    column: Place | None = None
-    text: str | None = None  # VALUE
-    repeated: bool = False  # ALL, or a figurative constant
-    item: Item | None = None  # what a field with a PICTURE holds
-    source: int | None = None  # the token where FROM or USING names its operand
-    target: int | None = None
-    where: tuple[Place, Place] | None = None
-
-    def fields(self) -> Iterator[ScreenField]:
-        """The entries that show something, in the order of the source."""
-        yield self
-        for x in self.children:
-            yield from x.fields()
-
-    def size(self) -> int:
-        return ksize(self.item.kind) if self.item else len(self.text or "")
-
-    def look(self) -> dict[str, str]:
-        group = self.parent.look() if self.parent else {}
-        if {"HIGHLIGHT", "LOWLIGHT"} & {*self.clauses.look}:  # one in place of the other
-            group = {k: v for k, v in group.items() if k not in ("HIGHLIGHT", "LOWLIGHT")}
-        return {**group, **self.clauses.look}
 
 
 class ScreenSectionParser(TerminalParser):
@@ -89,7 +40,7 @@ class ScreenSectionParser(TerminalParser):
         for xs in self.screens.values():
             for x in xs:
                 if x.level == 1:
-                    self.place_fields(x)
+                    place_fields(x, self.p.issue)
 
     def screen_entry(self, level: int, stack: list[ScreenField], ln: int) -> ScreenField:
         t = self.token()
@@ -183,36 +134,9 @@ class ScreenSectionParser(TerminalParser):
             raise Unsupported("SCREEN SECTION entry", x.line_number)
         x.item = self.hidden(x.name or "screen field", kind, ("num", 0, 0) if kind[0] == "num" else None)
 
-    def place_fields(self, screen: ScreenField) -> None:
-        """The position of each field: absolute, or after the field before."""
-        line, end = Place(1), Place(0)  # of the last character shown
-        last: Place | None = Place(0)  # the lowest line that holds a field; None: not known
-        first = next(x for x in screen.fields() if not x.children)
-        for x in screen.fields():
-            if x.children:
-                if x.line or x.column or x.item or x.text is not None or x.clauses.keyboard or x.clauses.clear:
-                    self.p.issue(Unsupported("SCREEN SECTION group", x.line_number))
-                continue
-            if x.item is None and x.text is None:
-                if x.line or x.column or x.clauses.clear != "BLANK-SCREEN" or last != Place(0):
-                    self.p.issue(Unsupported("SCREEN SECTION entry", x.line_number))
-                continue
-            if x.line:
-                line = line.after(x.line.number) if x.line.relative else x.line
-            if x.column:
-                if x.column.relative and x is first:
-                    end = Place(1)  # GnuCOBOL: the first entry of a screen counts from column 1, but not after a BLANK SCREEN alone
-                end = end.after(x.column.number - 1) if x.column.relative else x.column.after(-1)
-            elif x.line:
-                end = Place(0)
-            if x.clauses.clear and (last is None or line.token is not None or line.number <= last.number or x.clauses.clear == "BLANK-SCREEN" and last.number):
-                self.p.issue(Unsupported("screen clause " + x.clauses.clear.split("-")[0], x.line_number))  # GnuCOBOL keeps some of the fields before
-            last = None if last is None or line.token is not None else Place(max(last.number, line.number))
-            x.where, end = (line, end.after(1)), end.after(x.size())
-
     # statements ---------------------------------------------------------------------------------
-    def screen_named(self, ln: int) -> ScreenField | None:
-        """The screen that DISPLAY or ACCEPT names, alone in the statement."""
+    def screen_named(self, ln: int) -> tuple[ScreenField, Shift] | None:
+        """The screen that DISPLAY or ACCEPT names, alone in the statement or with a position, that moves all its fields."""
         t: Tok | None = self.peek()
         if t is None or t.kind != "word" or t.text not in self.screens or t.text in self.p.by:
             return None
@@ -220,10 +144,11 @@ class ScreenSectionParser(TerminalParser):
         x = self.screens[t.text]
         if len(x) != 1:
             raise Unsupported("ambiguous name", ln, t.text)
-        if self.is_clause() or self.at("UPON", "OF", "IN", "("):
+        place = dict(zip(*[iter(self.screen_position(Command(), ln))] * 2, strict=True))
+        if self.is_clause() or self.at("UPON", "OF", "IN", "(") or not all(k in ("LINE", "COL") and n.isdigit() and int(n) for k, n in place.items()):
             raise Unsupported("screen statement form", ln)
         self.uses_terminal(ln)
-        return x[0]
+        return x[0], (int(place.get("LINE", 1)) - 1, int(place.get("COL", 1)) - 1)
 
     def placed(self, place: Place, c: Command, ln: int) -> str:
         if place.token is None:
@@ -233,9 +158,10 @@ class ScreenSectionParser(TerminalParser):
             raise Unsupported("screen position", ln)
         return c.send(self.load(r)) + (f"+{place.number}" if place.number else "")
 
-    def shown_fields(self, out: list[tuple], screen: ScreenField, c: Command, typing: bool, ln: int) -> tuple[str, list[tuple]]:
+    def shown_fields(self, out: list[tuple], shown: tuple[ScreenField, Shift], c: Command, typing: bool, ln: int) -> tuple[str, list[tuple]]:
         """The words of a command for the fields of a screen, and the MOVEs that follow what is typed."""
         words, moves = [], []
+        screen, (down, right) = shown
         for x in screen.fields():
             show = Clauses([], x.clauses.clear, x.look(), x.clauses.keyboard)
             if typing and x.clauses.clear != "BLANK-SCREEN":
@@ -247,7 +173,7 @@ class ScreenSectionParser(TerminalParser):
                     words.append(f"NOTHING {show.words()}")
                 continue
             assert x.where  # place_fields gave one to every field
-            show.place = ["LINE", self.placed(x.where[0], c, ln), "COL", self.placed(x.where[1], c, ln)]
+            show.place = ["LINE", self.placed(x.where[0].after(down), c, ln), "COL", self.placed(x.where[1].after(right), c, ln)]
             if x.item is None:
                 words.append(f"{c.send(('str', x.text))} {show.words()}")
                 continue
@@ -294,7 +220,7 @@ class ScreenSectionParser(TerminalParser):
         if x is None:
             return False
         c = Command()
-        self.typed_once(x, ln)
+        self.typed_once(x[0], ln)
         text, moves = self.shown_fields(out, x, c, True, ln)
         self.screen_answer(out, c, "FILL " + text, moves)
         return True

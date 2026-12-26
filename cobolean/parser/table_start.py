@@ -114,9 +114,7 @@ class TableStartParser(DataLayoutParser):
         self.p.items = [x for x in self.p.items if x not in family]
 
     def unnamed(self, size: int, value: tuple | None) -> Item:
-        self.app.filler += 1
-        it = Item(5, "FILLER", f"filler_{self.app.filler}", ("text", size), value=value, section="WORKING-STORAGE", size=size)
-        self.names.add(it.name)
+        it = Item(5, "FILLER", self.filler_name(), ("text", size), value=value, section="WORKING-STORAGE", size=size)
         self.p.all.append(it)
         return it
 

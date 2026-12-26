@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cobolean.parser.model import ZONED
+from cobolean.parser.model import ZONED, Item
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import loads, locating
 from cobolean.source import Unsupported
@@ -47,6 +47,12 @@ class StringParser(ParserState):
         else:
             out.append(("effif", f, args, ok or [], ko or []))
 
+    def takes_text(self, it: Item) -> bool:
+        """STRING may write in this field. IBM excludes the edited ones."""
+        if it.kind[0] == "num":
+            return it.kind[4] in ZONED
+        return not self.ibm or it.kind[0] in ("text", "group") and not it.mask
+
     def s_string(self, out: list[tuple], ln: int) -> None:
         parts, group = [], []
         while not self.at("INTO"):
@@ -67,11 +73,11 @@ class StringParser(ParserState):
                 group = []
         self.next()
         r = self.ref()
-        if r[0].kind[0] not in ("text", "group") and (self.ibm or r[0].kind[0] == "num" and r[0].kind[4] not in ZONED):
+        if not self.takes_text(r[0]):
             raise Unsupported("STRING into non-text", ln)
         # the first source copied onto itself does not change; later ones would read the new bytes
         self_first = parts and parts[0][:1] == ("load",) and parts[0][2:] == (r[0].name, tuple(r[1])) and not self.at("WITH", "POINTER")
-        into = [self.loc((r[0], r[1], None)) if r[2] is None else self.load(r, "text")]
+        into = [self.loc((r[0], r[1], None), True) if r[2] is None else self.load(r, "text")]
         ptr = ("none",)
         if self.at("WITH", "POINTER"):
             self.opt("WITH")
@@ -86,9 +92,9 @@ class StringParser(ParserState):
         self.apart(into, later, ln)  # GnuCOBOL calls a function once the parts before it are written
         on, no = self.overflow("END-STRING")
         if r[2] is not None:
-            self.branch(out, "string_into_part", (self.loc((r[0], r[1], None)), *self.load(r, "text")[2][1:], ptr, *parts), no, on)
+            self.branch(out, "string_into_part", (self.loc((r[0], r[1], None), True), *self.load(r, "text")[2][1:], ptr, *parts), no, on)
             return
-        self.branch(out, "string_into", (self.loc(r), ptr, *parts), no, on)
+        self.branch(out, "string_into", (self.loc(r, True), ptr, *parts), no, on)
 
     def s_unstring(self, out: list[tuple], ln: int) -> None:
         v = self.value()

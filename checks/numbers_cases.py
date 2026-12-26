@@ -1,6 +1,6 @@
 """Random cases for the numbers of the libraries: fields, edited pictures, functions and calculations.
 
-One case is one line of text, which numbers_vs_python.py, NumbersRun.java and NumbersRun.lean all read."""
+One case is one line of text, which numbers_vs_python.py, numbers_vs_model.py, NumbersRun.java, NumbersRun.lean and model.rs read."""
 
 import random
 import re
@@ -40,11 +40,11 @@ def number(most=40, scales=20):
 
 def kind():
     u = rnd.choice(USAGES)
-    d = rnd.randrange(1, 19) if u in ("comp", "comp5") or rnd.random() < 0.6 else rnd.randrange(1, 39)
+    d = rnd.randrange(1, 19) if u.endswith(("comp", "comp5")) or rnd.random() < 0.6 else rnd.randrange(1, 39)
     if u == "index":
         return "9 0 1 index"
     s = 0 if rnd.random() < 0.4 else rnd.randrange(d + 1)
-    return f"{d} {s} {int(rnd.random() < 0.7 or u in ('lead', 'sepT', 'sepL'))} {u}"
+    return f"{d} {s} {int(rnd.random() < 0.7 or u in ('lead', 'sepT', 'sepL', 'zlead'))} {u}"
 
 
 def store():

@@ -25,7 +25,7 @@ SCREEN: tuple[tuple[str, str, tuple[Action, ...]], ...] = (
     (r"^EXEC without --ibm", "EXEC SQL and EXEC CICS only exist in IBM's dialect.", (IBM_MODE,)),
     (r"^QUOTE in a CICS program", "Choose the one that the program was compiled with.", (DOUBLE, SINGLE)),
     (r"^PIC over 18 digits", "IBM accepts it only with the option ARITH(EXTEND).", (EXTENDED,)),
-    (r"^no PROCEDURE DIVISION", "Check that it is a COBOL source, and its format.", (FREE, FIXED)),
+    (r"^no PROCEDURE DIVISION", "Check the spelling of this header, the period before it, and the format.", (FREE, FIXED)),
     (r"^(unterminated|continued) (literal|word)|^character", "Check the format, and that no code goes past column 72.", (FREE, FIXED)),
     (r"^source that cannot be read", "Check that the program compiles, and its format.", (FREE, FIXED)),
     (r"^target ", "The other languages may still accept it.", ()),

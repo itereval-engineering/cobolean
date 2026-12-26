@@ -1,36 +1,47 @@
 """Full-screen programs show, after each key, what GnuCOBOL 3.1.2 shows."""
 
 import importlib.util
+import shutil
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
 Command = Callable[..., subprocess.CompletedProcess[str]]
 PROGRAMS = sorted((Path(__file__).parent / "screens").glob("*.cob"))
+#: language -> what its programs need
+TOOLS = {"python": "python3", "java": "java", "rust": "cargo"}
+#: cargo compiles the library again for each program: two of them hold most statements and keys
+CASES = [(source, target) for source in PROGRAMS for target in TOOLS if target != "rust" or source.stem in ("form", "positions")]
 HEAD = (
     "identification division.\nprogram-id. p.\n{special}data division.\nworking-storage section.\n01 x pic x(5).\n01 e pic zz9.\n{screen}procedure division.\n"
 )
 
 
-@pytest.mark.parametrize("source", PROGRAMS, ids=lambda path: path.stem)
-def test_program_shows_the_gnucobol_screens(root: Path, cobolean: Command, tmp_path: Path, source: Path) -> None:
-    """The file `.screens` next to each program was recorded by checks/screens.py from GnuCOBOL."""
-    pytest.importorskip("curses")
+def _screens(root: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location("screens", root / "checks" / "screens.py")
     assert spec and spec.loader
-    screens = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(screens)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(("source", "target"), CASES, ids=lambda x: x if isinstance(x, str) else x.stem)
+def test_program_shows_the_gnucobol_screens(root: Path, tmp_path: Path, monkeypatch, source: Path, target: str) -> None:
+    """The file `.screens` next to each program was recorded by checks/screens.py from GnuCOBOL."""
+    pytest.importorskip("curses")
+    if not shutil.which(TOOLS[target]):
+        pytest.skip(f"{TOOLS[target]} is not installed")
+    monkeypatch.chdir(root)
+    screens = _screens(root)
     # GIVEN a full-screen program, translated
-    translation = cobolean("--free", source, "-o", tmp_path)
-    assert translation.returncode == 0, translation.stderr
-    assert (tmp_path / "terminal.py").exists()
+    command = screens.translated(source, tmp_path, target)
     recorded = source.with_suffix(".screens").read_text()
     expected = [f"--- {x}".rstrip("\n") for x in recorded.split("--- ")[1:]]
     # WHEN the same keys are typed
-    shown = screens.session([sys.executable, str(tmp_path / f"{source.stem}.py")], screens.keys(source), tmp_path, expected)
+    shown = screens.session(command, screens.keys(source), tmp_path, expected)
     # THEN every screen is the same, up to the end of the program
     assert shown == expected
 
@@ -62,16 +73,24 @@ def test_a_form_that_was_not_compared_is_refused(cobolean: Command, tmp_path: Pa
 
 
 @pytest.mark.parametrize("target", ["java", "rust"])
-def test_the_other_languages_refuse_a_screen(cobolean: Command, tmp_path: Path, target: str) -> None:
-    """Their libraries have no terminal: a program that compiles and then stops at once would waste the time of its reader."""
-    # GIVEN a full-screen program
+def test_the_other_languages_stop_without_a_terminal(root: Path, tmp_path: Path, monkeypatch, target: str) -> None:
+    # GIVEN a full-screen program, translated to Java or Rust
+    if not shutil.which(TOOLS[target]):
+        pytest.skip(f"{TOOLS[target]} is not installed")
+    monkeypatch.chdir(root)
     source = tmp_path / "p.cob"
-    source.write_text(f"{HEAD.format(special='', screen='')} display 'a' at 0101. stop run.\n")
-    # WHEN it is translated to a language without screens, THEN the reason is given and nothing is written
-    result = cobolean("--free", source, "-o", tmp_path / "out", "--target", target)
-    assert result.returncode == 2, result.stderr
-    assert "Python only" in result.stderr
-    assert not (tmp_path / "out").exists()
+    source.write_text(f"{HEAD.format(special='', screen='')} display 'a' at 0101. display 'not shown'. stop run.\n")
+    command = _screens(root).translated(source, tmp_path / "out", target)
+    # WHEN it runs without a terminal, THEN it fails with a message, as GnuCOBOL does
+    monkeypatch.delenv("TERM", raising=False)
+    result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    assert result.returncode == 1, result.stderr
+    assert "Error opening terminal: unknown." in result.stderr
+    # AND it stops out of caution when nobody can type
+    monkeypatch.setenv("TERM", "vt100")
+    result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    assert result.returncode == 77, result.stderr
+    assert "the keyboard is closed" in result.stderr
 
 
 def test_a_program_without_a_terminal_stops(cobolean: Command, run_python: Command, tmp_path: Path, monkeypatch) -> None:
