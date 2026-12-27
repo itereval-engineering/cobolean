@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from cobolean.parser.addresses import AddressParser
+from cobolean.parser.model import FIG
 from cobolean.parser.trees import lit_as_value, loads
 from cobolean.source import Unsupported
 
@@ -41,7 +42,10 @@ class SetParser(AddressParser):
             if false and name not in self.falses:
                 raise self.bad("SET TO FALSE")
             v = lit_as_value(self.falses[name] if false else values[0][0])
-            if owner.mask and v[0] == "fill":
+            if owner.mask and v[0] == "fill" and v[1] not in (*FIG.values(), "\0") and not self.ibm:  # ALL "literal" is not edited
+                out.append(("assign", "raw", owner.name, tuple(subscripts), v))
+                continue
+            if owner.mask and v[0] == "fill" and (v[1] != " " or self.ibm):
                 raise Unsupported("SET of an alphanumeric-edited field to ALL", ln)
             out.append(self.move(v, (owner, subscripts, None), ln))
 

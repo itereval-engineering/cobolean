@@ -117,7 +117,7 @@ class DataEntryParser(ParserState):
                 self.opt("IS")
                 f["recording"] = self.next().text
                 continue
-            if not self.usual_code_set() and u in ("LINAGE", "REPORT", "REPORTS", "CODE-SET", "EXTERNAL", "GLOBAL"):
+            if not self.usual_code_set() and not (u == "EXTERNAL" and self.alone()) and u in ("LINAGE", "REPORT", "REPORTS", "CODE-SET", "EXTERNAL", "GLOBAL"):
                 raise self.bad("FD " + u)
             self.i += 1
         self.next()

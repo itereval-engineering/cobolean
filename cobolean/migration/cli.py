@@ -2,6 +2,7 @@
 
     cobolean-migrate create MIGRATION --runs 3 --cycles month-end      # the rule for a move, written first
     cobolean-migrate add MIGRATION JOB.jcl --programs COBOL --prove    # translate, prove, and compile the original
+    cobolean-migrate add MIGRATION JOB.jcl --in-cobol RATES ...        # the same, but RATES stays in COBOL and is called
     python3 MIGRATION/jobs/JOB/job.py --data DATA                      # run the job: every program is still in COBOL
     cobolean-migrate both MIGRATION PROGRAM --by NAME --because TEXT   # run both, keep the results of COBOL
     cobolean-migrate move MIGRATION PROGRAM --by NAME --because TEXT   # keep the results of the translation, if the rule is met
@@ -72,6 +73,7 @@ def _add_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("-I", "--copybooks", type=Path, action="append", default=[], help="folder of COPY files (repeatable)")
     p.add_argument("--symbol", action="append", default=[], metavar="NAME=VALUE")
     p.add_argument("--assume-done", action="append", default=[], metavar="NAME")
+    p.add_argument("--in-cobol", action="append", default=[], metavar="PROGRAM", help="this program stays in COBOL, the others of its step are translated")
     p.add_argument("--target", type=str.lower, choices=sorted(TARGETS), default="python")
     p.add_argument("--ibm", type=str.upper, choices=["COMPAT", "EXTEND"], help="the COBOL runs on a mainframe: see `record`")
     p.add_argument("--quote", choices=["double", "single"])

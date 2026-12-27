@@ -32,7 +32,7 @@ pub use data::{data, edited, file, group, num, text, text_right, Data, File, Ite
 #[doc(hidden)]
 pub use dec::parse_small;
 pub use dec::Dec;
-pub use numbers::{div, drawn, in_argument, power, sqrt};
+pub use numbers::{argument_quotient, div, drawn, in_argument, power, sqrt};
 pub use numeric::{
     as_picture, as_picture_rounded, certain, cut, date_of_integer, fabs, float_error, floor, fmax, fmin, fmod, frem, integer_of_date,
     integer_of_day, intpart, positive_root, quotient, remainder, round_to, settled, test_date, whole_within, within,

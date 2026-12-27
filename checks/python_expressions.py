@@ -18,6 +18,7 @@ FUNCTIONS: dict[str, tuple[list[str], str]] = {
     "_put_num": ([FORMAT, INT], "Octets"),
     "_get_num": ([FORMAT, "Octets"], INT),
     "div": ([NUM, NUM], NUM),
+    "argument_quotient": ([NUM, NUM, INT], NUM),
     "quotient": ([NUM, NUM, INT], NUM),
     "_low_digits": ([INT, INT, INT], NUM),
     "as_picture": ([NUM, INT, INT], NUM),

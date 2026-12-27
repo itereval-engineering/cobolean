@@ -49,7 +49,7 @@ def compare(tokens: list[Tok], parser: Any) -> None:
     if parser.p.dpc != ("DECIMAL-POINT" in texts):
         raise Difference(0, "DECIMAL-POINT IS COMMA is not the same")
     names = Names(data, "INTRINSIC" in texts, lambda name: parser.in_cics and name.startswith(("EIB", "DFH")))
-    names.program = program_name(head)
+    names.program, names.ibm = program_name(head), ibm
     classes = {texts[k + 1] for k, x in enumerate(texts[:-1]) if x == "CLASS"}
     procedure = read_procedure(put_constants(code, data.constants))
     using = [x for x in procedure.using if x not in PASSED]

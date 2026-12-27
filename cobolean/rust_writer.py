@@ -52,7 +52,7 @@ priv typeof unsized virtual yield try gen union""".split()
 )
 # Names of the library that a paragraph or a field must not hide.
 OURS = set(
-    """program main run times data file group num text text_right edited div power compare compare_ebcdic quotient cut
+    """program main run times data file group num text text_right edited div argument_quotient power compare compare_ebcdic quotient cut
 ord_ebcdic char_ebcdic part overlay remainder upper lower reverse trim trim_left trim_right length ord_ fmax fmin floor intpart
 fabs fmod frem is_alpha is_upper is_lower concatenate char integer_of_date integer_of_day date_of_integer test_date drawn sqrt
 as_picture as_picture_rounded round_to is_class edit_text within whole_within float_error settled certain positive_root

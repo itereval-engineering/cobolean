@@ -337,6 +337,42 @@ def py_div (fuel : Nat) (a : Dec) (b : Dec) : R Dec := do
       let t4 ← py_chop fuel (n * t3) m
       pure (dec t4 scale)
 
+/-- `argument_quotient` -/
+def py_argument_quotient (fuel : Nat) (a : Dec) (b : Dec) (results : Int) : R Dec := do
+  let v1 := (num a)
+  let v2 := (num b)
+  let n := v1.1
+  let s := v1.2
+  let m := v2.1
+  let t := v2.2
+  if (decide (m = (0 : Int))) then
+    pure (whole' (0 : Int))
+  else
+    let t3 ← mod results (2 : Int)
+    if (decide (t3 = (1 : Int))) then
+      let t4 ← py_tidy fuel n s
+      let n := t4.1
+      let s := t4.2
+      if (decide (results ≥ (2 : Int))) then
+        let t5 ← py_tidy fuel m t
+        let m := t5.1
+        let t := t5.2
+        let t6 ← py_div fuel (dec n s) (dec m t)
+        pure t6
+      else
+        let t7 ← py_div fuel (dec n s) (dec m t)
+        pure t7
+    else
+      if (decide (results ≥ (2 : Int))) then
+        let t8 ← py_tidy fuel m t
+        let m := t8.1
+        let t := t8.2
+        let t9 ← py_div fuel (dec n s) (dec m t)
+        pure t9
+      else
+        let t10 ← py_div fuel (dec n s) (dec m t)
+        pure t10
+
 /-- `quotient` -/
 def py_quotient (fuel : Nat) (a : Dec) (b : Dec) (decimals : Int) : R Dec := do
   let v1 := (num a)

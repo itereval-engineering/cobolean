@@ -87,7 +87,7 @@ class Joined(Characters):
     def __init__(self, pieces: list[Piece], comma: bool) -> None:
         super().__init__("", True, comma)
         self.kept: list[Read] = []
-        self.lines = [(0, "".join(map(self.written, pieces)), False)]
+        self.source = iter([(0, "".join(map(self.written, pieces)), False)])
 
     def written(self, p: Piece) -> str:
         text = p.text

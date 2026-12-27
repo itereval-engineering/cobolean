@@ -32,7 +32,7 @@ public final class Java2Lean {
         sortUsing sortGiving sortEnd sortTable acceptRaw pastEnd exchange
         """);
     static final Set<String> PURE = names("""
-        div power remainder fmax fmin floor intpart fabs fmod frem sqrt drawn asPicture asPictureRounded roundTo within wholeWithin isNumericField moved compare part overlay
+        div argumentQuotient power remainder fmax fmin floor intpart fabs fmod frem sqrt drawn asPicture asPictureRounded roundTo within wholeWithin isNumericField moved compare part overlay
         upper lower reverse trim trimLeft trimRight length ord char_ concatenate isNumeric isAlpha isUpper
         isLower isClass editText textToNum unedit uneditAs numval numvalC numvalCError testNumval testDate integerOfDate integerOfDay
         dateOfInteger clock currentDate environment commandLine argumentCount atEnd invalidKey failed openedAs

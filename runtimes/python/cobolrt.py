@@ -1065,6 +1065,19 @@ def div(a, b):
     return _dec(_chop(n * 10 ** (scale + t - s), m), scale)
 
 
+def argument_quotient(a, b, results):
+    """A division in the argument of a FUNCTION: 0 by zero. `results`: 1 if `a` is itself the result of an operation, plus 2
+    if `b` is; such an operand first loses the zeros that end its decimals."""
+    (n, s), (m, t) = _num(a), _num(b)
+    if m == 0:
+        return 0
+    if results % 2 == 1:
+        n, s = _tidy(n, s)
+    if results >= 2:
+        m, t = _tidy(m, t)
+    return div(_dec(n, s), _dec(m, t))
+
+
 def quotient(a, b, decimals):
     """IBM: an intermediate quotient keeps a number of decimals known at compile time."""
     (x, s), (y, t) = _num(a), _num(b)

@@ -90,19 +90,6 @@ class ConsoleParser(ParserState):
             raise Unsupported("CANCEL variable", ln)
         return self.load(r, "text")
 
-    def trimmed_number(self) -> tuple | None:
-        """FUNCTION TRIM of a number: GnuCOBOL still shows it as the number."""
-        save = self.i
-        if self.at("FUNCTION") and self.up(1) == "TRIM" and self.up(2) == "(" and not self.ibm:
-            self.i += 3
-            if self.is_data():
-                v = self.value()
-                self.opt("LEADING", "TRAILING")
-                if v[0] == "ref" and self.is_num(v[1]) and self.opt(")") and not self.at("("):
-                    return v
-        self.i = save
-        return None
-
     def s_display(self, out: list[tuple], ln: int) -> None:
         if self.display_screen(out, ln) or self.screen_display(out, ln):
             return
@@ -142,7 +129,7 @@ class ConsoleParser(ParserState):
             if self.ibm and length:
                 v = ("str", str(self.operand()[1]).rjust(9, "0"))  # a special register, PIC 9(9)
             else:
-                v = self.digits_only(out, self.trimmed_number()) or self.value()
+                v = self.digits_only(out, self.trimmed_number(out)) or self.value()
             number.append(self.as_num(v, ln) if self.numeric_value(v) else None)
             args.append(self.shown_result(out, v[1], ln, length) if v[0] == "expr" else self.shown(v, ln))
             raws.append(self.raw(v, ln) if self.app.terminal else None)

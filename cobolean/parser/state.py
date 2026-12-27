@@ -52,6 +52,7 @@ class ParserState(Outside):
             for t in self.t:
                 if t.kind == "str" and t.raw:
                     self.p.issue(Unsupported("empty literal (IBM)", t.line))
+        self.by_zero = False  # the statement has, in the argument of a function, a division that may be by zero
         self.names = self.app.names
         self.pool = self.app.pool
         self.prefix = prefix  # "" for the main program

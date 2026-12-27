@@ -28,6 +28,8 @@ def tens_of(picture: str, kind: tuple, ibm: bool, line: int) -> int:
 def first_value(value: tuple | None, tens: int, line: int) -> tuple | None:
     if not tens or value in (None, ("fill", "0")):
         return value
+    if value[0] == "num" and value[2] and value[1] % 10 ** value[2] == 0:
+        value = ("num", value[1] // 10 ** value[2], 0)
     if value[0] != "num" or value[2] or value[1] % 10**tens:
         raise Unsupported("VALUE of a PIC P", line)
     return ("num", value[1] // 10**tens, *value[2:])

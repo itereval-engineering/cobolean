@@ -204,7 +204,7 @@ class ReferenceParser(ParserState):
             return e
         if u == "LENGTH" and self.up(1) == "OF" and "LENGTH" not in self.p.by:
             self.i += 2
-            if self.at("FUNCTION") and not self.ibm:
+            if (self.at("FUNCTION") or self.bare_function()) and not self.ibm:
                 e, ty = self.function()
                 if ty != "text":
                     raise Unsupported("LENGTH OF a number", t.line)

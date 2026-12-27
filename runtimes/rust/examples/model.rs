@@ -94,6 +94,7 @@ fn function(name: &str, a: &[Dec]) -> Result<Dec, Stop> {
         "mul" => Ok(n(0) * n(1)),
         "neg" => Ok(-n(0)),
         "div" => div(n(0), n(1)),
+        "argument_quotient" => argument_quotient(n(0), n(1), n(2)),
         "quotient" => quotient(n(0), n(1), n(2)),
         "cut" => cut(n(0), n(1), n(2)),
         "whole_within" => whole_within(n(0), n(1), n(2)),

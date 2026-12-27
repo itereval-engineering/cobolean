@@ -40,6 +40,11 @@ def compared_since_the_last_difference(ledger: Ledger, build: Entry) -> list[Ent
     return good
 
 
+def repeatable(ledger: Ledger, build: Entry, run: Entry) -> bool:
+    """Whether a past run can be done again. The answers of its database are only good for the same COBOL."""
+    return "sql" not in run or ledger.past_build(run["build"])["read"] == build["read"]
+
+
 def _missing_for(ledger: Ledger, build: Entry) -> list[str]:
     where, policy = f"{build['program']} in {build['job']}", ledger.policy
     lacks = [] if build["proved"] else [f"{where}: Lean has not accepted the translation"]
@@ -51,7 +56,9 @@ def _missing_for(ledger: Ledger, build: Entry) -> list[str]:
         elif verdict(ledger, run) == DIFFERENT and why and why["cause"] == "translation" and run["build"] == build["id"]:
             lacks.append(f"{where}: run {run['run']} differs because of this translation: register a corrected one")
     seen = {run["entry"] for run in ledger.of("run", build=build["id"])}
-    past = {r["entry"]: r for r in ledger.of("run", program=build["program"], job=build["job"]) if verdict(ledger, r) == DIFFERENT}
+    past = {
+        r["entry"]: r for r in ledger.of("run", program=build["program"], job=build["job"]) if verdict(ledger, r) == DIFFERENT and repeatable(ledger, build, r)
+    }
     if left := [r["run"] for entry, r in past.items() if entry not in seen]:
         lacks.append(f"{where}: the data of run {', '.join(left)}, which differed before, were not tried again: `cobolean-migrate replay`")
     good = compared_since_the_last_difference(ledger, build)

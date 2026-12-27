@@ -36,6 +36,9 @@ ROUNDED_IF_LARGE = "        return (round(q, 2) if abs(q) > 5000 else q) or q.co
 #: a fault of the translation, which Lean sees
 DIVISION = ("ws.cbact04c_dis_int_rate, 1200)", "ws.cbact04c_dis_int_rate, 1201)")
 
+#: a fault of what links the two parts of a program: the first byte of an argument goes last
+TURNED = ("        return data\n", "        return data[1:] + data[:1]\n")
+
 
 class Bank:
     """A migration, and the files of the bank."""
@@ -58,13 +61,13 @@ class Bank:
         line = [sys.executable, "-m", "cobolean.migration.cli", command, str(self.work / migration), *map(str, options)]
         return subprocess.run(line, cwd=ROOT, env=self.environment, capture_output=True, text=True, check=False)
 
-    def add(self, migration: str, job: str) -> None:
+    def add(self, migration: str, job: str, *options: str) -> None:
         """Translate and prove a job, and compile its original."""
         source = next(f for f in (CARDDEMO / "jcl").iterdir() if f.stem == job)
         folders = [("--programs", "repaired"), ("--programs", "glue"), ("--programs", "carddemo/cbl"), ("-I", "repaired"), ("-I", "carddemo/cpy")]
         folders += [("--procs", "carddemo/proc"), ("--procs", "carddemo/ctl")]
         places = [x for option, folder in folders for x in (option, HERE / folder)]
-        done = self.ask("add", migration, source, *places, "--assume-done", "SDSF", *["--prove"] * self.prove)
+        done = self.ask("add", migration, source, *places, "--assume-done", "SDSF", *options, *["--prove"] * self.prove)
         if done.returncode:
             sys.exit(f"{job}: {done.stdout}{done.stderr}")
         if not self.prove and job in JOBS.values():
@@ -107,7 +110,7 @@ def forge(ledger: Ledger, job: str, facts: dict) -> None:
     """Register something else than what was registered: only a demonstration does this, to make a fault that nobody noticed."""
     old = next(b for b in ledger.builds() if b["job"] == job)
     build = {**old, **facts}
-    build["id"] = fingerprint({k: v for k, v in build.items() if k not in ("id", "binary", "origins")})
+    build["id"] = fingerprint({k: v for k, v in build.items() if k not in ("id", "binary", "part_binary", "origins")})
     table = ledger.folder / "jobs" / job / "programs.json"
     table.write_text(table.read_text(encoding="utf-8").replace(old["id"], build["id"]), encoding="utf-8")
     ledger.add("registered", job=job, builds=[build], jcl="")
@@ -192,8 +195,8 @@ def interest(bank: Bank, name: str, right: str, wrong: str, file: str) -> Ledger
     return ledger
 
 
-def interest_night(bank: Bank, name: str, before: Path, edit: Callable[[Path], None] = lambda _: None) -> tuple[bool, str]:
-    """INTCALC with the migration given and in COBOL. Whether the files are the same, and what was said."""
+def one_job(bank: Bank, name: str, before: Path, edit: Callable[[Path], None] = lambda _: None, job: str = "INTCALC") -> tuple[bool, str]:
+    """A job with the migration given and in COBOL. Whether the files are the same, and what was said."""
     folders = []
     said = ""
     for who, migration in (("mine", name), ("cobol", "reference")):
@@ -201,7 +204,7 @@ def interest_night(bank: Bank, name: str, before: Path, edit: Callable[[Path], N
         shutil.rmtree(data, ignore_errors=True)
         shutil.copytree(before, data)
         edit(data)
-        told = bank.job(migration, "INTCALC", data)
+        told = bank.job(migration, job, data)
         said = told or said
         folders.append(data)
     return same_files(*folders), said
@@ -214,10 +217,10 @@ def faults(bank: Bank, cobol: list[Path]) -> None:
     interest(bank, "changed", "", "", "")
     file = bank.work / "changed" / program
     file.write_text(file.read_text(encoding="utf-8").replace(*DIVISION), encoding="utf-8")
-    same, said = interest_night(bank, "changed", cobol[1])
+    same, said = one_job(bank, "changed", cobol[1])
     bank.expect("a translation changed after its proof is not run, and the files are those of the COBOL", same and "was changed after" in said)
     interest(bank, "library", QUOTIENT, ROUNDED, "cobolrt.py")
-    same, said = interest_night(bank, "library", cobol[1])
+    same, said = one_job(bank, "library", cobol[1])
     bank.expect(
         "a fault of the library, that Lean does not see, is found by the first night in both; the files are those of the COBOL", same and "DIFFERENT" in said
     )
@@ -236,20 +239,20 @@ def answers_nobody_expected(bank: Bank, cobol: list[Path]) -> None:
 
     bank.say("\n6. After the move")
     interest(bank, "rare", QUOTIENT, ROUNDED_IF_LARGE, "cobolrt.py")
-    nights = [interest_night(bank, "rare", cobol[n])[1] for n in range(3)]
+    nights = [one_job(bank, "rare", cobol[n])[1] for n in range(3)]
     moved = bank.ask("move", "rare", "CBACT04C", *SIGNED, "three identical nights")
     bank.expect(
         "a fault that only large amounts show passes three nights, and the program moves", all("identical" in x for x in nights) and not moved.returncode
     )
-    same, said = interest_night(bank, "rare", cobol[1], letters)
+    same, said = one_job(bank, "rare", cobol[1], letters)
     bank.expect("letters in an amount: the translation gives no answer, the COBOL takes over on the same files", same and "DIFFERENT" in said)
     bank.say(f"        {said.partition('kept: ')[2][:200]}")
     bank.expect("the program went back to COBOL by itself", Ledger(bank.work / "rare").mode("CBACT04C") == "cobol")
     interest(bank, "late", QUOTIENT, ROUNDED_IF_LARGE, "cobolrt.py")
     for n in range(3):
-        interest_night(bank, "late", cobol[n])
+        one_job(bank, "late", cobol[n])
     bank.ask("move", "late", "CBACT04C", *SIGNED, "three identical nights")
-    same, said = interest_night(bank, "late", cobol[1], large)
+    same, said = one_job(bank, "late", cobol[1], large)
     bank.expect("NOT STOPPED: a large amount comes, and a wrong interest is written", not same and "not checked yet" in said)
     done = bank.ask("check", "late")
     bank.expect(
@@ -266,6 +269,27 @@ def answers_nobody_expected(bank: Bank, cobol: list[Path]) -> None:
     bank.ask("explain", "late", run, "--cause", "translation", *SIGNED, "a quotient was rounded")
     again.append(bank.ask("move", "late", "CBACT04C", *SIGNED, "corrected").returncode)
     bank.expect("it moves again only once somebody has written why that night was wrong", again == [2, 0])
+
+
+def in_two_parts(bank: Bank, cobol: list[Path]) -> None:
+    """The statements: CBSTM03A calls CBSTM03B for each record that it reads."""
+    bank.say("\n7. One program in two parts, that call each other: the statements")
+    for name, kept, moved in (("reader", "CBSTM03B", "CBSTM03A"), ("writer", "CBSTM03A", "CBSTM03B")):
+        bank.ask("create", name, "--runs", "3")
+        bank.add(name, "CREASTMT", "--in-cobol", kept)
+        proved = Ledger(bank.work / name).builds()[0]["proved"]
+        bank.ask("both", name, "CBSTM03A", *SIGNED, "first nights")
+        nights = [one_job(bank, name, cobol[n], job="CREASTMT") for n in range(1, 4)]
+        good = proved and all(same and "identical" in said for same, said in nights)
+        bank.expect(f"{kept} in COBOL, {moved} translated: three nights identical, same files as the COBOL alone", good)
+        done = bank.ask("move", name, "CBSTM03A", *SIGNED, "three identical nights")
+        same, said = one_job(bank, name, cobol[4], job="CREASTMT")
+        bank.expect("moved: the two parts work without the COBOL alone, same files", not done.returncode and same and "translated" in said)
+    plant(Ledger(bank.work / "reader"), "CREASTMT", "crossing.py", *TURNED)
+    bank.ask("both", "reader", "CBSTM03A", *SIGNED, "after a fault")
+    same, said = one_job(bank, "reader", cobol[5], job="CREASTMT")
+    bank.expect("a fault between the two parts, that Lean does not see, is found at once; the files are those of the COBOL", same and "DIFFERENT" in said)
+    bank.say(f"        {said.partition('kept: ')[2][:200]}")
 
 
 def main() -> int:
@@ -292,15 +316,20 @@ def main() -> int:
     for n in range(1, 8):
         cobol.append(bank.night("reference", cobol[-1], f"cobol-{n}")[0])
     print("\n".join(bank.lines), flush=True)
-    parts = [Bank(work, bank.prove) for _ in range(3)]
-    steps = [lambda b: (step_by_step(b, cobol), every_mixture(b, cobol)), lambda b: faults(b, cobol), lambda b: answers_nobody_expected(b, cobol)]
+    parts = [Bank(work, bank.prove) for _ in range(4)]
+    steps = [
+        lambda b: (step_by_step(b, cobol), every_mixture(b, cobol)),
+        lambda b: faults(b, cobol),
+        lambda b: answers_nobody_expected(b, cobol),
+        lambda b: in_two_parts(b, cobol),
+    ]
     with ThreadPoolExecutor(len(steps)) as pool:
         for _ in pool.map(lambda step, part: step(part), steps, parts):
             pass
     for part in parts:
         print("\n".join(part.lines))
         bank.wrong += part.wrong
-    for name in ("migration", "late"):
+    for name in ("migration", "late", "reader"):
         bank.ask("report", name, "-o", work / f"report-{name}.md")
     print(f"\n{f'{bank.wrong} unexpected results' if bank.wrong else 'Everything as expected'}, {time.perf_counter() - start:.0f} s. Reports: {work}")
     return 1 if bank.wrong else 0

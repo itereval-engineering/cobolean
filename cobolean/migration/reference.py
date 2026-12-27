@@ -74,7 +74,7 @@ def compiled(output: Path, sources: Sequence[Path], copybooks: Sequence[Path], *
     command = ["cobc", *FLAGS, *flags, *include, "-o", str(output.resolve()), *(str(s.resolve()) for s in sources)]
     done = subprocess.run(command, capture_output=True, text=True, check=False, cwd=output.parent)
     if done.returncode or not output.exists():
-        raise MigrationError(f"GnuCOBOL does not compile {sources[0].name}:\n{done.stderr[-2000:]}")
+        raise MigrationError(f"GnuCOBOL does not compile {sources[0].name}:\n{done.stderr[:2000]}")
 
 
 def loader_name(about: Mapping[str, Any]) -> str:
@@ -82,19 +82,23 @@ def loader_name(about: Mapping[str, Any]) -> str:
     return "-".join(["loader", str(about["lrecl"][0]), *(f"{at}.{size}" for at, size in [about["key"], *about["alternate"]])])
 
 
-def loader_source(about: Mapping[str, Any]) -> str:
-    """The loader of a file: the size of its records, and the places of its keys."""
-    size, keys = about["lrecl"][0], [about["key"], *about["alternate"]]
+def keyed_fields(size: int, keys: Sequence[Sequence[int]], name: str) -> list[str]:
+    """The fields of a record of which only the size and the places of the keys matter."""
     fields, at = [], 0
     for start, length, n in sorted((k[0], k[1], n) for n, k in enumerate(keys, 1)):
         if start < at:
             raise MigrationError(f"keys that share bytes in a file of {size}: the COBOL side cannot be run here")
         fields += [f"           05 FILLER PIC X({start - at})."] * (start > at)
-        fields += [f"           05 K-{n} PIC X({length})."]
+        fields += [f"           05 {name}-{n} PIC X({length})."]
         at = start + length
-    fields += [f"           05 FILLER PIC X({size - at})."] * (size > at)
+    return fields + [f"           05 FILLER PIC X({size - at})."] * (size > at)
+
+
+def loader_source(about: Mapping[str, Any]) -> str:
+    """The loader of a file: the size of its records, and the places of its keys."""
+    size, keys = about["lrecl"][0], [about["key"], *about["alternate"]]
     others = "".join(f"\n               ALTERNATE RECORD KEY K-{n}" for n in range(2, len(keys) + 1))
-    return LOADER.format(others=others, size=size, fields="\n".join(fields))
+    return LOADER.format(others=others, size=size, fields="\n".join(keyed_fields(size, keys, "K")))
 
 
 def make_loader(folder: Path, about: Mapping[str, Any]) -> None:

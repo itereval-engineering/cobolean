@@ -188,5 +188,7 @@ def finish(f: Field, ibm: bool) -> None:
         f.shape = shape(f.picture.text, usage, sign, leading, ibm, f.line)
         if f.blank and f.shape.category == "number":
             f.shape = replace(f.shape, category="edited number")
+    elif f.parent and not (ibm or usage != "display" or signed or f.blank) and f.value and all(w.kind == "str" or w.text == "&" for w in f.value):
+        f.shape = Shape("text", max(1, sum(len(w.text) for w in f.value if w.kind == "str")))  # GnuCOBOL gives it the length of its VALUE
     else:
         raise CannotRead(f.line, f"{f.name} has no PICTURE")

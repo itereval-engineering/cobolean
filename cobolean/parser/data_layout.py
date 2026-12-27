@@ -60,8 +60,17 @@ class DataLayoutParser(ParserState):
 
     def size(self, it: Item, at: int = 0, inside: bool = False) -> int:
         """`at`: where the item is in its record; `inside`: in a table."""
+        if it.kind == ("group",) and (n := self.size_of_value(it)):
+            it.kind = ("text", n)
         it.size = self.group_size(it, at, inside or it.occurs > 1) if it.kind == ("group",) else ksize(it.kind)
         return it.size
+
+    def size_of_value(self, it: Item) -> int:
+        """GnuCOBOL: a field without PICTURE has the size of the text of its VALUE."""
+        clauses = it.children or it.just or getattr(it, "gsign", "") or getattr(it, "gusage", "") not in ("", "display")
+        if self.ibm or clauses or it.level in (1, 77) or it.declared is None or it.declared[0] != "str":
+            return 0
+        return len(it.declared[1])
 
     def group_size(self, it: Item, at: int, inside: bool) -> int:
         if not it.children:

@@ -83,6 +83,7 @@ def calculated() -> Iterator[str]:
         x, y = f"{a}e{s}", f"{b}e{t}"
         yield f"div {x} {y}"
         yield f"quotient {x} {y} {(a + b) % 5}e0"
+        yield f"argument_quotient {x} {y} {(a - b) % 4}e0"
         yield f"remainder {x} {y} {(a + b) % 4}e0"
         yield f"cmp {x} {y}"
     for v, s, d in itertools.product(range(-260, 261), range(4), range(3)):

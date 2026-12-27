@@ -61,6 +61,7 @@ A COBOL program can also set these values in `RETURN-CODE`, so check the message
 | Variable | Meaning |
 |---|---|
 | `COBOLEAN_OUTSIDE` | what answers `EXEC SQL` and `EXEC CICS` (experimental): see [SQL and CICS](sql-and-cics.md) |
+| `COBOLEAN_DATABASE` | the database of the programs that [leave COBOL one at a time](migration.md#when-a-program-uses-a-database): `sqlite:/FOLDER/FILE.db`, or `/FOLDER/FILE.py:FUNCTION` |
 | `COBOLEAN_ENDING` | a file that receives the whole `RETURN-CODE`, or `abend`: used by the script of a [job](jcl.md) |
 | `COBOLEAN_REGION` | the configuration file of the simulator `region.py` |
 | `COBOLEAN_RUST_RUNTIME` | another place to copy the Rust library from |

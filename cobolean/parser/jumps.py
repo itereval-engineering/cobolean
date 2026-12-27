@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from cobolean.parser.model import ENDS, VERBS
+from cobolean.parser.model import ENDS, FIG, VERBS
 from cobolean.parser.state import ParserState
 from cobolean.source import Unsupported
 
@@ -95,12 +95,12 @@ class JumpParser(ParserState):
             self.no_way_out = self.i
 
     def s_stop(self, out: list[tuple], ln: int) -> None:
-        if self.peek().kind in ("num", "str"):  # ty: ignore[missing-union-attribute]
+        if self.peek().kind in ("num", "str") or self.up() in FIG:  # ty: ignore[missing-union-attribute]
             if self.ibm:
                 raise self.bad("STOP literal")
             t = self.next()  # shown, then the program waits for a line
             answer = self.hidden("answer", ("text", 1), ("fill", " "))
-            text = self.concat(t.text) if t.kind == "str" else ("str", t.raw or t.text)
+            text = self.concat(t.text) if t.kind == "str" else ("str", FIG.get(t.text, t.raw or t.text))
             out.append(self.plain_display([self.raw(text, ln)], ("eff", "display", (text,))))
             out += self.plain_accept(None, ("eff", "accept", (("load", "ref", answer.name, ()),)), ln)
             return

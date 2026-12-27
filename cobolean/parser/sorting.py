@@ -23,11 +23,24 @@ class SortParser(ParserState):
         self.used(f)
         return f
 
-    def sort_table(self, out: list[tuple], ln: int) -> None:
-        it, subs, _ = self.ref_nosub()
-        if len(it.dims()) != 1 or subs or it.odo and self.ibm:
+    def table_sorted(self, ln: int) -> tuple[Item, tuple]:
+        """The table to sort, and the subscripts of the tables around it."""
+        t, quals = self.next(), []
+        while self.at("OF", "IN"):
+            self.next()
+            quals.append(self.next().text)
+        it, subs = self.resolve(t.text, quals, t.line), []
+        depth = len(it.dims())
+        if depth > 1 and not self.ibm and self.opt("("):
+            while not self.opt(")"):
+                subs.append(self.subscript())
+        if not it.occurs or len(subs) != depth - 1 or it.odo and (subs or self.ibm):
             raise Unsupported("SORT of a table", ln)
-        one = (("num", 1, 0),)
+        return it, tuple(subs)
+
+    def sort_table(self, out: list[tuple], ln: int) -> None:
+        it, around = self.table_sorted(ln)
+        one = (*around, ("num", 1, 0))
         keys, way = [], None
         while self.at("ON", "ASCENDING", "DESCENDING"):
             self.opt("ON")
@@ -36,7 +49,7 @@ class SortParser(ParserState):
             self.opt("IS")
             while self.is_data():
                 k = self.ref_nosub()[0]
-                if it not in (k, *k.chain()) or len(k.dims()) != 1:
+                if it not in (k, *k.chain()) or len(k.dims()) != len(one):
                     raise Unsupported("SORT KEY", ln)
                 keys += [way, ("load", "ref", k.name, one)]
             if not keys:  # the element itself

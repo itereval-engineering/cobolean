@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,11 +17,12 @@ from cobolean.jcl import reader
 from cobolean.jcl.model import Job
 from cobolean.jcl.programs import Ready, Shelf, driver, gather
 from cobolean.loading import ReadOptions, load, tokens
-from cobolean.migration import reference
+from cobolean.migration import mixing, reference
+from cobolean.migration.compiling import compile_once
 from cobolean.migration.ledger import Entry, Ledger, MigrationError, digest, fingerprint
+from cobolean.migration.precompiling import Precompiled, precompiled, uses_sql
 from cobolean.parser.model import Item
-from cobolean.source import Tok, read
-from cobolean.source_format import free_format
+from cobolean.source import Tok
 
 GNUCOBOL, RECORDED = "gnucobol", "recorded"
 HERE = Path(__file__).resolve().parent
@@ -56,8 +56,11 @@ def _translated(args: argparse.Namespace, output: Path) -> list[str]:
     options += [x for option, values in (("--symbol", args.symbol), ("--assume-done", args.assume_done)) for v in values for x in (option, v)]
     options += [x for option, value in (("--ibm", args.ibm), ("--quote", args.quote)) if value for x in (option, value)]
     start = f"import sys; sys.path.insert(0, {str(HERE.parent.parent)!r}); from cobolean.jcl.cli import main; sys.exit(main())"
-    done = subprocess.run([sys.executable, "-c", start, *options], stdout=subprocess.PIPE, text=True, encoding="utf-8", check=False)
+    done = subprocess.run([sys.executable, "-c", start, *options], capture_output=True, text=True, encoding="utf-8", check=False)
     print(done.stdout.replace(str(output), args.name), end="")
+    # in two parts, EXEC SQL is only how one calls the other: there is no Db2 to speak of
+    notes = [line for line in done.stderr.splitlines(True) if not args.in_cobol or not line.startswith("EXEC SQL is experimental")]
+    print("".join(notes), end="", file=sys.stderr)
     if done.returncode == 2 or not (output / "job.py").exists():
         raise MigrationError(f"{args.source.name} is not translated: nothing is registered")
     return re.findall(r"^Proved by Lean: (\S+)$", done.stdout, re.M)
@@ -77,10 +80,11 @@ def _fields(item: Item, at: int = 0) -> list[list[Any]]:
     return found
 
 
-def _files(ready: Ready) -> dict[str, Any]:
+def _files(ready: Ready, unit: mixing.Unit | None) -> dict[str, Any]:
     """What `cobolean-job` says of the files, with the names of their fields. Refuses what cannot go from one side to the other."""
     files = {dd: dict(about) for dd, about in ready.files.items()}
-    for f in ready.program.files.values():
+    programs = [m.outline for m in unit.members.values()] if unit else [ready.program]
+    for f in (f for program in programs for f in program.files.values()):
         about = next((a for a in files.values() if f.get("assign") and a["assign"] == f["assign"][1]), None)
         if not about:
             continue
@@ -121,42 +125,39 @@ def _main_and_driver(shelf: Shelf, ready: Ready, job: Job) -> tuple[Path, str]:
     return source, driver(program, step, shelf.program_id(source, step)) if program.using else ""
 
 
-def _compile(ledger: Ledger, ready: Ready, sources: list[Path], text: str, options: ReadOptions) -> tuple[str, str]:
-    """The original program with those it calls: its folder and its fingerprint. The same sources are compiled once."""
-    read_by_both = [[t.text for t in tokens(s, options)] for s in sources]
-    key = fingerprint([reference.version(), reference.FLAGS, text, read_by_both, [digest(s.read_bytes()) for s in sources]])
-    place = ledger.folder / "cobol" / f"{ready.name}-{key[:12]}"
-    program = place / "program"
-    known = {b["binary"] for e in ledger.of("registered") for b in e["builds"] if b["cobol"] == place.name}
-    if program.exists() and known:
-        if digest(program.read_bytes()) not in known:
-            raise MigrationError(f"{program} was changed after it was registered. Delete {place} and register again")
-        return place.name, digest(program.read_bytes())
-    formats = {free_format(read(s, False)) for s in sources}
-    if len(formats) > 1:
-        raise MigrationError(f"{ready.name}: fixed and free sources in the same program")
-    shutil.rmtree(place, ignore_errors=True)
-    place.mkdir(parents=True)
-    copies = [Path(shutil.copy(s, place / f"{s.stem}.cbl")) for s in sources]
-    if text:
-        (place / "JCLPARM.cbl").write_text(text, encoding="latin-1")
-        copies.insert(0, place / "JCLPARM.cbl")
-    folders = [*dict.fromkeys(s.parent for s in sources), *options.copybooks]
-    reference.compiled(program, [*copies, HERE / "ending.c"], folders, *["-free"] * formats.pop())
-    for about in ready.files.values():
-        if about["org"] == "indexed":
-            reference.make_loader(place, about)
-    return place.name, digest(program.read_bytes())
+def _sql(sources: list[Path], options: ReadOptions, args: argparse.Namespace, translation: Path) -> Precompiled:
+    """What GnuCOBOL compiles instead of EXEC SQL: nothing for a program that has none. Puts beside the translation what it asks."""
+    if not any(uses_sql(s, options) for s in sources):
+        return Precompiled()
+    if args.ibm or args.target == "rust":
+        raise MigrationError("a program with EXEC SQL moves with its COBOL here: neither --ibm nor --target rust")
+    if sys.platform == "win32":
+        raise MigrationError("a program with EXEC SQL moves on Linux and macOS only")
+    done = precompiled(sources, options)
+    done.copybooks["asking.c"] = (mixing.CROSSING / "asking.c").read_text(encoding="ascii")
+    mixing.join(translation, args.target, "asking")
+    return done
 
 
-def _build(ledger: Ledger, job: Job, ready: Ready, shelf: Watched, args: argparse.Namespace, folder: Path, proved: list[str]) -> Entry:
+def _build(ledger: Ledger, job: Job, ready: Ready, shelf: Watched, args: argparse.Namespace, folder: Path, unit: mixing.Unit | None) -> Entry:
     """What is registered of one program: its fingerprint changes with anything that could change a result."""
-    source, text = _main_and_driver(shelf, ready, job)
-    sources = [source, *(f for f in shelf.used if f != source)]
+    if unit:
+        step = next(s for s in job.steps() if s.kind == "cobol" and (s.program, s.parm) == (ready.name, ready.parm))
+        sources, text = unit.sources, mixing.with_parm(unit, step)
+    else:
+        source, text = _main_and_driver(shelf, ready, job)
+        sources = [source, *(f for f in shelf.used if f != source)]
+    sql = _sql(sources, shelf.options, args, folder / "programs" / ready.folder)
     table = json.loads((folder / "programs.json").read_text(encoding="utf-8"))
     row = next(r for r in table if (r["name"], r["parm"]) == (ready.name, ready.parm))
-    name = Path(row["command"][-1]).name
-    place, binary = _compile(ledger, ready, sources, text, shelf.options) if not args.ibm else ("", "")
+    if unit and any(ready.files.get(dd) != about for dd, about in unit.files.items()):
+        raise MigrationError(f"{ready.name}: the files of the part in COBOL were not understood in the same way twice")
+    files = _files(ready, unit)
+    place, binary = compile_once(ledger, ready.name, sources, shelf.options, text, sql.copybooks, sql.sources) if not args.ibm else ("", "")
+    for about in files.values() if place else ():
+        if about["org"] == "indexed":
+            reference.make_loader(ledger.folder / "cobol" / place, about)
+    part, part_binary = mixing.compiled(ledger, unit, text, shelf.options) if unit else ({}, "")
     facts = {
         "program": ready.name,
         "parm": ready.parm,
@@ -168,13 +169,16 @@ def _build(ledger: Ledger, job: Job, ready: Ready, shelf: Watched, args: argpars
         "compiler": "" if args.ibm else reference.version(),
         "sources": {s.name: digest(s.read_bytes()) for s in sources},
         "read": fingerprint([[t.text for t in tokens(s, shelf.options)] for s in sources]),
-        "translation": executed(folder / "programs" / ready.folder, args.target, name),
+        "translation": executed(folder / "programs" / ready.folder, args.target, Path(row["command"][-1]).name),
         "command": row["command"],
-        "files": _files(ready),
-        "proved": ready.name in proved,
+        "files": files,
+        "proved": ready.name in args.proved,
         "cobol": place,
+        **({"part": part} if unit else {}),
+        **({"sql": {"statements": sql.statements, "held": sql.held}} if sql.sources else {}),
     }
-    return {**facts, "id": fingerprint(facts), "binary": binary, "origins": _origins(sources, args.copybooks)}
+    origins = _origins(sources, args.copybooks)
+    return {**facts, "id": fingerprint(facts), "binary": binary, **({"part_binary": part_binary} if unit else {}), "origins": origins}
 
 
 def _gathered(args: argparse.Namespace, work: Path) -> tuple[Job, list[tuple[Ready, Watched]]]:
@@ -216,9 +220,12 @@ def register(ledger: Ledger, args: argparse.Namespace) -> list[Entry]:
     with tempfile.TemporaryDirectory(dir=ledger.folder / "jobs", prefix=".new-") as new:
         folder, work = Path(new, args.name), Path(new, "sources")
         work.mkdir()
-        proved = _translated(args, folder)
-        job, programs = _gathered(args, work)
-        builds = [_build(ledger, job, ready, shelf, args, folder, proved) for ready, shelf in programs]
+        cut, units = mixing.cut(args, work) if args.in_cobol else (args, {})
+        args.proved = _translated(cut, folder)
+        job, programs = _gathered(cut, work)
+        for ready in (r for r, _ in programs if r.name in units):
+            mixing.join(folder / "programs" / ready.folder, args.target, "crossing")
+        builds = [_build(ledger, job, ready, shelf, args, folder, units.get(ready.name)) for ready, shelf in programs]
         _wired(ledger, folder, builds)
         final = ledger.folder / "jobs" / args.name
         if final.exists():

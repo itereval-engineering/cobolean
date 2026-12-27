@@ -163,6 +163,13 @@ class EnvironmentParser(SpecialNamesParser):
         self.same.append((files, self.line))
         self.i -= 1
 
+    def record_key(self, f: dict) -> None:
+        self.opt("KEY")
+        self.opt("IS")
+        f["key"] = self.next().text
+        while self.at("OF", "IN"):  # two fields of this name in the record are refused
+            self.i += 2
+
     def select(self) -> None:
         self.next()
         optional = self.opt("OPTIONAL")
@@ -240,9 +247,7 @@ class EnvironmentParser(SpecialNamesParser):
                 self.i += 1
                 if self.opt("DELIMITER"):
                     raise self.bad("RECORD DELIMITER")
-                self.opt("KEY")
-                self.opt("IS")
-                f["key"] = self.next().text
+                self.record_key(f)
             elif u == "ALTERNATE":
                 self.i += 1
                 self.opt("RECORD")

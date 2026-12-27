@@ -42,7 +42,7 @@ IBM_USAGES = {
 #: D: a Dec; d: a calculated number, an int if all the `d` of the call are literals; f: a file; x: an item; .: anything else.
 LIBRARY = {
     "Control": "bind:x. unbind:x initialize:. reset:x* call_external:. call_unknown:",
-    "Numbers": "div:Dd power:Dd remainder:Dd. fmax:D* fmin:D* floor:D intpart:D fabs:D fmod:Dd frem:Dd sqrt:D draw:.D drawn:D as_picture:Ddd as_picture_rounded:Ddd round_to:Dd. within:Dd whole_within:Ddd is_numeric_field:. moved:..",
+    "Numbers": "div:Dd argument_quotient:Dd. power:Dd remainder:Dd. fmax:D* fmin:D* floor:D intpart:D fabs:D fmod:Dd frem:Dd sqrt:D draw:.D drawn:D as_picture:Ddd as_picture_rounded:Ddd round_to:Dd. within:Dd whole_within:Ddd is_numeric_field:. moved:..",
     "Texts": "compare:.. part:.dd overlay:.dd. upper:. lower:. reverse:. trim:. trim_left:. trim_right:. length:. ord_:. char:D "
     "concatenate:.* is_numeric:. is_alpha:. is_upper:. is_lower:. is_class:.. edit_text:.. text_to_num:... unedit:. unedit_as:... numval:. numval_c:. numval_c_error:. "
     "test_numval:. string_into:.* string_into_part:.dd.* unstring:.* inspect_tally:.* inspect_replace:.* "

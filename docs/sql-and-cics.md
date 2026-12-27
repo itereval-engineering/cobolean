@@ -21,6 +21,8 @@ Each command becomes a call that sends the command and its values, then stores t
 - **Trusted:** the table that says which options of a CICS command are sent, and which ones the answer fills (`cobolean/cics_options.py`). It follows the IBM documentation, but it was not compared with a CICS translator. Every option that names a field is listed as sent, filled, or both (`cobolean/cics_documented.py`, with the pages of IBM). *Both* is for the fields that IBM reads and writes, and for the few whose description leaves a doubt: no answer is lost then. A program that uses an option outside the list is refused. The same holds for SQL: a host variable is sent, filled or both according to the statement (`cobolean/host_variables.py`), and a statement that is not known to do either is refused.
 - **Trusted:** which host variables an SQL statement reads, and which it writes (`cobolean/host_variables.py`). A statement whose variables we cannot sort is refused.
 
+To run a program with `EXEC SQL` beside its original COBOL on the same database, see [Leave COBOL one program at a time](migration.md#when-a-program-uses-a-database).
+
 ## CICS programs that reach each other by CALL
 
 CICS adds `DFHEIBLK` and `DFHCOMMAREA` before the arguments of any program that has `EXEC CICS`. So the `CALL` must give them:

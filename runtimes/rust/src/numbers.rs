@@ -95,6 +95,17 @@ pub fn div(a: impl Into<Dec>, b: impl Into<Dec>) -> Res<Dec> {
     Ok(Dec::from_big(n * ten(scale + t - s) / m, scale)) // BigInt division cuts toward zero
 }
 
+/// A division in the argument of a FUNCTION: 0 by zero. `results`: 1 if `a` is itself the result of an operation, plus 2 if
+/// `b` is; such an operand first loses the zeros that end its decimals.
+pub fn argument_quotient(a: impl Into<Dec>, b: impl Into<Dec>, results: impl Into<Dec>) -> Res<Dec> {
+    let (a, b, results) = (a.into(), b.into(), results.into().big());
+    if b.is_zero() {
+        return Ok(Dec::new(0, 0));
+    }
+    let of = |v: Dec, result: bool| if result { in_argument(v) } else { v };
+    div(of(a, results.bit(0)), of(b, results.bit(1)))
+}
+
 /// REMAINDER of DIVIDE: `a - q * b`, with `q` cut to the decimals of the quotient field.
 pub fn remainder(a: impl Into<Dec>, b: impl Into<Dec>, scale: u32) -> Res<Dec> {
     let (a, b) = (a.into(), b.into());

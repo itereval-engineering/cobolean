@@ -6,8 +6,9 @@ directives than SOURCE FORMAT is not read twice: what they keep or leave out is 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
+from itertools import pairwise
 
 from cobolean.source import Tok, Unsupported
 
@@ -35,9 +36,9 @@ def first_word(s: str) -> str:
     return found[1].upper() if found else ""
 
 
-def useful_lines(text: str, free: bool) -> Iterator[tuple[int, str, bool]]:
-    """(number, its columns that count, whether it continues the line before)"""
-    debugging = not free and re.search(r"^.{6}[ dD].*\bDEBUGGING\s+MODE\b", text, re.I | re.M) is not None
+def useful_lines(text: str, free: bool, debugging: Callable[[], bool]) -> Iterator[tuple[int, str, bool]]:
+    """(number, its columns that count, whether it continues the line before). `debugging`: whether a line with a D in column 7 is compiled,
+    asked when the words of the lines before are known."""
     entry = False
     for n, raw in enumerate(text.split("\n"), 1):
         line = raw.rstrip("\r").expandtabs(8)
@@ -45,7 +46,7 @@ def useful_lines(text: str, free: bool) -> Iterator[tuple[int, str, bool]]:
         if start.startswith(">>") or (start.startswith("$") if free else line[6:7] == "$" or line[7:].lstrip().startswith(">>")):
             raise Unknown
         mark = " " if free else line[6:7]
-        if start.startswith("*>") or free and line[:1] == "*" or mark in ("*", "/", "") or mark in "dD" and not debugging:
+        if start.startswith("*>") or free and line[:1] == "*" or mark in ("*", "/", "") or mark in "dD" and not debugging():
             continue
         body = line if free else line[7:72]
         word = first_word(body)
@@ -61,12 +62,28 @@ class Characters:
     """Cuts the characters into words."""
 
     def __init__(self, text: str, free: bool, comma: bool) -> None:
-        self.lines, self.free = list(useful_lines(text, free)), free
+        self.lines: list[tuple[int, str, bool]] = []  # those reached so far
+        self.source, self.free = useful_lines(text, free, self.compiles), free
+        self.left_out = False  # a debugging line is taken for a comment
         self.point = "," if comma else "."
         self.k, self.i, self.line = 0, 0, ""
         self.found: list[Read] = []
         self.spaced = False
         self.sql: list[str] = []  # the texts of EXEC SQL
+
+    def debugging(self) -> bool:
+        """The clause DEBUGGING MODE is among the words read so far. DEBUGGING is a reserved word: nothing else has these two."""
+        return any(a[:2] == ("DEBUGGING", "word") and b[:2] == ("MODE", "word") for a, b in pairwise(self.found))
+
+    def compiles(self) -> bool:
+        self.left_out |= not (asked := self.debugging())
+        return asked
+
+    def reaches(self, k: int) -> bool:
+        """Whether there is a line `k`. A line is looked at only when those before are read, because their words may change what it is."""
+        while len(self.lines) <= k and (line := next(self.source, None)):
+            self.lines.append(line)
+        return k < len(self.lines)
 
     def rest(self) -> str:
         return self.line[self.i :]
@@ -76,7 +93,7 @@ class Characters:
         self.spaced = False
 
     def next_line(self) -> None:
-        if self.k + 1 >= len(self.lines):
+        if not self.reaches(self.k + 1):
             raise Unknown
         self.k, self.i = self.k + 1, 0
         self.line = self.lines[self.k][1]
@@ -85,7 +102,7 @@ class Characters:
         return self.found[-1][0] if self.found and self.found[-1][1] == "word" else ""
 
     def read(self) -> list[Read]:
-        while self.k < len(self.lines):
+        while self.reaches(self.k):
             if self.i == 0:
                 self.line = self.lines[self.k][1]
             if self.i == 0 and self.lines[self.k][2] and self.found:

@@ -53,14 +53,16 @@ class StringParser(ParserState):
             return it.kind[4] in ZONED
         return not self.ibm or it.kind[0] in ("text", "group") and not it.mask
 
+    def string_part(self, out: list[tuple], ln: int) -> tuple:
+        if number := self.trimmed_with_sign(out):
+            return ("prim", "trim", (self.as_bytes(number, ln, raw=True),))
+        v = self.value()
+        return ("str", v[1]) if v[0] == "fill" else self.as_bytes(self.constant_length(v), ln, raw=True)
+
     def s_string(self, out: list[tuple], ln: int) -> None:
         parts, group = [], []
         while not self.at("INTO"):
-            v = self.value()
-            if v[0] == "fill":
-                group.append(("str", v[1]))
-            else:
-                group.append(self.as_bytes(self.constant_length(v), ln, raw=True))
+            group.append(self.string_part(out, ln))
             if self.at("DELIMITED") or self.at("INTO"):
                 d = ("none",)
                 if self.opt("DELIMITED"):

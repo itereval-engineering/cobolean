@@ -14,6 +14,7 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 |---|---|---|
 | `DISPLAY` numbers, signed or not, `SIGN LEADING` or `TRAILING`, `SEPARATE` | yes | yes |
 | A number with `SIGN SEPARATE` that `REDEFINES` an item of level 01 or 77. GnuCOBOL sets it to zero at the start | yes | yes |
+| A field without `PICTURE` under a group, with a text as `VALUE` | yes | **no** |
 | `COMP`, `COMP-3`, `COMP-5`, `BINARY`, `PACKED-DECIMAL` | yes | yes |
 | Edited numbers (`Z`, `*`, `$`, `+`, `-`, `CR`, `DB`, `,`, `/`, `B`) | yes | yes |
 | Groups, `REDEFINES` no longer than its target (at level 01, it can be longer), level 88, level 77 | yes | yes |
@@ -35,7 +36,16 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | Numbers of 19 to 31 digits, `DISPLAY` or `COMP-3`. IBM: read with `ARITH(EXTEND)` | yes | yes |
 | `LOCAL-STORAGE SECTION` | yes | yes |
 | `SCREEN SECTION` ([experimental](full-screens.md)) | yes | **no** |
-| `REPORT SECTION` (Report Writer) | **no** | **no** |
+| `REPORT SECTION` ([Report Writer](#report-writer)) | yes | **no** |
+
+## Report Writer
+
+A program with a `REPORT SECTION` is first rewritten without it: `INITIATE`, `GENERATE` and `TERMINATE` become paragraphs of ordinary COBOL, which count the lines, keep the controls and add the totals. The translation and the proof start from that program. **The rewriting itself is not proved.** The places of the lines in the pages are those of GnuCOBOL 3.1.2, found by comparing thousands of random reports with `checks/reports.py`. They are not always what the COBOL standard says.
+
+- **Supported:** all the types of group but `CONTROL HEADING FINAL`, `CONTROL` with several fields and `FINAL`, the `PAGE` clause, `LINE` and `COLUMN` with a number or `PLUS`, `SOURCE`, `VALUE`, `SUM`, `GROUP INDICATE`, `BLANK WHEN ZERO`, `NEXT GROUP PLUS` in a `CONTROL FOOTING`, `LINE-COUNTER` and `PAGE-COUNTER`.
+- **Refused:** a report without `PAGE LIMIT` or `FIRST DETAIL`, a body group at a line number, `NEXT PAGE`, `USE BEFORE REPORTING`, `SUM ... UPON` and `RESET`, `CODE`, `OCCURS`, `GENERATE` of the report itself, items that overlap, several control headings, and the places where the layout of GnuCOBOL depends on more than the report says, such as `NEXT GROUP` before a `DETAIL` of several lines.
+- When a control footing with `NEXT GROUP` ends on the line of `LAST DETAIL`, the program stops.
+- When the `SOURCE` of a number does not hold digits, the program stops. GnuCOBOL prints other digits in their place.
 
 ## Statements
 
@@ -52,6 +62,7 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | Power of a number with decimals and a variable exponent (`(1 + RATE) ** N`) | yes | **no** |
 | Exponent of `0.25`, `0.5`, `1.5`... (IBM: stops when the rounded result is not sure) | **no** | yes |
 | Division inside a condition | yes | **no** |
+| Division in the argument of a function, without `ON SIZE ERROR` in the same statement | yes | **no** |
 | `IF`, `EVALUATE` (with `ALSO`, `THRU`, `TRUE`), abbreviated conditions, class conditions | yes | yes |
 | `PERFORM` (`TIMES` with a counter that fits in a signed 64-bit number, `UNTIL`, `VARYING ... AFTER`, `THRU`, inline) | yes | yes |
 | `GO TO`, `GO TO ... DEPENDING ON`, `EXIT PARAGRAPH`, `EXIT PERFORM`, `NEXT SENTENCE` | yes | yes |
@@ -81,6 +92,8 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | `MOD`, `REM`, `ABS`, `INTEGER`, `INTEGER-PART`, `MAX`, `MIN` of numbers | yes | yes |
 | `INTEGER-OF-DATE`, `DATE-OF-INTEGER` | yes | yes |
 | `INTEGER-OF-DAY` | yes | yes |
+| `TRIM` of a number in `DISPLAY`, `MOVE` or `STRING`; of a binary or packed number, in `DISPLAY` only, and the program stops if its first or last byte is a space | yes | **no** |
+| `CONCATENATE` of whole numbers, and of other numbers outside IBM mode | yes | yes |
 | `SQRT` (IBM: stops when the rounded result is not sure) | yes | yes |
 | Functions of whole numbers inside a larger expression | yes | yes |
 | `NUMVAL`, `NUMVAL-C` inside a larger expression (IBM: stops when the rounded result is not sure) | yes | yes |

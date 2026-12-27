@@ -105,7 +105,7 @@ The wrong one calls an `ENTRY` of another program of the same file. The figures 
 
 ### On the programs that helped to develop Cobolean
 
-Measured on 25 December 2026 on this version, with programs from public GitHub repositories and GnuCOBOL 3.1.2 as the reference:
+Measured on 25 December 2026 on the previous version, which translated a little less, with programs from public GitHub repositories and GnuCOBOL 3.1.2 as the reference:
 
 | | Programs tried | Translated to Python | Of these, proved by Lean | First version |
 |---|---|---|---|---|
@@ -122,6 +122,7 @@ The 3,835 programs of the GnuCOBOL mode were run in Python and in COBOL, with th
 | Different: the program shows the date of its compilation (4) or its process number (2) | 6 |
 | **Wrong result** | **0** |
 
+- Two mistakes of that version were found later, and are corrected here. In fixed format, the words `DEBUGGING MODE` anywhere, even in a text between quotes, made the lines with a `D` in column 7 run, and the proof held. And `DISPLAY FUNCTION TRIM(N)` of a `COMP` or `COMP-3` number whose first or last byte is a space, such as 32 in a `PIC 9(5) COMP`, showed another number than GnuCOBOL. The program now stops with exit code 77.
 - The other programs were refused, with the reason, or are not valid COBOL for the compiler that we compare with.
 - This shows that Cobolean is consistent, not how much of your code it will accept, nor how often a new program is right. Try `cobolean FOLDER --survey table.csv` on your own code.
 - The 1,400 programs of the measure above have since been used to improve Cobolean, so they no longer say anything about new code. With random lines, 602 of the 818 that can be compared now give the same result, and none is wrong. With lines that follow the `PICTURE`, it is 666 of 854.

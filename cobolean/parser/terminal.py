@@ -174,7 +174,7 @@ class TerminalParser(ParserState):
 
     def screen_display(self, out: list[tuple], ln: int) -> bool:
         """DISPLAY with a position, an attribute or UPON CRT. False, and nothing read, for another DISPLAY."""
-        save, c, words = self.i, Command(), []
+        save, c, words, checks = self.i, Command(), [], []
         corner, some, x = self.corner(c, ln), False, Clauses()
         some, known = bool(corner), True
         while (t := self.peek()) is not None and t.kind != "dot":
@@ -190,7 +190,7 @@ class TerminalParser(ParserState):
             elif self.is_clause():
                 raise Unsupported("syntax", ln)
             else:
-                v = self.trimmed_number() or self.value()
+                v = self.trimmed_number(checks) or self.value()
             shown = self.raw(v, ln)
             given = self.clauses(x, c, ln)
             some, known = some or given, known and shown is not None
@@ -206,7 +206,7 @@ class TerminalParser(ParserState):
             words[-1] += " " + " ".join(corner)
         self.uses_terminal(ln)
         _, after = self.overflow("END-DISPLAY", ("EXCEPTION",))
-        out.append(c.effect("SCREEN DISPLAY " + "; ".join(words)))
+        out += [*checks, c.effect("SCREEN DISPLAY " + "; ".join(words))]
         out += after or []
         return True
 

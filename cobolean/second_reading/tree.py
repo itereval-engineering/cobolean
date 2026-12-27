@@ -11,7 +11,7 @@ from fractions import Fraction
 
 from cobolean.parser.model import Item
 from cobolean.parser.trees import mark_of
-from cobolean.second_reading.operands import ANY, Names, combine, negated
+from cobolean.second_reading.operands import ANY, Names, combine, in_argument, negated
 
 #: function of the runtime library -> the COBOL function it stands for
 FUNCTIONS = {
@@ -50,6 +50,8 @@ TRANSPARENT = {
 }
 #: a native field keeps its value modulo one of these
 WRAPS = [("number", 2**bits) for bits in (8, 16, 32, 64)]
+#: what the first reading may say of the decimals of a division inside the argument of a function
+PRECISIONS = [("num", n, 0) for n in range(4)]
 TESTS = {"is_numeric": "NUMERIC", "is_numeric_field": "NUMERIC", "is_alpha": "ALPHABETIC", "is_upper": "ALPHABETIC-UPPER", "is_lower": "ALPHABETIC-LOWER"}
 #: (kind of the statement, rank of a part that holds statements) -> the phrase of that part
 ON = {("effif", 4), ("try", 5), ("callref", 6)}
@@ -153,6 +155,8 @@ class Tree:
             return ("call", "RANDOM")
         if name == "quotient":
             return combine("div", given[0], given[1])
+        if name == "argument_quotient" and arguments[2] in PRECISIONS:
+            return in_argument(combine("div", given[0], given[1]))
         if name == "length" and given[0][0] == "part":  # of a part of an item of ANY LENGTH
             return given[0][3]
         if name == "part":

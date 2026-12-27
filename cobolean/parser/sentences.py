@@ -79,6 +79,7 @@ class SentenceParser(ParserState):
         if f is None:
             raise Unsupported("statement " + t.text, t.line)
         first, known = len(out), set(self.p.rules)
+        self.by_zero = False
         f(out, t.line)
         out[first:] = [marked(s, t) for s in out[first:]]
         if self.ibm:

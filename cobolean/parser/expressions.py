@@ -8,20 +8,12 @@ from datetime import datetime, timezone
 from cobolean.ibm_functions import check_mod
 from cobolean.parser.constants import FUNCTION_SCALE, computed_like_fields, past_64_bits
 from cobolean.parser.model import FIG, ZONED
+from cobolean.parser.quotients import divided, may_be_by_zero
 from cobolean.parser.state import ParserState, like_compute, outside_compute
 from cobolean.parser.trees import above_zero, largest, literal, made_of, numlit, subterms
 from cobolean.source import Unsupported
 
 START = datetime.now().astimezone()  # the same for all the WHEN-COMPILED of a translation
-
-
-def ends(divisor: tuple) -> bool:
-    """A division by this constant has few decimals: GnuCOBOL keeps them all."""
-    n = divisor[1] if divisor[0] == "num" else 0
-    for p in (2, 5):
-        while n and n % p == 0:
-            n //= p
-    return abs(n) == 1 and abs(divisor[1]) <= 2**24
 
 
 def translation_time() -> str:
@@ -208,22 +200,26 @@ class ExpressionParser(ParserState):
 
     @like_compute
     def number_argument(self, ln: int, name: str = "") -> tuple:
-        """An arithmetic expression, argument of a function. GnuCOBOL computes a division there in its own way: by zero it
-        gives 0, and its decimals depend on those of the operands without their last zeros."""
+        """An arithmetic expression, argument of a function."""
         e = self.inside(True)
         if not self.ibm:
-            for x in subterms(e):
-                if (
-                    x[0] == "div"
-                    and not ends(x[2])
-                    and (x[2][0] != "num" or not x[2][1] or any(y[0] in ("mul", "div", "pow") for z in x[1:] for y in subterms(z)))
-                ):
-                    raise Unsupported("division in the argument of a function", ln)
+            e = divided(e, ln)
+            self.by_zero |= any(map(may_be_by_zero, subterms(e)))
             if name == "CHAR" and e[0] != "num" and largest(e, lambda x: self.by_name()[x].kind) > 2**32:
                 return ("prim", "within", (e, ("num", 9, 0)))  # GnuCOBOL drops the bits above 32: the program stops before
         return e
 
     @outside_compute
+    def text_argument(self, ln: int, name: str) -> tuple:
+        v = self.value()
+        if v[0] == "fill" and v[1] != " " and not self.ibm:  # still a figurative constant in GnuCOBOL
+            raise Unsupported("FUNCTION of a figurative constant", ln)
+        if self.FUNCS[name][0] == "concatenate" and not self.ibm:
+            return self.as_bytes(v, ln, raw=True)
+        if v[0] == "ref" and self.is_num(v[1]) and (v[1][0].kind[2] or v[1][0].kind[3] or v[1][0].kind[4] != "disp"):
+            raise Unsupported("FUNCTION " + name + " of a number", ln)  # the result is still a number, with its sign
+        return self.as_text(v, ln)
+
     def function(self) -> tuple[tuple, str]:
         ln = self.line
         before = self.t[self.i - 1].text
@@ -257,12 +253,7 @@ class ExpressionParser(ParserState):
                     fn = "trim_left" if self.next().text == "LEADING" else "trim_right"
                     continue
                 if ty == "text" and name != "CHAR" or name in ("NUMVAL", "NUMVAL-C", "ORD", "TEST-NUMVAL", "TEST-NUMVAL-C", "STORED-CHAR-LENGTH"):
-                    v = self.value()
-                    if v[0] == "fill" and v[1] != " " and not self.ibm:  # still a figurative constant in GnuCOBOL
-                        raise Unsupported("FUNCTION of a figurative constant", ln)
-                    if v[0] == "ref" and self.is_num(v[1]) and (v[1][0].kind[2] or v[1][0].kind[3] or v[1][0].kind[4] != "disp"):
-                        raise Unsupported("FUNCTION " + name + " of a number", ln)  # the result is still a number, with its sign
-                    args.append(self.as_text(v, ln))
+                    args.append(self.text_argument(ln, name))
                 else:
                     args.append(self.number_argument(ln, name))
             self.next()

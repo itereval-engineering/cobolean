@@ -32,7 +32,8 @@ class MoveParser(ParserState):
             self.corr(out, a, b, ln)
             return
         self.draws = []
-        v = self.value()
+        number = self.trimmed_with_sign(out)
+        v = ("text", ("prim", "trim", (self.as_text(number, ln),))) if number else self.value()
         drawn, self.draws = self.draws, None
         out += drawn
         self.need("TO")
@@ -58,6 +59,35 @@ class MoveParser(ParserState):
                 for it, _, rm in targets:
                     if rm is None and not self.ibm:
                         self.present_size(it, ln, receiving=True)
+
+    def trimmed_number(self, out: list[tuple] | None = None) -> tuple | None:
+        """FUNCTION TRIM of a number: GnuCOBOL still shows it as the number. In a binary or packed one it takes away the bytes
+        that are spaces, and shows another number: with `out` the program stops there, without it this is refused."""
+        save = self.i
+        named = self.up(1) == "TRIM" if self.at("FUNCTION") else self.at("TRIM") and self.bare_function()
+        if named and self.up(1 + self.at("FUNCTION")) == "(" and not self.ibm:
+            self.i += 2 + self.at("FUNCTION")
+            if self.is_data():
+                v = self.value()
+                self.opt("LEADING", "TRAILING")
+                number = v[0] == "ref" and self.is_num(v[1])
+                zoned = number and v[1][0].kind[4] in ZONED
+                if number and (zoned or out is not None) and self.opt(")") and not self.at("("):
+                    if out is not None and not zoned:
+                        last = ("prim", "part", (("prim", "trim", (self.load(v[1], "text"),)), ("num", v[1][0].size, 0), ("num", 1, 0)))
+                        out.append(("if", ("cmp", "eq", ("prim", "length", (last,)), ("num", 0, 0)), [], []))
+                    return v
+        self.i = save
+        return None
+
+    def trimmed_with_sign(self, out: list[tuple]) -> tuple | None:
+        """The number in FUNCTION TRIM, if it has a sign or decimals: the result still has them."""
+        save = self.i
+        v = self.trimmed_number()
+        if v is None or not any(v[1][0].kind[2:4]):
+            self.i = save
+            return None
+        return self.digits_only(out, v)
 
     def digits_only(self, out: list[tuple], number: tuple | None) -> tuple | None:
         """The program stops if this number has bytes that are not digits: GnuCOBOL does not copy them as they are."""
@@ -102,7 +132,12 @@ class MoveParser(ParserState):
             v = self.constant_length(v)
         if v[0] == "text" and not self.ibm and (k in ("num", "edited") or it.mask):
             # the result of the function keeps the class of its argument
-            if made_of(v[1], "digits") or made_of(v[1], "text", lambda n: self.by_name()[n].kind[0] in ("group", "edited")):
+            kinds = [self.by_name()[x[2]].kind for x in all_loads(v[1]) if x[1] == "digits"]
+            if (
+                made_of(v[1], "digits")
+                and (v[1][1] not in ("reverse", "trim") or any(x[2] or x[3] for x in kinds))
+                or made_of(v[1], "text", lambda n: self.by_name()[n].kind[0] in ("group", "edited"))
+            ):
                 raise Unsupported("MOVE of a FUNCTION of a number, a group or an edited field to a number or an edited field", ln)
         if from_group and k == "textj":
             if self.ibm and (v[1][0].size != it.size or self.present_size(v[1][0], ln)[0] != "num"):

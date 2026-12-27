@@ -142,6 +142,7 @@ public final class NumbersRun {
             case "id" -> a[0];
             case "add" -> a[0].plus(a[1]); case "sub" -> a[0].minus(a[1]); case "mul" -> a[0].times(a[1]); case "neg" -> a[0].negate();
             case "div" -> Numbers.div(a[0], a[1]); case "power" -> Numbers.power(a[0], a[1]);
+            case "argument_quotient" -> Numbers.argumentQuotient(a[0], a[1], a[2].toIndex());
             case "quotient" -> Ibm.quotient(a[0], a[1], a[2].toIndex()); case "cut" -> Ibm.cut(a[0], a[1].toIndex(), a[2].toIndex());
             case "whole_within" -> Numbers.wholeWithin(a[0], a[1].toIndex(), a[2].toIndex());
             case "remainder" -> Numbers.remainder(a[0], a[1], a[2].toIndex());

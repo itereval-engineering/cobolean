@@ -54,11 +54,12 @@ GnuCOBOL keeps indexed files on disk, the translations keep them in memory: thes
 python3 examples/bank/migrate.py
 ```
 
-A bank does not change everything in one night. This command moves the four programs of the night from COBOL to Python [one after the other](../../docs/migration.md), with CardDemo's own JCL. It takes about a minute, and needs neither Java nor Rust. Measured on 25 December 2026:
+A bank does not change everything in one night. This command moves the four programs of the night from COBOL to Python [one after the other](../../docs/migration.md), with CardDemo's own JCL. It takes about a minute, and needs neither Java nor Rust. Measured on 26 December 2026:
 
 - Three nights with both: the COBOL is kept, and the four translations are identical to it.
 - Then one program more moves each night. The files stay those of a night in COBOL alone.
 - All 16 mixtures of COBOL and Python give the same files.
+- The statement program is also [cut in two](../../docs/migration.md#when-a-part-of-a-program-stays-in-cobol): `CBSTM03A` in Python calls `CBSTM03B` in COBOL, then the opposite. Same files.
 
 It also makes faults on purpose:
 
@@ -66,6 +67,7 @@ It also makes faults on purpose:
 |---|---|---|
 | A translation changed after its proof | its fingerprint: it is not run | none |
 | A quotient rounded instead of cut, in the library, which Lean does not read | the first night with both: 28 accounts of 50 differ | none, the COBOL is kept |
+| An argument damaged between the two parts of a program | the first night with both | none, the COBOL is kept |
 | Letters in an amount, after the move | the translation stops, the COBOL does the night again on the same files | none |
 | The same rounding, but only for large amounts | **nothing on the night itself**: three identical nights had not shown it. The check of the next morning finds it | one wrong interest was written |
 

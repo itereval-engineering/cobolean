@@ -41,6 +41,10 @@ class FileParser(ParserState):
                 f["keys"].append(c[0])
         return f
 
+    def alone(self) -> bool:
+        """No other program can share an EXTERNAL file of this one."""
+        return not (self.ibm or self.prefix or any(t.kind == "word" and t.text in ("CALL", "CHAIN", "LINKAGE") for t in self.t))
+
     def used(self, f: dict[str, Any]) -> None:
         f["used"] = True
         f["name"] = f["name"] or self.pyname(f["cob"], self.names)
@@ -175,7 +179,7 @@ class FileParser(ParserState):
             return self.read_relative(out, f, way, first)
         F = ("str", f["name"])
         if f["org"] == "indexed" and not way and f["access"] == "dynamic" and self.end_ahead():
-            way = "NEXT"  # READ ... AT END reads the next record; with KEY, which GnuCOBOL then ignores, it is refused
+            way = "NEXT"  # READ ... AT END reads the next record
         if f["org"] == "indexed" and not way and f["access"] != "sequential":
             c = [i for i, x in enumerate([*f["keys"], None if self.ibm else key]) if x is key or key is None]  # GnuCOBOL finds no record for another field
             if not c or f.get("disk"):
@@ -183,7 +187,7 @@ class FileParser(ParserState):
             k = c[0]
             self.handled("END-READ", out, f, "read_key", [F, ("num", k, 0)], "INVALID", first)
             return
-        if key is not None:
+        if key is not None and (self.ibm or f["org"] != "indexed"):  # GnuCOBOL ignores it when it reads the next record
             raise Unsupported("READ KEY", ln)
         if way == "PREVIOUS":
             if f["org"] != "indexed":

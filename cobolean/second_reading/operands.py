@@ -2,7 +2,7 @@
 
 ("number", v)  ("text", s)  ("fill", s)      literals, and a figurative constant or ALL
 ("field", key, subscripts, part)             `key`: the place of its entry, or the name of an index or a register
-("add" "sub" "mul" "div" "pow", a, b)  ("neg", a)  ("call", name, *arguments)
+("add" "sub" "mul" "div" "pow", a, b)  ("quotient", a, b): "div" in the argument of a function  ("neg", a)  ("call", name, *arguments)
 ("any",)                                     a value that the second reading does not compute"""
 
 from __future__ import annotations
@@ -48,6 +48,11 @@ def combine(op: str, a: tuple, b: tuple) -> tuple:
     return (op, a, b)
 
 
+def in_argument(a: tuple) -> tuple:
+    """GnuCOBOL gives 0 for a division by zero in the argument of a function, and an error elsewhere: they differ, but by a constant."""
+    return ("quotient", *a[1:]) if a[0] == "div" and (a[2][0] != "number" or not a[2][1]) else a
+
+
 def negated(a: tuple) -> tuple:
     return ("number", -a[1]) if a[0] == "number" else ("neg", a)
 
@@ -69,6 +74,7 @@ class Names:
         """`outside`: names that CICS or SQL declare, which only the first reading sees."""
         self.data, self.intrinsic, self.outside = data, intrinsic, outside
         self.indexes = {x for f in data.fields for x in f.indexes}
+        self.ibm = False
         self.program = ""  # its name, as the source writes it
         self.declared = {f.name for f in data.fields if f.name != "FILLER"}
 
@@ -93,6 +99,7 @@ class Operands:
 
     def __init__(self, cursor: Cursor, names: Names) -> None:
         self.c, self.names = cursor, names
+        self.arguments = 0  # the functions whose arguments are being read
 
     # -- fields ----------------------------------------------------------------------------------
     def reference(self) -> tuple[Field | str, tuple, tuple | None]:
@@ -150,6 +157,7 @@ class Operands:
                 break
             self.c.i += 1
             a = combine(op[1], a, self.expression(op[0] + 1, listed))
+            a = in_argument(a) if self.arguments and not self.names.ibm else a
         return a
 
     def operand(self) -> tuple:
@@ -210,12 +218,14 @@ class Operands:
         arguments: list[tuple] = []
         if name not in ALONE or name == "RANDOM":
             if c.skip("("):
+                self.arguments += 1
                 while c.see() != ")":
                     if name == "TRIM" and c.see() in ("LEADING", "TRAILING"):
                         name = f"TRIM {c.take().text}"
                         continue
                     arguments.append(self.expression(listed=True))
                 c.expect(")")
+                self.arguments -= 1
         if name in ("LENGTH", "BYTE-LENGTH"):
             return self.length(arguments[0])
         if name == "MODULE-ID":

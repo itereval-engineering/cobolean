@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from cobolean.migration.comparison import Outcome, differences
+from cobolean.migration.desk import Asked, Desk
 from cobolean.migration.ledger import BOTH, Entry, Ledger, MigrationError, fingerprint
 from cobolean.migration.reference import MARK
-from cobolean.migration.rules import DIFFERENT, SAME, UNCHECKED, verdict
+from cobolean.migration.rules import DIFFERENT, SAME, UNCHECKED, repeatable, verdict
 from cobolean.migration.running import Given
 from cobolean.migration.working import WRITES, back, by_cobol, by_translation, summary, written
 
@@ -22,14 +24,25 @@ def _kept(ledger: Ledger, told: Mapping[str, Any]) -> Outcome:
 def given_to(ledger: Ledger, run: Entry) -> Given:
     """What the run received."""
     files = {dd: None if c is None else ledger.kept(c[0]) for dd, c in run["given"].items()}
-    return Given(files, ledger.kept(run["typed"]), run["clock"])
+    return Given(files, ledger.kept(run["typed"]), run["clock"], tape=_tape(ledger, run))
+
+
+def _tape(ledger: Ledger, run: Entry) -> list[Asked] | None:
+    return json.loads(ledger.kept(run["sql"])) if "sql" in run else None
+
+
+def _answered(build: Entry, given: Given) -> Given:
+    """The database is not asked again: the answers are those of that night."""
+    given.desk = None if given.tape is None else Desk(build, given.tape)
+    return given
 
 
 def check(ledger: Ledger, run: Entry) -> list[dict[str, Any]]:
     """Run the COBOL on what the translation received that night, at the same time. A difference sends the program back to COBOL."""
     build = ledger.past_build(run["build"])
-    old = by_cobol(ledger, build, given_to(ledger, run))
-    found = differences(old, _kept(ledger, run["translated"]), build["files"])
+    old, new = by_cobol(ledger, build, _answered(build, given_to(ledger, run))), _kept(ledger, run["translated"])
+    new.sql = _tape(ledger, run)
+    found = differences(old, new, build["files"])
     ledger.add("checked", run=run["run"], program=run["program"], cobol=summary(ledger, old), differences=found, verdict=DIFFERENT if found else SAME)
     if found:
         back(ledger, run["program"], f"run {run['run']}, checked later: {found[0]['where']}")
@@ -44,7 +57,7 @@ def unchecked(ledger: Ledger) -> list[Entry]:
 def recorded(ledger: Ledger, build: Entry) -> list[Entry]:
     """One run for each different data that the program ever received, which its present registration has not seen."""
     seen = {r["entry"] for r in ledger.of("run", build=build["id"])}
-    past = [r for r in ledger.of("run", program=build["program"], job=build["job"]) if r["entry"] not in seen]
+    past = [r for r in ledger.of("run", program=build["program"], job=build["job"]) if r["entry"] not in seen and repeatable(ledger, build, r)]
     return list({r["entry"]: r for r in past}.values())
 
 
@@ -61,7 +74,10 @@ def replay(ledger: Ledger, build: Entry, run: Entry) -> Entry:
         cobol.screen = cobol.screen if run["screen_compared"] else new.screen
         more |= {k: run[k] for k in ("source", "ignored", "screen_compared", "entry")}
         return written(ledger, build, given, BOTH, cobol, new, **more)
-    return written(ledger, build, given, BOTH, by_cobol(ledger, build, given), by_translation(ledger, build, given), **more)
+    cobol = by_cobol(ledger, build, _answered(build, given))
+    if given.desk and given.desk.apart:
+        raise MigrationError(f"{build['program']} no longer sends the SQL of run {run['run']}: it can only be compared with a database")
+    return written(ledger, build, given, BOTH, cobol, by_translation(ledger, build, _answered(build, given)), **more)
 
 
 def after(ledger: Ledger, run: Entry) -> list[Entry]:
@@ -89,6 +105,8 @@ def record(ledger: Ledger, build: Entry, before: Path, after: Path, told: Mappin
 
     `told`: code, screen, typed, clock, source and ignored. The columns ignored are written in the journal."""
     files = build["files"]
+    if "sql" in build:
+        raise MigrationError(f"{build['program']} uses SQL: files alone do not say what its database answered")
     if unknown := sorted({p.name for folder in (before, after) for p in folder.iterdir()} - files.keys()):
         raise MigrationError(f"{', '.join(unknown)}: a file has the name of its DD statement, one of {', '.join(files)}")
     if bad := next((dd for dd in told["ignored"] if dd not in files or files[dd].get("recfm") != "F"), ""):

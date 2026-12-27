@@ -20,6 +20,7 @@ class Outcome:
     files: dict[str, bytes | None] = field(default_factory=dict)  # DD name -> content, None when there is no file
     others: list[str] = field(default_factory=list)  # files that no DD statement names
     seconds: float = 0.0
+    sql: list[Any] | None = None  # the SQL statements, with their values and their answers: see desk.py
 
     @property
     def ended(self) -> bool:
@@ -83,13 +84,31 @@ def difference(name: str, expected: bytes | None, got: bytes | None, about: Mapp
     return _found(name, text, f"{a or 'the end'} in COBOL, {b or 'the end'} in the translation")
 
 
+def _sql(cobol: Outcome, translated: Outcome) -> list[dict[str, str]]:
+    """The first statement that differs. After it, the two programs no longer receive the same answers."""
+    if cobol.sql is None or translated.sql is None:
+        return []
+    ours, theirs = ([a[:2] for a in side.sql or []] for side in (cobol, translated))
+    n = next((k for k, (a, b) in enumerate(zip(ours, theirs, strict=False)) if a != b), min(len(ours), len(theirs)))
+    if n == len(ours) == len(theirs):
+        return []
+    a, b = (side[n] if n < len(side) else None for side in (ours, theirs))
+    if a and b and a[0] == b[0]:
+        k = next(k for k, (x, y) in enumerate(zip(a[1], b[1], strict=True)) if x != y)
+        values = " in COBOL, ".join(shown(x[1][k].encode("latin-1")) for x in (a, b)) + " in the translation"
+        return [_found("SQL", f"SQL statement {n + 1}, value {k + 1} of {a[0][4:60]}", values)]
+    said = " in COBOL, ".join(x[0][4:60] if x else "none" for x in (a, b)) + " in the translation"
+    return [_found("SQL", f"SQL statement {n + 1}: {said}")]
+
+
 def differences(
     cobol: Outcome, translated: Outcome, files: Mapping[str, Any], ignored: Mapping[str, Sequence[tuple[int, int]]] | None = None
 ) -> list[dict[str, str]]:
     """Empty when nothing differs. A translation that gave no answer is a difference like another."""
+    asked = _sql(cobol, translated)
     if translated.ending == STOPPED:
-        return [_found("ending", f"the translation gave no answer, COBOL ended with {cobol.ending}", translated.error.strip()[-300:])]
-    found: list[dict[str, str] | None] = []
+        return [*asked, _found("ending", f"the translation gave no answer, COBOL ended with {cobol.ending}", translated.error.strip()[-300:])]
+    found: list[dict[str, str] | None] = [*asked]
     if cobol.ending != translated.ending:
         found.append(_found("ending", f"ending: {cobol.ending} in COBOL, {translated.ending} in the translation"))
     found.append(difference("screen", cobol.screen, translated.screen, {}))

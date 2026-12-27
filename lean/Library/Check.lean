@@ -4,6 +4,7 @@ import Library.Field
 
 #print axioms Library.div_same
 #print axioms Library.div_shortcut
+#print axioms Library.argument_quotient_same
 #print axioms Library.quotient_same
 #print axioms Library.remainder_same
 #print axioms Library.cut_same

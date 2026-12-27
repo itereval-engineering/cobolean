@@ -24,6 +24,7 @@ TAB = N + "\n01 TB.\n05 E PIC 9(3) OCCURS 5 INDEXED BY I."
 KEYED = N + "\n01 TB.\n05 E OCCURS 5 ASCENDING KEY IS EK INDEXED BY I.\n10 EK PIC 9(3)."
 SORT = "SELECT F ASSIGN TO 'F.DAT'.\nSELECT G ASSIGN TO 'G.DAT'.\nSELECT S ASSIGN TO 'S.TMP'."
 SFD = "FD F.\n01 R PIC X(10).\nFD G.\n01 Q PIC X(10).\nSD S.\n01 SR.\n05 SK PIC X(4).\n05 FILLER PIC X(6)."
+REPORT = "REPORT SECTION.\nRD R1 PAGE 20 FIRST DETAIL 2.\n01 G1 TYPE DETAIL LINE PLUS 1.\n02 COLUMN 1 VALUE 'A'."
 SQLCA = "EXEC SQL INCLUDE SQLCA END-EXEC.\n01 H PIC S9(9) COMP."
 TWO = """CALL 'INNER' USING N.
 STOP RUN.
@@ -65,6 +66,7 @@ C = [
         "01 A PIC S9(5)V99.\n01 B PIC S9(3) SIGN LEADING SEPARATE.",
         "MOVE -1.5 TO A. MOVE A TO B. DISPLAY A B.",
     ),
+    ("Data", "A field without `PICTURE` under a group, with a text as `VALUE`", "yn", "01 G.\n05 A VALUE 'ABC'.\n05 VALUE ' - '.", "DISPLAY G."),
     (
         "Data",
         "`COMP`, `COMP-3`, `COMP-5`, `BINARY`, `PACKED-DECIMAL`",
@@ -123,11 +125,19 @@ C = [
         "MOVE -12 TO B. DISPLAY A.",
     ),
     ("Data", "`PICTURE` with `P`, `USAGE DISPLAY`", "yn", "01 A PIC 99PP.", "MOVE 100 TO A."),
-    ("Data", "Alphanumeric edited `PICTURE` (`XXBXX`)", "yn", "01 A PIC XXBXX.", "MOVE 'ABCD' TO A."),
-    ("Data", "Numbers of 19 to 31 digits, `DISPLAY` or `COMP-3`", "yn", "01 A PIC 9(25).", "MOVE 1 TO A."),
+    ("Data", "Alphanumeric edited `PICTURE` (`XXBXX`)", "yy", "01 A PIC XXBXX.", "MOVE 'ABCD' TO A."),
+    ("Data", "Numbers of 19 to 31 digits, `DISPLAY` or `COMP-3`", "yy", "01 A PIC 9(25).", "MOVE 1 TO A."),
     ("Data", "`LOCAL-STORAGE SECTION`", "yy", "LOCAL-STORAGE SECTION.\n01 A PIC 9.", "MOVE 1 TO A."),
     ("Data", "`SCREEN SECTION` ([experimental](full-screens.md))", "yn", "SCREEN SECTION.\n01 S.\n05 LINE 1 COLUMN 1 VALUE 'X'.", "DISPLAY S."),
-    ("Data", "`REPORT SECTION` (Report Writer)", "nn", "REPORT SECTION.\nRD R1.", "DISPLAY 'X'."),
+    (
+        "Data",
+        "`REPORT SECTION` ([Report Writer](#report-writer))",
+        "yn",
+        REPORT,
+        "OPEN OUTPUT F INITIATE R1 GENERATE G1 TERMINATE R1 CLOSE F.",
+        LINE,
+        "FD F REPORT R1.",
+    ),
     (
         "Statements",
         "`MOVE`, `MOVE CORRESPONDING`, reference modification",
@@ -143,18 +153,25 @@ C = [
         "ADD 1 TO N. SUBTRACT 1 FROM N. MULTIPLY 2 BY N. DIVIDE N BY M GIVING N REMAINDER M. COMPUTE N ROUNDED = N * 1.5 ON SIZE ERROR DISPLAY 'E' END-COMPUTE.",
     ),
     ("Statements", "A calculation with several results that share bytes with what it reads", "nn", N + "\n01 R REDEFINES N PIC 9(4).", "COMPUTE R M = N + 1."),
-    ("Statements", "`ON SIZE ERROR` with several receiving fields", "yn", N, "ADD 1 TO N M ON SIZE ERROR DISPLAY 'E' END-ADD."),
+    ("Statements", "`ON SIZE ERROR` with several receiving fields", "yy", N, "ADD 1 TO N M ON SIZE ERROR DISPLAY 'E' END-ADD."),
     (
         "Statements",
         "`ON SIZE ERROR` on an edited field, without a floating `$`",
-        "yn",
+        "yy",
         N + "\n01 E PIC ZZ9.9.",
         "COMPUTE E = N * M ON SIZE ERROR DISPLAY 'E' END-COMPUTE.",
     ),
-    ("Statements", "A receiving field that is also an operand of `COMPUTE A B = ...` or `... GIVING A B`", "yn", N, "COMPUTE N M = N + M."),
+    ("Statements", "A receiving field that is also an operand of `COMPUTE A B = ...` or `... GIVING A B`", "yy", N, "COMPUTE N M = N + M."),
     ("Statements", "Power with a small whole exponent (`N ** 2`)", "yy", N, "COMPUTE N = M ** 2."),
-    ("Statements", "Power with a variable exponent (`N ** M`)", "yn", N, "COMPUTE N = N ** M."),
+    ("Statements", "Power with a variable exponent (`N ** M`)", "yy", N, "COMPUTE N = N ** M."),
     ("Statements", "Division inside a condition", "yn", N, "IF N / M > 2 DISPLAY 'X'."),
+    (
+        "Statements",
+        "Division in the argument of a function, without `ON SIZE ERROR` in the same statement",
+        "yn",
+        N,
+        "COMPUTE N = FUNCTION SQRT (N / (M + 1)). IF FUNCTION ABS (N / M) > 2 DISPLAY N.",
+    ),
     (
         "Statements",
         "`IF`, `EVALUATE` (with `ALSO`, `THRU`, `TRUE`), abbreviated conditions, class conditions",
@@ -244,7 +261,15 @@ C = [
         "01 D PIC 9(8) VALUE 20261225.",
         "COMPUTE D = FUNCTION INTEGER-OF-DATE (D). COMPUTE D = FUNCTION DATE-OF-INTEGER (D).",
     ),
-    ("Functions", "`SQRT`, `INTEGER-OF-DAY`", "yn", N, "COMPUTE N = FUNCTION SQRT (N)."),
+    (
+        "Functions",
+        "`TRIM` of a number in `DISPLAY`, `MOVE` or `STRING`; of a binary or packed number, in `DISPLAY` only, and the program stops if its first or last byte is a space",
+        "yn",
+        N + "\n01 A PIC S9(3)V9.\n01 B PIC 9(4) COMP.",
+        "DISPLAY FUNCTION TRIM (A) FUNCTION TRIM (B). MOVE FUNCTION TRIM (A) TO T. STRING FUNCTION TRIM (A) DELIMITED BY SIZE INTO T.",
+    ),
+    ("Functions", "`CONCATENATE` of whole numbers, and of other numbers outside IBM mode", "yy", N, "MOVE FUNCTION CONCATENATE (N M) TO T."),
+    ("Functions", "`SQRT`, `INTEGER-OF-DAY`", "yy", N, "COMPUTE N = FUNCTION SQRT (N)."),
     ("Functions", "Functions of whole numbers inside a larger expression", "yy", N, "COMPUTE N = FUNCTION ABS (N) + 1."),
     (
         "Functions",
@@ -253,7 +278,7 @@ C = [
         N,
         "COMPUTE N = FUNCTION NUMVAL (T) + 1.",
     ),
-    ("Functions", "Most functions of decimal numbers inside a larger expression", "yn", N, "COMPUTE N = FUNCTION SQRT (N) + 1."),
+    ("Functions", "Most functions of decimal numbers inside a larger expression", "yy", N, "COMPUTE N = FUNCTION SQRT (N) + 1."),
     ("Functions", "`SUM`, `RANGE`, `MIDRANGE`, `PI`, `E`", "yn", N, "COMPUTE N = FUNCTION SUM (N M) + FUNCTION RANGE (N M)."),
     ("Functions", "Other functions: `SIN`, `LOG`, `ANNUITY`...", "nn", N, "COMPUTE N = FUNCTION SIN (N)."),
     ("Files", "Record sequential files", "yy", FS, "OPEN OUTPUT F. WRITE R. CLOSE F. OPEN INPUT F. READ F AT END DISPLAY 'E' END-READ. CLOSE F.", SEQ, FD),
@@ -317,7 +342,7 @@ C = [
     (
         "Files",
         "`MERGE`",
-        "yn",
+        "yy",
         "",
         "MERGE S ON ASCENDING KEY SK USING F G GIVING H. STOP RUN.",
         SORT + "\nSELECT H ASSIGN TO 'H.DAT'.",

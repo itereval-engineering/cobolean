@@ -16,6 +16,9 @@ ASSUMED = """- **The reading of the COBOL.** Two readers written separately agre
 """
 BY_GNUCOBOL = """- **GnuCOBOL gives the reference, not IBM.** Nothing here was compared with Enterprise COBOL on z/OS, unless a run below says so.
 """
+BY_PRECOMPILER = """- **For EXEC SQL, the original was compiled after a precompiler of Cobolean**, not that of the database, and both sides follow the same table
+  of what a statement reads and fills. What the database answers is neither proved nor compared: both programs received the same answers.
+"""
 LEFT = """The risk is reduced, not zero. What is left:
 
 - a mistake shared by the two readers, the model and the reference compiler;
@@ -36,6 +39,11 @@ def table(head: list[str], rows: list[list[Any]]) -> str:
     return "\n".join("| " + " | ".join(map(_cell, line)) + " |" for line in lines) + "\n"
 
 
+def in_cobol(builds: list[Entry]) -> list[str]:
+    """The programs that stay in COBOL even when the translation works."""
+    return sorted({n for b in builds for n in b.get("part", {}).get("in_cobol", [])})
+
+
 def row(ledger: Ledger, program: str) -> list[Any]:
     """One line for a program."""
     all_runs = runs(ledger, program)
@@ -45,7 +53,8 @@ def row(ledger: Ledger, program: str) -> list[Any]:
     counts = [verdicts.count(v) for v in (SAME, DIFFERENT, UNCHECKED)]
     lacks = missing(ledger, program)
     move = "done" if ledger.mode(program) == "translated" else "allowed" if not lacks else f"not yet: {lacks[0]}"
-    return [program, WHO[ledger.mode(program)], proved, *counts, move]
+    who = WHO[ledger.mode(program)] + (f", with {', '.join(kept)} in COBOL" if (kept := in_cobol(builds)) else "")
+    return [program, who, proved, *counts, move]
 
 
 HEAD = ["Program", "Who works", "Proved by Lean", "Identical runs", "Different", "Not checked", "Move to the translation"]
@@ -88,6 +97,12 @@ def _build(ledger: Ledger, build: Entry) -> str:
     proof = "accepted: for every input, the translation behaves as the COBOL, as modelled in Lean" if build["proved"] else "**no proof**"
     lines = [f"- In job {build['job']}" + (f", with PARM `{build['parm']}`" if build["parm"] is not None else "") + f", in {build['target']}"]
     lines += [f"- Sources: {sources}", f"- Registration: {build['id'][:16]}", f"- Proof: {proof}"]
+    if sql := build.get("sql"):
+        lines += [f"- {len(sql['statements'])} SQL statements: their order and every value sent were compared; the database worked once a run."]
+    if part := build.get("part"):
+        kept, moved = ", ".join(part["in_cobol"]), ", ".join(part["translated"])
+        lines += [f"- **{kept} stays in COBOL**; {moved} is translated, and only this part is under the proof, whatever the COBOL answers."]
+        lines += ["- The calls between the two parts, their arguments and their return codes were compared, not proved."]
     lines += [f"- Identical runs in a row, on different data: {len({r['entry'] for r in good})}"]
     lines += [f"- **Changed since: {f}**" for f in changed_sources(build)]
     return "\n".join(lines) + "\n"
@@ -114,6 +129,7 @@ def report(ledger: Ledger, values: bool = False) -> str:
     rule = f"a proof accepted by Lean, {policy['runs']} identical runs in a row on different data, no difference left without an explanation"
     rule += f", and an identical run for each of: {', '.join(policy['cycles'])}" if policy["cycles"] else ""
     assumed = ASSUMED + (BY_GNUCOBOL if any(b["reference"] == GNUCOBOL for b in ledger.builds()) else "")
+    assumed += BY_PRECOMPILER if any("sql" in b for b in ledger.builds()) else ""
     clocks = "" if all(r["clock"] for r in ledger.of("run")) else "- **Some runs did not have a fixed time.** Each program read the clock by itself.\n"
     parts = [
         "# Migration file\n",

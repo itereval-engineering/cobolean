@@ -8,15 +8,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from cobolean.migration import running
+from cobolean.migration import running, together
 from cobolean.migration.comparison import STOPPED, Outcome, differences, told
-from cobolean.migration.ledger import AUTOMATIC, BOTH, COBOL, TRANSLATED, Entry, Ledger, MigrationError, digest, held
+from cobolean.migration.database import Condition, Database, connected
+from cobolean.migration.desk import Desk
+from cobolean.migration.ledger import AUTOMATIC, COBOL, TRANSLATED, Entry, Ledger, MigrationError, digest, held
 from cobolean.migration.registering import WRITES, executed
 from cobolean.migration.rules import DIFFERENT, SAME, UNCHECKED
 from cobolean.migration.running import Given
@@ -46,7 +49,13 @@ def by_translation(ledger: Ledger, build: Entry, given: Given) -> Outcome:
     if f := changed(ledger, build):
         return Outcome(STOPPED, error=f"{f} was changed after it was registered: the translation is not run")
     here = str(ledger.folder / "jobs" / build["job"])
-    return running.translation([c.replace("{here}", here) for c in build["command"]], build["files"], given)
+    command = [c.replace("{here}", here) for c in build["command"]]
+    if "part" not in build:
+        return running.translation(command, build["files"], given)
+    program = ledger.folder / "cobol" / build["part"]["place"] / "program"
+    if digest(program.read_bytes()) != build["part_binary"]:
+        return Outcome(STOPPED, error=f"{program} was changed after it was registered: the translation is not run")
+    return together.run(command, program, ledger.folder / "cobol" / build["cobol"], build, given)
 
 
 def _patience(ledger: Ledger, build: Entry) -> float:
@@ -80,11 +89,12 @@ def _content(box: Path, about: dict[str, Any]) -> bytes | None:
     return place.read_bytes() if place.exists() else None
 
 
-def publish(box: Path, files: dict[str, Any], given: Given, chosen: Outcome) -> None:
-    """Put the results in the files of the job. Everything is written beside them first, so that a full disk changes nothing."""
+def publish(box: Path, files: dict[str, Any], given: Given, chosen: Outcome, database: Database | None = None) -> None:
+    """Put the results in the files of the job. Everything is written beside them first, so that a full disk changes nothing.
+    The database ends its transaction just before they take their place: a program that abends leaves nothing in it."""
     if touched := next((dd for dd, about in files.items() if _content(box, about) != given.files[dd]), ""):
         raise MigrationError(f"{touched} was changed by somebody else during the run: no result is kept")
-    drafts = []
+    drafts, done = [], False
     try:
         for dd, about in files.items():
             content = chosen.files.get(dd)
@@ -97,11 +107,27 @@ def publish(box: Path, files: dict[str, Any], given: Given, chosen: Outcome) -> 
                 h.write(content)
                 h.flush()
                 os.fsync(h.fileno())
+        if database:
+            _ended(database, chosen.ended)
+            done = chosen.ended
         for draft, place in drafts:
             draft.replace(place)
+        done = False
+    except OSError as error:
+        if not done:
+            raise
+        left = [f"{draft} to {place.name}" for draft, place in drafts if draft.exists()]
+        raise MigrationError(f"the files are not all in place, and the database is committed: {error}. Rename {', '.join(left)}") from error
     finally:
-        for draft, _ in drafts:
+        for draft, _ in [] if done else drafts:
             draft.unlink(missing_ok=True)
+
+
+def _ended(database: Database, good: bool) -> None:
+    try:
+        database.end(good)
+    except Condition as error:
+        raise MigrationError(f"the database refused the last COMMIT, SQLCODE {error.args[0]}: no result is kept") from error
 
 
 # -- the journal
@@ -128,6 +154,7 @@ def written(ledger: Ledger, build: Entry, given: Given, mode: str, cobol: Outcom
         "entry": given.entry(),
         "given": {dd: None if c is None else [ledger.keep(c), len(c)] for dd, c in given.files.items()},
         "typed": ledger.keep(given.typed),
+        **({} if given.tape is None else {"sql": ledger.keep(json.dumps(given.tape).encode("ascii"))}),
         "cobol": summary(ledger, cobol),
         "translated": summary(ledger, new),
         "differences": found,
@@ -143,20 +170,52 @@ def back(ledger: Ledger, program: str, because: str) -> None:
         ledger.move(program, COBOL, AUTOMATIC, because)
 
 
-def _decided(ledger: Ledger, build: Entry, mode: str, given: Given) -> tuple[Outcome, str]:
+def _taken_over(ledger: Ledger, build: Entry, given: Given, database: Database | None) -> Outcome:
+    """The COBOL, after a translation that gave no answer. What the translation has committed is not asked again: the COBOL
+    receives the same answers up to there, then goes on with the database."""
+    if database is None or given.desk is None:
+        return by_cobol(ledger, build, given)
+    database.end(False)
+    first = given.desk
+    if first.holding:
+        raise MigrationError(f"{build['program']} stopped after a COMMIT, with a cursor WITH HOLD open: start it again by hand from there")
+    given.desk = Desk(build, first.asked[: first.kept], database)
+    old = by_cobol(ledger, build, given)
+    if given.desk.apart:
+        raise MigrationError(f"{build['program']}: the translation committed something else than the COBOL would have. Correct the database by hand")
+    return old
+
+
+def _refused(given: Given) -> None:
+    if given.desk and given.desk.refused:
+        raise given.desk.refused
+
+
+def _decided(ledger: Ledger, build: Entry, mode: str, given: Given, database: Database | None) -> tuple[Outcome, str]:
     """Run what has to run. Returns the results to keep, and what to tell the operator."""
-    if mode == COBOL:
-        return by_cobol(ledger, build, given), ""
-    old = by_cobol(ledger, build, given) if mode == BOTH else None
+    given.desk = Desk(build, [], database) if database else None
+    old = by_cobol(ledger, build, given) if mode != TRANSLATED else None
+    if old:
+        _refused(given)
+        given.tape = old.sql
+        given.desk = Desk(build, old.sql or []) if database else None  # the translation does not touch the database
+    if old and mode == COBOL:
+        return old, ""
     given.seconds = max(_patience(ledger, build), 50 * old.seconds if old else 0)
     new = by_translation(ledger, build, given)
-    given.seconds = 0
+    given.seconds, given.tape = 0, given.tape if old else new.sql
     if mode == TRANSLATED and not new.ended:  # no answer, or an abend, that only the COBOL can confirm
         if not build["cobol"]:
             run = written(ledger, build, given, mode, None, new)
             back(ledger, build["program"], f"run {run['run']}: {new.ending}")
             raise MigrationError(f"{build['program']}: {new.ending}. Its files are as they were: run the COBOL on your mainframe. {new.error[-300:]}")
-        old = by_cobol(ledger, build, given)
+        try:
+            old = _taken_over(ledger, build, given, database)
+            _refused(given)
+        except MigrationError as error:
+            back(ledger, build["program"], str(error))
+            raise
+        given.tape = old.sql
     run = written(ledger, build, given, mode, old, new)
     if old is None:
         return new, f"{build['program']}: run {run['run']}, translated, not checked yet"
@@ -174,12 +233,18 @@ def work(ledger: Ledger, identity: str, box: Path, typed: bytes) -> tuple[Outcom
     mode = ledger.mode(build["program"])
     with _reserved(ledger, box, build["files"]):
         given = Given({dd: _content(box, about) for dd, about in build["files"].items()}, typed, running.now(mode == COBOL))
-        chosen, message = _decided(ledger, build, mode, given)
+        database = Database(connected(), build["sql"]["held"]) if "sql" in build else None
         try:
+            chosen, message = _decided(ledger, build, mode, given, database)
             if chosen.others:
                 raise MigrationError(f"{build['program']} wrote {', '.join(chosen.others)}, which no DD statement names: no result is kept")
-            publish(box, build["files"], given, chosen)
+            publish(box, build["files"], given, chosen, database)
         except (MigrationError, OSError) as error:
+            if database and database.commits:
+                error = MigrationError(f"{error}. What was committed during the run stays in the database")
             ledger.add("dropped", program=build["program"], job=build["job"], because=str(error))
-            raise
+            raise error from None
+        finally:
+            if database:  # what was not committed is undone
+                database.connection.close()
     return chosen, message

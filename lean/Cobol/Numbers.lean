@@ -26,11 +26,6 @@ def tidied (v : Int) (s : Nat) : V :=
   let (v, s) := tidy v s
   .num v s
 
-/-- An intermediate result inside the argument of a FUNCTION loses its trailing zeros. -/
-def inArgument : V → V
-  | .num v s => tidied v s
-  | v => v
-
 /-- `n / d` to the nearest whole number, ties up. -/
 def near (n d : Nat) : Nat := (2 * n + d) / (2 * d)
 
@@ -60,6 +55,14 @@ def div (a b : V) : M V :=
     else
       let scale := quotientDecimals + (s - t)
       .ok (.num ((n * 10 ^ (scale + t - s)).tdiv m) scale)
+  | _, _ => bad "division of a text"
+
+/-- A division in the argument of a FUNCTION: 0 by zero. `results`: 1 if `a` is itself the result of an operation, plus 2 if `b` is. -/
+def argumentQuotient (a b : V) (results : Nat) : M V :=
+  match a, b with
+  | .num n s, .num m t =>
+    if m = 0 then .ok (.num 0 0)
+    else div (if results % 2 = 1 then tidied n s else .num n s) (if results ≥ 2 then tidied m t else .num m t)
   | _, _ => bad "division of a text"
 
 /-- REMAINDER of DIVIDE: `a - q * b`, with `q` cut to the decimals of the quotient field. -/

@@ -865,6 +865,7 @@ def prim (env : Env) (st : St) (f : String) (args : List V) : M V :=
   | "compare", [a, b] => compare a b
   | "compare_ebcdic", [a, b] => compareEbcdic a b
   | "quotient", [a, b, .num d 0] => quotient a b d.toNat
+  | "argument_quotient", [a, b, .num r 0] => Numbers.argumentQuotient a b r.toNat
   | "as_picture", [.num n s, .num i 0, .num d 0] => .ok (asPicture n s i.toNat d.toNat)
   | "as_picture_rounded", [.num n s, .num i 0, .num d 0] =>
     .ok (asPictureRounded n s i.toNat d.toNat)

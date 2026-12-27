@@ -18,6 +18,15 @@ public final class Numbers {
     // -- arithmetic
     public static Dec div(Dec a, Dec b) { return Dec.div(a, b); }
     public static Dec div(Dec a, int b) { return div(a, dec(b)); }
+    /**
+     * A division in the argument of a FUNCTION: 0 by zero. `results`: 1 if `a` is itself the result of an operation, plus 2 if
+     * `b` is; such an operand first loses the zeros that end its decimals.
+     */
+    public static Dec argumentQuotient(Dec a, Dec b, int results) {
+        if (b.isZero()) return dec(0);
+        return div(results % 2 == 1 ? CoboleanNumber.inArgument(a) : a, results >= 2 ? CoboleanNumber.inArgument(b) : b);
+    }
+    public static Dec argumentQuotient(Dec a, int b, int results) { return argumentQuotient(a, dec(b), results); }
     /** DIVIDE ... REMAINDER. */
     public static Dec remainder(Dec a, Dec b, int scale) { return CoboleanNumber.remainder(a, b, scale); }
     public static Dec remainder(Dec a, int b, int scale) { return remainder(a, dec(b), scale); }

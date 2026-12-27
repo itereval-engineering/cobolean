@@ -210,12 +210,29 @@ def with_copybooks(text: str, library: Library, free: bool, comma: bool) -> list
         return Joined(ps, comma).read() if copies.found else None
 
 
+def without_debugging(library: Library, text: str, free: bool, comma: bool) -> Library:
+    """GnuCOBOL follows DEBUGGING MODE into the copybooks and out of them. Here each file is read alone, so that this is refused."""
+    asked = reading(text, free, comma).debugging()
+
+    def found(name: str, sql: bool) -> tuple[str, bool]:
+        copybook, its_format = library(name, sql)
+        try:
+            source = reading(copybook, its_format, comma)
+        except (Unknown, ValueError):  # only a part of a sentence, or a directive
+            return copybook, its_format
+        if any(w[:2] == ("DEBUGGING", "word") for w in source.found) or asked and source.left_out:
+            raise Unsupported("second reading", 0, f"debugging lines and the copybook {name}")
+        return copybook, its_format
+
+    return found
+
+
 def confirmed_copies(toks: list[Tok], text: str, library: Library, free: bool, comma: bool) -> list[Tok]:
     """The words of the program with its copybooks, or a refusal if the second reading does not find the same."""
     if not re.search(r"\b(COPY|INCLUDE|REPLACE)\b", text, re.I):
         return toks
     try:
-        words = with_copybooks(text, library, free, comma)
+        words = with_copybooks(text, without_debugging(library, text, free, comma), free, comma)
     except (Unknown, ValueError, IndexError):
         return toks
     if words is None:

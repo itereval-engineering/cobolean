@@ -22,7 +22,7 @@ fn store(m: &str) -> Option<&'static str> {
     Some(match m { "set" => "move", "set_raw" => "raw", "set_rounded" => "round", "set_checked" => "check", "set_checked_rounded" => "checkround", _ => return None })
 }
 /// Functions that give a value: free functions, and methods of `ws`.
-const FREE: &str = "div power compare compare_ebcdic quotient cut ord_ebcdic char_ebcdic part overlay remainder upper lower reverse trim \
+const FREE: &str = "div argument_quotient power compare compare_ebcdic quotient cut ord_ebcdic char_ebcdic part overlay remainder upper lower reverse trim \
     trim_left trim_right length ord_ fmax fmin floor intpart fabs fmod frem is_alpha is_upper is_lower concatenate char integer_of_date \
     integer_of_day date_of_integer test_date drawn sqrt as_picture as_picture_rounded round_to is_class edit_text within whole_within float_error settled certain positive_root";
 const METHODS: &str = "text_to_num unedit unedit_as numval numval_c numval_c_error test_numval is_numeric is_numeric_field moved clock environment command_line \

@@ -50,7 +50,10 @@ class ValueParser(ParserState):
         if k == "edited":
             return v
         if v[0] == "num":
-            raise Unsupported("VALUE number on text", ln)
+            digits = getattr(it, "digits", "")
+            if self.ibm or not digits or k != "text" or it.mask:
+                raise Unsupported("VALUE number on text", ln)
+            return ("str", digits)
         if k == "textj" and v[0] == "str":  # VALUE ignores JUSTIFIED
             if len(v[1]) > it.kind[1]:
                 raise Unsupported("VALUE longer than its field", it.line)

@@ -43,6 +43,8 @@ class AddressParser(ParserState):
         if self.ibm and self.at("NULL", "NULLS"):
             self.nulls.append(it)
             return self.value()
+        t = self.token()
+        it.digits = t.text if t.text.isdigit() else ""  # ty: ignore[missing-attribute]
         return self.lit_value()
 
     def keep_addresses(self):

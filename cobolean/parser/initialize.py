@@ -53,6 +53,9 @@ class InitializeParser(ParserState):
         """Without any phrase: zeros and spaces."""
         if not self.ibm and r[2] is None and self.initialize_present(out, r[0], ln):
             return
+        if r[2] is not None and not self.ibm:  # GnuCOBOL: always a text
+            out.append(self.move(("fill", " "), r, ln))
+            return
         out.append(("eff", "initialize", (self.loc(r, True),)))
         if r[2] is None and has_marks(r[0]):  # spaces moved to such a field are edited
             edited = [(it, subs, None) for it, subs in self.elementary(r[0], list(r[1]), ln) if has_marks(it)]

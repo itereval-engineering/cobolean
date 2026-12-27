@@ -14,6 +14,7 @@ from cobolean.screens import is_bms, symbolic
 from cobolean.second_reading.text import confirmed
 from cobolean.source import Tok, Unsupported, read
 
+DEBUGGING_LINE = re.compile(r"^.{6}[dD]", re.M)
 INCLUDE = re.compile(r"INCLUDE\s+['\"]?([^\s'\"]+)['\"]?", re.I)
 
 
@@ -44,6 +45,7 @@ class Copier:
     free: bool
     comma: bool = False
     ibm: bool = False
+    debugging: bool = False  # the program has WITH DEBUGGING MODE
 
     def expand(self, toks: list[Tok], depth: int = 0, up: tuple = ((), ())) -> list[Tok]:
         """`up`: what the COPY statements around this one replace, see `replacing.marks`."""
@@ -81,6 +83,10 @@ class Copier:
         file, text = copybook(statement[0].raw or statement[0].text, self.dirs, self.ibm, line)
         asked = marks(reps, up)
         sub = copied(file, replace_parts(text, *asked, self.free, line), self.free, self.comma, line)
+        self.debugging = self.debugging or any(t.kind == "word" and t.text == "DEBUGGING" for t in before)
+        lines = not self.free and DEBUGGING_LINE.search(text) or re.search(r"^.*>>\s*D\b", text, re.I | re.M)
+        if self.debugging and lines or any(t.kind == "word" and t.text == "DEBUGGING" for t in sub):  # each file is read apart
+            raise Unsupported("debugging lines", line, f"in the copybook {file.name}")
         nested = self.expand(sub, depth + 1, asked)
         if self.ibm and reps and len(nested) != len(sub):
             raise Unsupported("COPY REPLACING of a copybook with COPY (IBM)", line)

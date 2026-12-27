@@ -9,10 +9,12 @@ from cobolean.source import Unsupported
 
 COMMENT_ENTRY = re.compile(r"\s*(AUTHOR|INSTALLATION|DATE-WRITTEN|DATE-COMPILED|DATE-MODIFIED|SECURITY|REMARKS)\s*\.", re.I)
 AFTER_COMMENT_ENTRY = re.compile(r"\s*(ENVIRONMENT|DATA|PROCEDURE|CONFIGURATION|INPUT-OUTPUT|PROGRAM-ID)\b", re.I)
-DEBUG = re.compile(r".{6}[ dD].*\bDEBUGGING\s+MODE\b", re.I)
+LITERAL_OR_NOTE = re.compile(r"\"[^\"]*\"?|'[^']*'?|\*>.*")
+COMPUTER = re.compile(r"(?<![\w-])SOURCE-COMPUTER[\s.]", re.I)
+#: SOURCE-COMPUTER with its clause: from there, the lines with a D in column 7 are compiled
+DEBUG = re.compile(r"SOURCE-COMPUTER[\s.]+[\w-]+[\s,;]+(WITH[\s,;]+)?DEBUGGING[\s,;]+MODE(?![\w-])", re.I)
 #: options of $SET that change the words or the files of the program
 SET_OPTIONS = re.compile(r"\s*\$\s*SET\b.*\b(ASSIGN|CONSTANT|ADDRSV|ADDSYN|MAKESYN|OVERRIDE|REMOVE)\b", re.I)
-ASKED = re.compile(r"\bDEBUGGING(\s+MODE\b|\s*$)", re.I)
 #: a debugging line: compiled only on request (GnuCOBOL also ignores >>Dword)
 DEBUG_DIRECTIVE = re.compile(r"D|D(?!EFINE$|ISPLAY$)[A-Z]+")
 CONSTANT = re.compile(r"\s+CONSTANT\s+([\w-]+)\s+(?:AS\s+)?(\"[^\"]*\"|'[^']*'|\d+)\s*\.?\s*$", re.I)
@@ -24,9 +26,10 @@ Line = tuple[int, str, bool]  # number, text, continues the literal or the word 
 class LineReader:
     """Reads the lines in order, because a directive or a comment entry changes how the next ones are read."""
 
-    def __init__(self, free: bool, debug: bool, asked: bool) -> None:
-        """`debug`: compile the lines with a D in column 7. `asked`: DEBUGGING MODE is there, in some form."""
-        self.free, self.debug, self.asked = free, debug, asked
+    def __init__(self, free: bool) -> None:
+        self.free = free
+        self.debug = False  # compile the lines with a D in column 7
+        self.computer = ""  # the text from SOURCE-COMPUTER, while its clause can still come
         self.in_comment_entry = False
         self.conditional = Conditional()
         self.constants: list[tuple[int, str, str]] = []  # (line, name, literal) of each >>DEFINE CONSTANT
@@ -45,7 +48,7 @@ class LineReader:
         """Obey a directive. False if the line is an ordinary one after all."""
         word, marked = d[2].upper(), d[1] == ">>"
         if marked and DEBUG_DIRECTIVE.fullmatch(word):
-            if self.asked:
+            if self.debug:
                 raise Unsupported("debugging lines", n)
             return True
         if marked and word == "DEFINE" and self.conditional.kept() and (m := CONSTANT.match(d[3])):
@@ -92,19 +95,32 @@ class LineReader:
         self.in_comment_entry = False
         return n, body, text[6] == "-"
 
+    def look_for_debugging(self, line: Line) -> None:
+        """WITH DEBUGGING MODE counts in SOURCE-COMPUTER only, on one line or several, and for all that follows it."""
+        text = LITERAL_OR_NOTE.sub(" ", line[1])
+        if self.computer:
+            self.computer = self.computer.rstrip() + text.lstrip() if line[2] else f"{self.computer} {text}"
+        elif m := COMPUTER.search(text + " "):
+            self.computer = text[m.start() :]
+        if DEBUG.match(self.computer):
+            self.debug = True
+        if self.debug or re.match(r"SOURCE-COMPUTER[\s.]+[\w-]+[^.]*\.", self.computer, re.I):
+            self.computer = ""
+
     def read(self, raw: str, n: int) -> Line | None:
         """One line of the file."""
         d = self.find_directive(raw)
         if d and self.follow(d, raw, n) or not self.conditional.kept():
             return None
         text = raw.expandtabs(8)
-        return self.read_free(text, n) if self.free else self.read_fixed(text, n)
+        line = self.read_free(text, n) if self.free else self.read_fixed(text, n)
+        if line and not self.debug:
+            self.look_for_debugging(line)
+        return line
 
 
 def logical_lines(src: str, free: bool) -> tuple[list[Line], list[tuple[int, str, str]]]:
     """The lines without comments, and the constants defined by directives."""
-    raws = src.split("\n")
-    asked = any((m := ASKED.search(x)) and "*" not in x[: m.start()] for x in raws)
-    reader = LineReader(free, not free and any(DEBUG.match(x) for x in raws), asked)
-    lines = [reader.read(raw.rstrip("\r"), n) for n, raw in enumerate(raws, 1)]
+    reader = LineReader(free)
+    lines = [reader.read(raw.rstrip("\r"), n) for n, raw in enumerate(src.split("\n"), 1)]
     return [x for x in lines if x is not None], reader.constants

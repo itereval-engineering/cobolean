@@ -130,7 +130,8 @@ EXPLANATIONS = [
             "floating-point numbers are not modelled",
             "A COMP-3 decimal number gives the same calculation without binary rounding.",
         ),
-        (r"^(REPORT|FD REPORT|statement (INITIATE|GENERATE|TERMINATE))|USE FOR DEBUGGING, REPORTING", "the Report Writer is not supported", ""),
+        (r"^report: ", "the report is not one that was compared with GnuCOBOL ({whole})", "docs/supported-cobol.md lists what a report can have."),
+        (r"^(FD REPORT|statement (INITIATE|GENERATE|TERMINATE))|USE FOR DEBUGGING, REPORTING", "a report is used without its REPORT SECTION", ""),
         (r"^statement ALTER", "ALTER of a paragraph that is not a single GO TO", "Replace it with a flag and a GO TO ... DEPENDING ON."),
         (
             r"^(unterminated|continued) (literal|word)|^character",
@@ -193,7 +194,8 @@ def explanation(refusal: Unsupported) -> tuple[str, str]:
     text, advice = next(((t, a) for pattern, t, a in EXPLANATIONS if pattern.search(refusal.tag)), ("", ""))
     if not text:
         text = "not supported: {tag}" + (" ({msg})" if detail else "")
-    return text.format(tag=refusal.tag.removesuffix(" (IBM)"), msg=detail), advice
+    tag = refusal.tag.removesuffix(" (IBM)")
+    return text.format(tag=tag, msg=detail, whole=f"{tag}: {detail}" if detail else tag), advice
 
 
 def _place(lines: list[int]) -> str:

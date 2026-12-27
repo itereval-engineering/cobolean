@@ -398,6 +398,22 @@ theorem round_to_same (f : Nat) (a : Dec) (d : Nat) (mode : String) (known : mod
       refine same_ok (congrArg (fun z => Except.ok (Dec.mk z d)) ((sg' _).trans ?_)) <;>
       by_cases neg : n < 0 <;> simp [neg]
 
+theorem argument_quotient_same (f : Nat) (a b : Dec) (r : Nat) (h : a.s < f) (h' : b.s < f) :
+    Same (py_argument_quotient f a b r) (Numbers.argumentQuotient (toV a) (toV b) r) := by
+  obtain ⟨n, s⟩ := a; obtain ⟨m, t⟩ := b
+  unfold py_argument_quotient Numbers.argumentQuotient toV
+  steps
+  have two : mod (r : Int) 2 = .ok ((r % 2 : Nat) : Int) := by
+    simp only [mod]; rw [Int.fmod_eq_emod_of_nonneg _ (by decide)]; rfl
+  have one : (((r % 2 : Nat) : Int) = 1) = (r % 2 = 1) := by apply propext; omega
+  have above : ((r : Int) ≥ 2) = (r ≥ 2) := by apply propext; omega
+  have same (n m : Int) (s t : Nat) : Same (py_div f (dec n s) (dec m t)) (Numbers.div (.num n s) (.num m t)) := by
+    rw [dec_nat, dec_nat]; exact div_same f ⟨n, s⟩ ⟨m, t⟩
+  by_cases hm : m = 0
+  · simp only [hm, decide_true, ↓reduceIte]; exact same_num 0 0
+  · simp only [hm, decide_false, Bool.false_eq_true, ↓reduceIte, two, one, above, tidy_eq _ _ _ h, tidy_eq _ _ _ h', Numbers.tidied]
+    by_cases c : r % 2 = 1 <;> by_cases d : r ≥ 2 <;> simp only [c, d, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte] <;> exact same ..
+
 theorem power_same (f : Nat) (a b : Dec) (h : a.s < f) (h' : b.s < f) : Same (py_power f a b) (Numbers.pow (toV a) (toV b)) := by
   obtain ⟨n, s⟩ := a; obtain ⟨m, t⟩ := b
   unfold py_power Numbers.pow toV

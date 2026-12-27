@@ -53,6 +53,8 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
             neg = self.opt("NOT")
             self.opt("ON")
             if self.at("SIZE") and self.up(1) == "ERROR" and (no if neg else on) is None:  # a second one belongs to the statement around
+                if self.by_zero and on is no:  # both None: the first phrase
+                    raise Unsupported("ON SIZE ERROR after a division in the argument of a function", self.line)
                 self.i += 2
                 b = self.stmts(set())
                 if neg:

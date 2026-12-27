@@ -9,6 +9,8 @@ import pytest
 
 from cobolean.migration.ledger import Ledger, fingerprint
 
+from .office import Office
+
 Command = Callable[..., subprocess.CompletedProcess[str]]
 #: adds the amounts of INFILE, updates TOTALS, and returns the number of records. An amount of 99999 abends, 88888 returns 3000
 ADDS = """       IDENTIFICATION DIVISION.
@@ -147,3 +149,9 @@ def migration(empty_migration: Migration) -> Migration:
     assert done.returncode == 0, done.stdout + done.stderr
     empty_migration.register()
     return empty_migration
+
+
+@pytest.fixture
+def office(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Office:
+    """A program with EXEC SQL and its database. Nothing is registered yet."""
+    return Office(tmp_path, monkeypatch)

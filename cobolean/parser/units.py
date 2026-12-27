@@ -20,6 +20,7 @@ from cobolean.parser.model import Program
 from cobolean.parser.scaled import write_scaled
 from cobolean.parser.trees import SYSTEM, falls_through, flat, walk_stmts
 from cobolean.parser.whole_parser import Parser
+from cobolean.reports import has_reports, only_the_rest, without_reports
 from cobolean.second_reading.check import confirm
 from cobolean.source import Tok, Unsupported
 
@@ -82,8 +83,16 @@ class Calls:
     def read(self, unit: Unit, siblings: list[Unit], prefix: str, chain: list[str]) -> Parser:
         """`siblings`: the programs of the same source; `chain`: the names of the programs from the main one to this one."""
         name, source, outer = unit
+        refused = None
+        if has_reports(source):
+            try:
+                source = self.reports(source)
+            except Unsupported as e:
+                refused, source = e, only_the_rest(source)
         q = Parser(source, self.app, prefix)
         q.program()
+        if refused:
+            q.p.issue(refused)
         if not q.p.issues and (refusal := confirm(source, q)):
             q.p.issue(refusal)
         for f in q.p.files.values():
@@ -104,6 +113,12 @@ class Calls:
                 except Unsupported as e:
                     q.p.issue(e)
         return q
+
+    def reports(self, source: list[Tok]) -> list[Tok]:
+        """The program without its REPORT SECTION. Both readings start from it."""
+        if self.app.ibm:
+            raise Unsupported("Report Writer (IBM)", next(t.line for t in source if t.text == "REPORT"))
+        return without_reports(source)
 
     def called(self, written: str, line: int, siblings: list[Unit], chain: list[str]) -> Parser | None:
         """The program that CALL reaches; None if its source is not there."""
