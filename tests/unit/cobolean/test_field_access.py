@@ -10,7 +10,7 @@ import pytest
 from cobolean.paths import PYTHON_RUNTIME
 
 sys.path.insert(0, str(PYTHON_RUNTIME))
-from cobolrt import ALL, CobolError, Item, Num, SizeError, Storage, Text
+from cobolrt import ALL, CobolError, Item, Num, Raw, SizeError, Storage, Text
 
 USAGES = ("disp", "lead", "sepT", "sepL", "comp3", "comp", "comp5", "index", "zdisp", "zlead", "zcomp3", "zcomp", "zcomp5")
 READ_ONLY = ("text", "digits", "show", "zoned", "ref")
@@ -27,6 +27,8 @@ def attempt(access: Callable, *arguments: object) -> object:
         result = access(*arguments)
     except (CobolError, SizeError) as error:
         return type(error).__name__, str(error)
+    if isinstance(result, Raw):
+        return result.scale, result.b
     return repr(result) if isinstance(result, int | str | Decimal | None) else (result.info.name, result.off)
 
 

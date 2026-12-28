@@ -52,6 +52,7 @@ class Initializing:
             c.c.expect("BY")
             by[category] = c.operand()
         wanted = {f.place: by[category_of(f)] for a in fields for f in self.inside(a[1]) if category_of(f) in by}
+        wanted |= {a[1]: by["NUMERIC"] for a in fields if a[1] in self.names.indexes and "NUMERIC" in by}
         found = {
             x.where[1]: x.value for x in theirs.stores if not (x.value[0] == "field" and x.value[1] == x.where[1])
         }  # not the copies of the first occurrence

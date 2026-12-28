@@ -4,7 +4,10 @@ For the translation the field is a whole number of three digits. What reads it m
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from cobolean.parser.model import Item, Program, expand_pic
+from cobolean.parser.raw_numbers import digits_only
 from cobolean.source import Unsupported
 
 #: goes out of the model: 10 has more than one digit
@@ -58,39 +61,39 @@ def digits_or_stop(it: Item, move: tuple) -> tuple:
     return ("if", ("test", ("prim", "is_class", (text, ("str", known)))), [move], [(*move[:4], IMPOSSIBLE)])
 
 
-def stored(value: tuple, tens: int) -> tuple:
+def stored(value: tuple, tens: int, items: Mapping[str, Item]) -> tuple:
     """What the field holds for this number."""
     if value[0] == "num":
         return ("num", value[1], value[2] + tens) if value[1] else value
-    return ("mul", value, ("num", 1, tens))
+    return ("mul", digits_only(value, items), ("num", 1, tens))
 
 
-def scaled(tree, tens: dict[str, int]):
-    """`tree` where the assignments to these fields store the number without its last zeros. Refused: what would show a field
+def scaled(tree, items: Mapping[str, Item]):
+    """`tree` where the assignments to the fields with P store the number without its last zeros. Refused: what would show a field
     without them."""
     if not isinstance(tree, tuple | list) or not tree:
         return tree
     if tree[:2] == ("eff", "initialize"):
         return tree  # zero is zero
-    if tree[0] == "mul" and tree[1][:2] == ("load", "value") and tree[1][2] in tens:
-        return ("mul", ("load", "value", tree[1][2], scaled(tree[1][3], tens)), tree[2])
-    if tree[0] == "load" and tree[2] in tens:
+    if tree[0] == "mul" and tree[1][:2] == ("load", "value") and items[tree[1][2]].tens:
+        return ("mul", digits_only(("load", "value", tree[1][2], scaled(tree[1][3], items)), items), tree[2])
+    if tree[0] == "load" and items[tree[2]].tens:
         raise refusal()
-    if tree[0] in ("assign", "try") and tree[2] in tens:
-        value, n = tree[4], tens[tree[2]]
+    if tree[0] in ("assign", "try") and items[tree[2]].tens:
+        value, n = tree[4], items[tree[2]].tens
         if tree[1] == "raw":
-            if value[:2] != ("load", "text") or tens.get(value[2]) != n:
+            if value[:2] != ("load", "text") or items[value[2]].tens != n:
                 raise refusal()
-            return (*tree[:3], scaled(tree[3], tens), ("load", "text", value[2], scaled(value[3], tens)), *tree[5:])
-        return (*tree[:3], scaled(tree[3], tens), stored(scaled(value, tens), n), *(scaled(x, tens) for x in tree[5:]))
-    return type(tree)(scaled(x, tens) for x in tree)
+            return (*tree[:3], scaled(tree[3], items), ("load", "text", value[2], scaled(value[3], items)), *tree[5:])
+        return (*tree[:3], scaled(tree[3], items), stored(scaled(value, items), n, items), *(scaled(x, items) for x in tree[5:]))
+    return type(tree)(scaled(x, items) for x in tree)
 
 
 def write_scaled(p: Program) -> None:
     """Once the whole program is read."""
-    tens = {x.name: x.tens for x in p.all if x.tens}
-    if tens:
+    items = {x.name: x for x in p.all}
+    if any(x.tens for x in p.all):
         try:
-            p.paras = [(name, cob, scaled(body, tens)) for name, cob, body in p.paras]
+            p.paras = [(name, cob, scaled(body, items)) for name, cob, body in p.paras]
         except Unsupported as e:
             p.issue(e)

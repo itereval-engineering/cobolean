@@ -31,7 +31,8 @@ Each statement becomes a call that sends the positions and the values, then stor
 
 A form that we could not compare, or where GnuCOBOL behaves in a surprising way, is refused:
 
-- `SCREEN SECTION`: `OCCURS`, `BLANK SCREEN` on a group, a relative position on a group, numeric edited fields that are typed, `BLANK LINE` or `ERASE` on a field that is not the first of its line;
+- `SCREEN SECTION`: `OCCURS`, `BLANK SCREEN` on a group, a relative position on a group, `BLANK LINE` or `ERASE` on a field that is not the first of its line;
+- a field that is typed with a sign, with an edited `PICTURE` of other characters than `Z`, `9`, comma and point, or a number with decimals or an edited one that also has `SECURE`, `REQUIRED` or `FULL`;
 - `ACCEPT` of a screen without a field to type, or that types the same data twice;
 - two different `ERASE` or `BLANK` in one `DISPLAY`;
 - `ACCEPT` whose `ON EXCEPTION` shows something at a position;
@@ -39,6 +40,8 @@ A form that we could not compare, or where GnuCOBOL behaves in a surprising way,
 - texts outside printable ASCII, such as the box-drawing characters of MS-DOS.
 
 A program stops with exit code 77 when it shows something outside the terminal, or when it receives a key whose effect is not known: Escape, or for example a character inserted (key Insert) in a field of the `SCREEN SECTION`.
+
+A number with decimals is typed as GnuCOBOL 3.1.2 does it: each time the cursor leaves the field, its digits are taken for a whole number. With `PIC 99V99`, typing `1234` then Tab leaves `3400`. An edited `PICTURE`, such as `ZZ9.99`, gives the amount that was typed.
 
 These rules were also tested in Python with a few thousand small programs, with random statements and random keys, compared with GnuCOBOL screen by screen, and in Java and Rust with about a hundred.
 

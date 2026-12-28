@@ -56,10 +56,13 @@ final class CoboleanText {
         final boolean zero;
         final boolean negative;
         final int firm; // first position that prints
+        final boolean[] blank; // the positions of a space, for a number with spaces: they count as digits
 
-        Edited(String pic, Dec v) {
+        /** `raw`: the bytes of a number with spaces, or null. */
+        Edited(String pic, Dec v, Raw raw) {
             cells = pic.replace("V", "");
             int n = cells.length();
+            blank = new boolean[n];
             char f = 0;
             for (char c : new char[] {'-', '+', '$'}) {
                 if (cells.indexOf(c) != cells.lastIndexOf(c)) f = c;
@@ -69,9 +72,9 @@ final class CoboleanText {
             odd = closing && f == '$' && first(cells, "9Z*", -1) < 0;
             point = Math.min(first(pic, ".V", closing && !odd ? n - 1 : n), n);
             check(pic);
-            under = spread(v);
-            zero = java.util.Arrays.stream(under).allMatch(d -> d == 0);
-            negative = v.coefficient().signum() < 0 && !zero;
+            under = raw == null ? spread(v) : spread(raw);
+            zero = raw == null ? java.util.Arrays.stream(under).allMatch(d -> d == 0) : new String(aligned(raw), 0).chars().allMatch(c -> c == '0');
+            negative = raw == null && v.coefficient().signum() < 0 && !zero;
             int i = 0;
             while (i < n && cells.charAt(i) != '9' && under[i] == 0) i++;
             firm = Math.min(i, point);
@@ -91,7 +94,7 @@ final class CoboleanText {
         }
 
         private int[] spread(Dec v) {
-            int places = (int) count(cells.substring(point), CoboleanText::isDigitCell);
+            int places = decimals();
             BigInteger rest = v.coefficient().abs().multiply(BigInteger.TEN.pow(places))
                     .divide(BigInteger.TEN.pow(v.scale()));
             int[] ds = new int[cells.length()];
@@ -100,6 +103,23 @@ final class CoboleanText {
                 BigInteger[] qr = rest.divideAndRemainder(BigInteger.TEN);
                 ds[i] = qr[1].intValue();
                 rest = qr[0];
+            }
+            return ds;
+        }
+
+        private int decimals() { return (int) count(cells.substring(point), CoboleanText::isDigitCell); }
+
+        private byte[] aligned(Raw raw) { return raw.aligned((int) count(cells, CoboleanText::isDigitCell) - decimals(), decimals()); }
+
+        private int[] spread(Raw raw) {
+            byte[] t = aligned(raw);
+            int places = decimals();
+            int[] ds = new int[cells.length()];
+            for (int i = 0, k = 0; i < cells.length(); i++) {
+                if (!isDigitCell(cells.charAt(i))) continue;
+                blank[i] = t[k] == ' ' && k < t.length - places;
+                ds[i] = blank[i] ? 1 : t[k] == ' ' ? 0 : t[k] - '0';
+                k++;
             }
             return ds;
         }
@@ -133,8 +153,23 @@ final class CoboleanText {
             return quiet ? printed(c) : '\0'; // measured: a digit falls on the currency sign
         }
 
+        /** The floating symbol of a number with spaces before the point: on the last space. */
+        private void dropOnSpace(char[] out) {
+            if (odd || cells.charAt(0) != floating) throw new CobolError("spaces in a PICTURE with a floating symbol");
+            out[0] = ' ';
+            int spot = point - 1;
+            while (out[spot] != ' ') spot--;
+            out[spot] = printed(floating);
+        }
+
+        private boolean hasBlank() {
+            for (boolean x : blank) if (x) return true;
+            return false;
+        }
+
         /** Drop the floating symbol next to the first printed position. */
         void dropFloat(char[] out) {
+            if (hasBlank()) { dropOnSpace(out); return; }
             int start = cells.indexOf(floating);
             char head = cells.charAt(0);
             if (start == 0 && firm > 1) out[0] = ' ';
@@ -153,14 +188,26 @@ final class CoboleanText {
     }
 
     static String edit(String pic, boolean bwz, Dec v) {
-        Edited e = new Edited(pic, v);
+        return edit(new Edited(pic, v, null), bwz);
+    }
+
+    /**
+     * MOVE of digits and spaces. Before the point a space is printed as it is, and it stops the suppression of the zeros; after the point
+     * it is a 0. A floating symbol falls on the last space before the point.
+     */
+    static String editSpaces(String pic, boolean bwz, Raw v) {
+        if (!v.spacesAndDigits()) throw new CobolError("invalid digits");
+        return edit(new Edited(pic, null, v), bwz);
+    }
+
+    private static String edit(Edited e, boolean bwz) {
         char[] out = e.cells.toCharArray();
         if (e.zero && (bwz || e.cells.indexOf('9') < 0)) {
             boolean star = e.cells.indexOf('*') >= 0;
             for (int i = 0; i < out.length; i++) out[i] = !star ? ' ' : out[i] == '.' ? '.' : '*';
             return new String(out);
         }
-        for (int i = 0; i < out.length; i++) out[i] = e.cell(i);
+        for (int i = 0; i < out.length; i++) out[i] = e.blank[i] && (in("9Z*", out[i]) || out[i] == e.floating) ? ' ' : e.cell(i);
         char head = e.cells.charAt(0);
         int currency = e.cells.indexOf('$');
         if (e.floating != 0) e.dropFloat(out);

@@ -242,11 +242,11 @@ def py_get_num (fuel : Nat) (k : Format) (b : Octets) : R Int := do
               throw .cobol
             else
               let t15 ← textAt h (-(1 : Int))
-              if ((decide (t15 = ['d'])) && ((!k.signed) && (decide (k.usage = "zcomp3")))) then
+              if ((decide (t15 = ['d'])) && (!k.signed)) then
                 throw .cobol
               else
                 let t16 ← textAt h (-(1 : Int))
-                let t19 ← (if ((decide (t16 = ['d'])) && k.signed) then (do let t17 ← textInt (slice h none (some (-(1 : Int)))); pure ((-t17))) else (do let t18 ← textInt (slice h none (some (-(1 : Int)))); pure (t18)) : R Int)
+                let t19 ← (if (decide (t16 = ['d'])) then (do let t17 ← textInt (slice h none (some (-(1 : Int)))); pure ((-t17))) else (do let t18 ← textInt (slice h none (some (-(1 : Int)))); pure (t18)) : R Int)
                 pure t19
         else
           let neg := false

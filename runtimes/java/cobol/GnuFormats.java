@@ -103,7 +103,9 @@ final class GnuFormats {
         @Override public Dec load(byte[] m, int o, Num k) {
             int end = o + k.size - 1, sign = m[end] & 15;
             if (sign < 12 || sign == 14 || k.digits % 2 == 0 && (m[o] & 0xf0) != 0) throw new CobolError("invalid packed data");
-            boolean neg = sign == 13 && k.signed;
+            boolean neg = sign == 13;
+            // GnuCOBOL reads a negative number in a calculation, a positive one in a MOVE
+            if (neg && !k.signed) throw new CobolError("negative packed data without S");
             long v = 0;
             int zeros = 0;                              // bytes 00 at the start
             for (int i = o; i < end; i++) {

@@ -105,6 +105,11 @@ class Conditions(Operands):
 
     def relation(self, a: tuple, op: str) -> tuple:
         self.subject, self.operator = a, op
+        if self.c.see() == "(" and self.holds_condition():  # the operator holds for each object inside
+            self.c.i += 1
+            found = self.alternatives()
+            self.c.expect(")")
+            return found
         return ("relation", op, a, self.expression())
 
     def after(self, a: tuple) -> tuple:

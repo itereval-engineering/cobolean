@@ -35,6 +35,24 @@ DISPLAY, IS NUMERIC and the comparisons.
 The first runs of `numbers_vs_model.py` found one wrong result, now corrected: on IBM fields, Java read a wrong number in a `DISPLAY` field of 37 or
 38 digits and in a `COMP-3` field of 36 to 38. No translated program could reach it, since Cobolean refuses more than 31 digits in IBM mode.
 
+## Numbers without digits
+
+```sh
+uv run python checks/raw_numbers.py --programs 500                  # against GnuCOBOL; --target java or rust
+```
+
+An unsigned `DISPLAY` field can hold spaces, letters or any other byte. Each program reads records of random bytes into such a field and does one
+statement with it: 24 kinds, from `ADD` to a subscript. The translated program may stop, never answer otherwise than GnuCOBOL.
+
+| 27 December 2026 | Programs | Records | Different |
+|---|---|---|---|
+| Python | 1,000 | 51,982 | 0 |
+| Java | 160 | 8,380 | 0 |
+| Rust | 300 | 15,591 | 0 |
+
+The first runs found five wrong rules, now corrected: the decimals that `DISPLAY` shows, a fixed `$` before a space, `ADD 0`, the comparison of
+two fields of different sizes, and the comparison with an unsigned `COMP-5` field of 8 bytes.
+
 ## Do the proofs refuse an error?
 
 ```sh

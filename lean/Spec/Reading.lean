@@ -184,25 +184,25 @@ theorem halves_of (b : Bytes) : halves b = (b.flatMap fun c => [c / 16, c % 16])
   | cons c b ih => simp only [List.map_cons, List.flatMap_cons, List.map_append, ih]; simp [UInt8.toNat_div, UInt8.toNat_mod]
 
 /-- `getNum` for the half bytes `ns` of a packed field. -/
-def readPacked (d : Nat) (sg ibm : Bool) (ns : Bytes) : M Int :=
+def readPacked (d : Nat) (sg : Bool) (ns : Bytes) : M Int :=
   let ds := ns.dropLast
   let s := ns.getLast?.getD 0
   if ds.any (9 < ·) || s < 12 || s == 14 || (d % 2 == 0 && ds.head? != some 0) then bad "invalid packed data"
-  else if s == 13 && !sg && ibm then bad "negative packed data without S"
+  else if s == 13 && !sg then bad "negative packed data without S"
   else .ok (if s == 13 && sg then -(natOf (ds.map (· + 48)) : Int) else natOf (ds.map (· + 48)))
 
 theorem get_comp3 (d : Nat) (sg : Bool) (size : Nat) (b : Bytes) :
-    getNum d sg .comp3 size b = readPacked d sg false (b.flatMap fun c => [c / 16, c % 16]) := by
+    getNum d sg .comp3 size b = readPacked d sg (b.flatMap fun c => [c / 16, c % 16]) := by
   simp [getNum, readPacked]
 
 theorem get_zcomp3 (d : Nat) (sg : Bool) (size : Nat) (b : Bytes) :
-    getNum d sg .zcomp3 size b = readPacked d sg true ((toEbcdic b).flatMap fun c => [c / 16, c % 16]) := by
+    getNum d sg .zcomp3 size b = readPacked d sg ((toEbcdic b).flatMap fun c => [c / 16, c % 16]) := by
   simp [getNum, readPacked]
 
 theorem small_digits : (List.range 10).all (fun d => !(9 < UInt8.ofNat d) && UInt8.ofNat d + 48 == chr d) = true := by decide +kernel
 
-theorem read_packed {d : Nat} {sg ibm : Bool} {b : Bytes} {n : Int} (h : Packed (d / 2 + 1) sg b n) (hs : sg = false → 0 ≤ n)
-    (hd : n.natAbs < 10 ^ d) : readPacked d sg ibm (b.flatMap fun c => [c / 16, c % 16]) = .ok n := by
+theorem read_packed {d : Nat} {sg : Bool} {b : Bytes} {n : Int} (h : Packed (d / 2 + 1) sg b n) (hs : sg = false → 0 ≤ n)
+    (hd : n.natAbs < 10 ^ d) : readPacked d sg (b.flatMap fun c => [c / 16, c % 16]) = .ok n := by
   obtain ⟨ds, D, v, hh⟩ := h
   rw [halves_of] at hh
   have e := bytes_of_codes (b := b.flatMap fun c => [c / 16, c % 16]) hh

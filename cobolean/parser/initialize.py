@@ -85,7 +85,8 @@ class InitializeParser(ParserState):
             if r[2] is not None or not r[0].children and "ALPHANUMERIC-EDITED" in by:
                 raise Unsupported("INITIALIZE REPLACING", ln)
             changed = set()
-            for it, subs in self.elementary(r[0], list(r[1]), ln):
+            an_index = not self.ibm and r[0].kind[0] == "num" and r[0].kind[4] == "index"  # GnuCOBOL: NUMERIC
+            for it, subs in [(r[0], list(r[1]))] if an_index else self.elementary(r[0], list(r[1]), ln):
                 if (category := category_of(it)) in by:
                     out.append(self.move(by[category], (it, subs, None), ln))
                     changed.add(it.name)

@@ -115,8 +115,9 @@ pub(crate) fn get(k: &Num, b: &[u8]) -> Res<i128> {
             }
             Ok(v)
         }
-        // GnuCOBOL reads a field without S as positive
-        Comp3 => from_packed(k, b.iter().copied()).map(|v| if k.signed { v } else { v.abs() }),
+        // GnuCOBOL reads a negative number in a calculation, a positive one in a MOVE
+        Comp3 if !k.signed && b[last] & 15 == 13 => bad("negative packed data without S"),
+        Comp3 => from_packed(k, b.iter().copied()),
         Zcomp3 => {
             if !k.signed && to_ebcdic(b[last]) & 15 == 13 {
                 return bad("negative packed data without S");

@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 
-from cobolean.second_reading.pieces import Joined, Piece, Pieces
+from cobolean.second_reading.pieces import Joined, Piece, Pieces, checked
 from cobolean.second_reading.text import Read, Unknown, reading
 from cobolean.source import Tok, Unsupported
 
@@ -37,10 +37,16 @@ def pairs(ps: list[Piece]) -> list[Pair]:
 
     while i < len(ps):
         way = ps[i].text.upper() if ps[i].says("LEADING", "TRAILING") else ""
-        old, i = operand(i + bool(way))
+        start = i + bool(way)
+        old, i = operand(start)
+        if not old or old[0].against in (",", ";") and not old[0].text[:1].isdigit() or marked(ps, start) and ps[i - 2].against in (",", ";"):
+            raise Unsupported("COPY REPLACING of a comma")
         if not ps[i].says("BY"):
             raise Unknown
-        new, i = operand(i + 1)
+        start = i + 1
+        new, i = operand(start)
+        if old[0].says(":", "(") and marked(ps, start) and not (ps[start + 2].touches and ps[i - 2].touches):
+            raise Unsupported("COPY REPLACING of a mark by a text with a space at its end")
         found.append((way, old, new))
     return found
 
@@ -56,17 +62,28 @@ def replaced(ps: list[Piece], asked: list[Pair]) -> list[Piece]:
     """At each place, the first pair that fits; what it puts there is not looked at again."""
     out: list[Piece] = []
     i, joined, last = 0, True, 0  # `last`: the end of the last text replaced; `joined`: false when a text that disappeared had a space before it
+    check_literals(ps, asked)
     while i < len(ps) and asked:
         fits = next(filter(None, (fitting(ps, i, x) for x in asked)), None)
         if fits and any(begun(ps, last, i, old) for way, old, _ in asked if not way):
             raise Unsupported("REPLACING with texts that begin alike")
         new, taken = fits or ([ps[i]], 1)
         last = i + taken if fits else last
+        if fits:
+            new = [replace(p, made=True) for p in new]
         if new:
             out += [replace(new[0], touches=ps[i].touches and joined, spaced=ps[i].spaced or new[0].spaced), *new[1:]]
         joined = bool(new) or joined and ps[i].touches
         i += taken
     return out if asked else ps
+
+
+def check_literals(ps: list[Piece], asked: list[Pair]) -> None:
+    """For GnuCOBOL, "A""B" is two literals."""
+    wanted = [p.whole[0].upper() for _, old, _ in asked for p in old if p.whole]
+    for text in (p.whole[0].upper() for p in ps if p.whole and p.whole[1] == "str"):
+        if any(f"{x}{q}" in text and text.startswith(f"{x}{q}") or f"{q}{x}{q}" in text or text.endswith(f"{q}{x}") for x in wanted for q in "\"'"):
+            raise Unsupported("REPLACING a part of a literal")
 
 
 def begun(ps: list[Piece], last: int, i: int, old: list[Piece]) -> bool:
@@ -75,15 +92,31 @@ def begun(ps: list[Piece], last: int, i: int, old: list[Piece]) -> bool:
     return any([p.key for p in ps[k:i]] == keys[: i - k] for k in range(max(last, i - len(old) + 1), i))
 
 
+def check_ends(ps: list[Piece], i: int, old: list[Piece]) -> None:
+    """GnuCOBOL does not cut a number from its sign, nor at its point or its comma, and does not replace twice."""
+    found, (after, last) = ps[i : i + len(old)], [*ps[i + len(old) :], Piece(""), Piece("")][:2]
+    number = found[-1].text.isdigit()
+    cuts = after.text[:1].isdigit() and (after.against in ("+", "-", ".") or after.against == "," and number)
+    cuts |= number and after.text == "." and after.touches and last.against == "."
+    if cuts or found[0].text[:1].isdigit() and found[0].against != old[0].against or [p.against for p in found[1:]] != [p.against for p in old[1:]]:
+        raise Unsupported("REPLACING a part of a number")
+    if any(p.made for p in found):
+        raise Unsupported("REPLACING what another COPY REPLACING wrote")
+
+
 def fitting(ps: list[Piece], i: int, pair: Pair) -> tuple[list[Piece], int] | None:
     """(what comes there, the number of pieces that it replaces)"""
     way, old, new = pair
     if not way:
         same = [p.key for p in ps[i : i + len(old)]] == [p.key for p in old]
+        if same and old:
+            check_ends(ps, i, old)
         return (new, len(old)) if same and old else None
     part, put, text = "".join(p.text for p in old).upper(), "".join(p.text for p in new), ps[i].text
     if ps[i].whole or way == "LEADING" and not text.upper().startswith(part) or way == "TRAILING" and not text.upper().endswith(part):
         return None
+    if ps[i].made:
+        raise Unsupported("REPLACING what another COPY REPLACING wrote")
     text = put + text[len(part) :] if way == "LEADING" else text[: len(text) - len(part)] + put
     return ([Piece(text)] if text else []), 1
 
@@ -133,7 +166,10 @@ class Copies:
             clauses = clauses[1:]
         if clauses and not clauses[0].says("REPLACING"):
             raise Unknown
-        return replaced(self.pieces(*self.library(name, False), depth + 1), pairs(clauses[1:])), end + 1
+        ps, asked = self.pieces(*self.library(name, False), depth + 1), pairs(clauses[1:])
+        if asked and any(p.says("REPLACE") for p in ps):
+            raise Unsupported("COPY REPLACING of a copybook with REPLACE")
+        return replaced(ps, asked), end + 1
 
     def replacements(self, ps: list[Piece]) -> list[Piece]:
         """The REPLACE statements, each one up to the next."""
@@ -206,8 +242,8 @@ def with_copybooks(text: str, library: Library, free: bool, comma: bool) -> list
         return found if splices.found else None
     except Replacing:
         copies = Copies(library, comma)
-        ps = copies.replacements(copies.pieces(text, free))
-        return Joined(ps, comma).read() if copies.found else None
+        ps = copies.replacements([replace(p, made=False) for p in checked(copies.pieces(text, free))])
+        return Joined(checked(ps), comma).read() if copies.found else None
 
 
 def without_debugging(library: Library, text: str, free: bool, comma: bool) -> Library:

@@ -18,7 +18,7 @@ theorem idx_eq (vs : List V) : Rust.idx vs = Cobol.toIdx vs := by
   induction vs with
   | nil => rfl
   | cons v vs ih =>
-    rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> simp [Rust.idx, Cobol.toIdx, ih]
+    rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;> simp [Rust.idx, Cobol.toIdx, ih]
 
 theorem lib_bind {α β} (x : M α) (f : α → M β) :
     lib (x >>= f) = (lib x >>= fun a => lib (f a)) := by cases x <;> rfl
@@ -210,7 +210,7 @@ theorem step_comp {fs env rec prec} (h : Rel fs env rec prec) : (s : Cobol.Stmt)
     cases Cobol.evalE env st n with
     | error e => rfl
     | ok v =>
-      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;>
+      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;>
         simp [bind, Except.bind, Rust.times, bad, h.times]
   | .eff f args, st => by
     simp only [compS, block_one, Rust.step, Cobol.step, evals_comp, ← lib_bind, abs_ask]

@@ -54,7 +54,7 @@ class SearchParser(ParserState):
         n = ("num", it.occurs, 0)
         if it.odo:
             o = self.resolve(it.odo, it.odo_in, t.line)
-            n = ("load", "value", o.name, ())
+            n = self.present(o)
         return it, n
 
     def s_search(self, out: list, ln: int) -> None:

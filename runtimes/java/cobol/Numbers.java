@@ -37,12 +37,12 @@ public final class Numbers {
     // -- functions
     public static Dec fmax(Dec... v) {
         Dec r = v[0];
-        for (Dec x : v) if (x.gt(r)) r = x;
+        for (Dec x : v) if (x.compareTo(r) > 0) r = x;
         return r;
     }
     public static Dec fmin(Dec... v) {
         Dec r = v[0];
-        for (Dec x : v) if (x.lt(r)) r = x;
+        for (Dec x : v) if (x.compareTo(r) < 0) r = x;
         return r;
     }
     public static Dec sqrt(Dec a) { return CoboleanNumber.sqrt(a); }
@@ -50,7 +50,7 @@ public final class Numbers {
     /** FUNCTION INTEGER: the greatest integer not above a. */
     public static Dec floor(Dec a) {
         Dec q = intpart(a);
-        return a.lt(q) ? q.minus(1) : q;
+        return a.compareTo(q) < 0 ? q.minus(1) : q;
     }
     /** FUNCTION INTEGER-PART. */
     public static Dec intpart(Dec a) { return a.toScale(0, false); }

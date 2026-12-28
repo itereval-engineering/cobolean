@@ -77,8 +77,8 @@ final class CoboleanNumber {
     /** Quotient cut at 38 decimals, plus one for each decimal the dividend has over the divisor. */
     static Dec div(Dec a, Dec b) {
         BigInteger m = full(b);
-        if (m.signum() == 0) throw new SizeError();
         BigInteger n = full(a);
+        if (m.signum() == 0) throw new SizeError();
         if (n.signum() == 0) return Dec.of(0L, 0);
         int s = a.decimals();
         int t = b.decimals();

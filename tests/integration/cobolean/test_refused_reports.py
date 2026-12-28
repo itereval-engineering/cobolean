@@ -99,18 +99,19 @@ def test_an_empty_report_section(cobolean: Command, tmp_path: Path) -> None:
 
 
 def test_a_number_that_is_not_made_of_digits(cobolean: Command, run_python: Command, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """GnuCOBOL prints 00 for the two spaces, where MOVE would copy them."""
-    # GIVEN a report that prints a number, then the same one when it holds spaces
+    """GnuCOBOL prints 00 for the two spaces, where MOVE would copy them, and copies the letters."""
+    # GIVEN a report that prints a number, then the same one when it holds spaces, then letters
     source = tmp_path / "t.cbl"
     source.write_text(
         'IDENTIFICATION DIVISION.\nPROGRAM-ID. T.\nENVIRONMENT DIVISION.\nINPUT-OUTPUT SECTION.\nFILE-CONTROL.\n    SELECT F ASSIGN TO "f.txt".\n'
         "DATA DIVISION.\nFILE SECTION.\nFD F REPORT IS R.\nWORKING-STORAGE SECTION.\n01 G.\n    05 N PIC 99 VALUE 42.\nREPORT SECTION.\n"
         "RD R PAGE LIMIT 9 FIRST DETAIL 2.\n01 D TYPE DETAIL LINE PLUS 1.\n    05 COLUMN 1 PIC 99 SOURCE N.\nPROCEDURE DIVISION.\n"
-        '    OPEN OUTPUT F. INITIATE R. GENERATE D. DISPLAY "one".\n    MOVE SPACES TO G. GENERATE D. DISPLAY "two".\n    TERMINATE R. CLOSE F. STOP RUN.\n'
+        '    OPEN OUTPUT F. INITIATE R. GENERATE D. DISPLAY "one".\n    MOVE SPACES TO G. GENERATE D. DISPLAY "two".\n    MOVE "AB" TO G. GENERATE D. DISPLAY "three".\n    TERMINATE R. CLOSE F. STOP RUN.\n'
     )
     assert cobolean(source, "--free", "-o", tmp_path / "out").returncode == 0
     monkeypatch.chdir(tmp_path)
     # WHEN it runs
     result = run_python(tmp_path / "out/t.py")
-    # THEN it stops there out of caution
-    assert (result.returncode, result.stdout) == (77, "one\n"), result.stderr
+    # THEN it stops at the letters out of caution
+    assert (result.returncode, result.stdout) == (77, "one\ntwo\n"), result.stderr
+    assert (tmp_path / "f.txt").read_text().split() == ["42", "00"]

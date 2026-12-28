@@ -44,6 +44,7 @@ class Runs(Stores):
     """Reads one statement."""
 
     files: dict[str, Select]
+    advancing: tuple[str, tuple] = ("before", ONE)  # of the last WRITE read: BEFORE or AFTER, and the lines
 
     def file(self) -> tuple:
         word = self.c.take()
@@ -123,6 +124,7 @@ class Runs(Stores):
             lines = ("text", "PAGE")
             self.c.i += 1
         self.c.skip("LINE", "LINES")
+        self.advancing = way, lines
         found.runs.append(Run((f"write_{way}",), (f, record, lines)))
         return found
 

@@ -3,6 +3,7 @@ import com.sun.source.util.JavacTask;
 import java.nio.file.*;
 import java.util.*;
 import java.util.stream.*;
+import javax.lang.model.element.Modifier;
 import javax.tools.*;
 
 /**
@@ -13,7 +14,8 @@ import javax.tools.*;
 public final class Java2Lean {
     static final Map<String, String> FIG = Map.of("SPACES", " ", "ZEROS", "0", "HIGH_VALUES", "\u00ff", "EBCDIC_HIGH_VALUES", "\u009f",
         "LOW_VALUES", "\0", "QUOTES", "\"");
-    static final Map<String, String> GET = Map.of("get", "value", "text", "text", "show", "show", "zoned", "zoned", "digits", "digits", "ref", "ref");
+    static final Map<String, String> GET = Map.of(
+        "get", "value", "text", "text", "show", "show", "zoned", "zoned", "digits", "digits", "filled", "filled", "calculated", "calculated", "ref", "ref");
     static final Map<String, String> SET = Map.of("set", "move", "setRaw", "raw", "setRounded", "round", "setChecked", "check", "setCheckedRounded", "checkround");
     static final Map<String, String> OP = Map.of("plus", "plus", "minus", "minus", "times", "times");
     static final Set<String> CMP = Set.of("eq", "ne", "lt", "le", "gt", "ge");
@@ -85,6 +87,25 @@ public final class Java2Lean {
     final Set<String> open = new HashSet<>();                     // the pieces being read
     boolean ibm, comma, storage;
     String cls;
+
+    /** The modifiers that Cobolean writes, and nothing else: an annotation, `synchronized` or a missing `static` is an error. */
+    static void written(ModifiersTree m, Object at, Modifier... wanted) {
+        need(m.getAnnotations().isEmpty() && m.getFlags().equals(Set.of(wanted)), "modifiers", at);
+    }
+    /** What a declaration may hold beside the parts that are read below. */
+    static void method(MethodTree m) {
+        String n = m.getName().toString();
+        need(m.getThrows().isEmpty() && m.getTypeParameters().isEmpty() && m.getReceiverParameter() == null && m.getDefaultValue() == null
+            && m.getBody() != null && String.valueOf(m.getReturnType()).equals("void"), "method", n);
+        if (n.equals("main")) {
+            written(m.getModifiers(), n, Modifier.PUBLIC, Modifier.STATIC);
+            need(m.getParameters().size() == 1 && m.getParameters().get(0).toString().equals("String[] args"), "parameters", n);
+            return;
+        }
+        need(m.getParameters().isEmpty(), "parameters", n);
+        if (m.getModifiers().getFlags().contains(Modifier.PRIVATE)) written(m.getModifiers(), n, Modifier.PRIVATE, Modifier.STATIC);
+        else written(m.getModifiers(), n, Modifier.STATIC);
+    }
 
     // -- helpers on trees
     static String id(Tree t) { need(t instanceof IdentifierTree, "name expected", t); return ((IdentifierTree) t).getName().toString(); }
@@ -214,7 +235,8 @@ public final class Java2Lean {
             case WhileLoopTree w -> { return ".while_ " + cond(w.getCondition()) + " " + block(w.getStatement()); }
             case EnhancedForLoopTree f -> {
                 MethodInvocationTree n = inv(f.getExpression());
-                need("times".equals(plain(n)) && n.getArguments().size() == 1 && f.getVariable().getName().toString().matches("k\\d+"), "for", t);
+                need("times".equals(plain(n)) && n.getArguments().size() == 1 && f.getVariable().getName().toString().matches("k\\d+")
+                    && f.getVariable().getModifiers().getAnnotations().isEmpty() && f.getVariable().getModifiers().getFlags().isEmpty(), "for", t);
                 return ".forTimes " + expr(n.getArguments().get(0)) + " " + block(f.getStatement());
             }
             case ThrowTree w -> {
@@ -278,7 +300,7 @@ public final class Java2Lean {
     // -- data: static final T x = parent.make(...).option(...)...;
     void field(VariableTree v) {
         String n = v.getName().toString(), type = v.getType().toString();
-        need(v.getModifiers().getFlags().equals(Set.of(javax.lang.model.element.Modifier.STATIC, javax.lang.model.element.Modifier.FINAL)), "static final", v);
+        written(v.getModifiers(), v, Modifier.STATIC, Modifier.FINAL);
         need(!items.containsKey(n) && !files.containsKey(n) && !FIG.containsKey(n), "duplicate name", v);
         if (type.equals("Storage")) {
             String t = v.getInitializer().toString();
@@ -380,15 +402,15 @@ public final class Java2Lean {
             ClassTree c = (ClassTree) k;
             boolean last = k == classes.get(classes.size() - 1);
             need(Objects.equals(c.getExtendsClause() == null ? null : c.getExtendsClause().toString(), above) && c.getImplementsClause().isEmpty()
-                && c.getKind() == Tree.Kind.CLASS && c.getTypeParameters().isEmpty(), "class", c.getSimpleName());
+                && c.getKind() == Tree.Kind.CLASS && c.getTypeParameters().isEmpty() && c.getPermitsClause().isEmpty(), "class", c.getSimpleName());
+            if (last) written(c.getModifiers(), c.getSimpleName(), Modifier.PUBLIC, Modifier.FINAL); else written(c.getModifiers(), c.getSimpleName(), Modifier.ABSTRACT);
             cls = above = c.getSimpleName().toString();
             for (Tree t : c.getMembers()) {
                 if (t instanceof VariableTree v) { field(v); continue; }
                 need(last && t instanceof MethodTree, "member", t);
                 MethodTree m = (MethodTree) t;
-                boolean piece = m.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.PRIVATE);
-                need(m.getName().contentEquals("main") || m.getParameters().isEmpty() && m.getReturnType().toString().equals("void")
-                    && m.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.STATIC), "method", m.getName());
+                method(m);
+                boolean piece = m.getModifiers().getFlags().contains(Modifier.PRIVATE);
                 need((piece ? pieces : methods).put(m.getName().toString(), m) == null, "overload", m.getName());
             }
         }

@@ -1,7 +1,7 @@
 """The words of a source, read again from its characters: columns, comments, continuation, literals, pictures.
 
-The first reading cuts the source into lines, then matches patterns. This one goes through the characters once. A source with other
-directives than SOURCE FORMAT is not read twice: what they keep or leave out is not known here."""
+The first reading cuts the source into lines, then matches patterns. This one goes through the characters once. The directives are followed
+in `directives`; a source with one that is not known there is not read twice."""
 
 from __future__ import annotations
 
@@ -10,20 +10,16 @@ from collections.abc import Callable, Iterator
 from functools import lru_cache
 from itertools import pairwise
 
+from cobolean.second_reading.directives import Directives, Unknown
 from cobolean.source import Tok, Unsupported
 
 QUOTES = "\"'"
 SIGNS = ("**", ">=", "<=", "<>", "==", "(", ")", "=", "<", ">", "+", "-", "*", "/", ":", "&")
-DIRECTIVE = re.compile(r"(?:>>|\$)\s*([\w-]+)")
 #: paragraphs of the IDENTIFICATION DIVISION that hold comments
 ENTRIES = {"AUTHOR", "INSTALLATION", "DATE-WRITTEN", "DATE-COMPILED", "DATE-MODIFIED", "SECURITY", "REMARKS"}
 AFTER_ENTRIES = {"ENVIRONMENT", "DATA", "PROCEDURE", "CONFIGURATION", "INPUT-OUTPUT", "PROGRAM-ID"}
 
 Read = tuple[str, str, int, bool]  # (text, kind, line, a comma or a semicolon before it)
-
-
-class Unknown(Exception):
-    """A directive decides what the source says."""
 
 
 #: the characters that a word may have
@@ -39,16 +35,22 @@ def first_word(s: str) -> str:
 def useful_lines(text: str, free: bool, debugging: Callable[[], bool]) -> Iterator[tuple[int, str, bool]]:
     """(number, its columns that count, whether it continues the line before). `debugging`: whether a line with a D in column 7 is compiled,
     asked when the words of the lines before are known."""
-    entry = False
+    entry, directives = False, Directives(free)
     for n, raw in enumerate(text.split("\n"), 1):
         line = raw.rstrip("\r").expandtabs(8)
-        start = line.lstrip()
-        if start.startswith(">>") or (start.startswith("$") if free else line[6:7] == "$" or line[7:].lstrip().startswith(">>")):
-            raise Unknown
-        mark = " " if free else line[6:7]
-        if start.startswith("*>") or free and line[:1] == "*" or mark in ("*", "/", "") or mark in "dD" and not debugging():
+        if re.match(r"\s*>>\s*D(?!EFINE\b|ISPLAY\b)[A-Z]*(?![\w-])", line if directives.free else line[6:], re.I) and directives.counts():
+            if debugging():
+                raise Unknown
             continue
-        body = line if free else line[7:72]
+        if directives.leaves_out(line):
+            continue
+        free = directives.free
+        mark = " " if free else line[6:7]
+        if mark == "$":
+            raise Unknown
+        if (line if free else line[6:]).lstrip().startswith("*>") or mark in ("*", "/", "") or mark in "dD" and not debugging():
+            continue
+        body = line if free else line[7:72].ljust(65)
         word = first_word(body)
         if word in ENTRIES and body.lstrip()[len(word) :].lstrip().startswith("."):
             entry = True
@@ -56,6 +58,7 @@ def useful_lines(text: str, free: bool, debugging: Callable[[], bool]) -> Iterat
             entry = word not in AFTER_ENTRIES if free else not body[:4].strip()
         if not entry:
             yield n, body, mark == "-"
+    directives.ends()
 
 
 class Characters:
@@ -63,7 +66,7 @@ class Characters:
 
     def __init__(self, text: str, free: bool, comma: bool) -> None:
         self.lines: list[tuple[int, str, bool]] = []  # those reached so far
-        self.source, self.free = useful_lines(text, free, self.compiles), free
+        self.source = useful_lines(text, free, self.compiles)
         self.left_out = False  # a debugging line is taken for a comment
         self.point = "," if comma else "."
         self.k, self.i, self.line = 0, 0, ""
@@ -117,6 +120,14 @@ class Characters:
     def word_goes_on(self) -> None:
         """A continuation line that no literal needs: its first word is the end of the last one."""
         text, kind, line, spaced = self.found[-1]
+        before = next((x[1].rstrip() for x in reversed(self.lines[: self.k]) if x[1].strip()), "")
+        pair = before[-1:] + self.rest()[:1]
+        if pair[1:].isdigit() and pair[0] in ".," or pair[:1].isdigit() and pair[1:] and pair[1] in ".," and self.rest()[1:2].isdigit():
+            raise Unsupported("second reading", self.lines[self.k][0], "a number cut between two lines")
+        if pair in ("**", "*>", ">=", "<=", "<>", "=="):
+            raise Unsupported("second reading", self.lines[self.k][0], "a sign cut between two lines")
+        if pair in ("''", '""') and len(before) == 65:
+            raise Unsupported("second reading", self.lines[self.k][0], "a quote in column 72 and one on the next line")
         if kind == "word" and self.rest()[:1] in LETTERS:
             self.found[-1] = text + self.run().upper(), kind, line, spaced
 
@@ -216,7 +227,7 @@ class Characters:
                 text += quote
                 self.i += 1
                 continue
-            text += self.rest() if self.free else self.rest() + " " * (65 - len(self.line))
+            text += self.rest()
             self.next_line()
             if not self.lines[self.k][2] or not self.line.lstrip().startswith(quote):
                 raise Unknown

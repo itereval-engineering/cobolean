@@ -147,6 +147,13 @@ C = [
     ),
     (
         "Statements",
+        '`MOVE` of a text literal that is no whole number, such as `"3.5"`, to a `DISPLAY` number. Refused: a literal that begins with `$` or holds only spaces',
+        "yn",
+        N,
+        "MOVE '3.5' TO N.",
+    ),
+    (
+        "Statements",
         "`ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`, `COMPUTE`, with `ROUNDED` and `ON SIZE ERROR`",
         "yy",
         N,
@@ -294,6 +301,15 @@ C = [
     ),
     (
         "Files",
+        "Indexed files with records of several sizes, when every `WRITE` and `REWRITE` names a record of the largest size",
+        "yn",
+        FS,
+        "OPEN I-O F. READ F KEY IS K. REWRITE R. WRITE R. CLOSE F.",
+        IDX,
+        FD + "\n01 R2 PIC X(6).",
+    ),
+    (
+        "Files",
         "`DECLARATIVES` with `USE AFTER ERROR`",
         "yy",
         "",
@@ -314,8 +330,8 @@ C = [
     ),
     (
         "Files",
-        "`WRITE ... AT END-OF-PAGE`",
-        "nn",
+        "`LINAGE` with numbers, `LINAGE-COUNTER`, `WRITE ... AT END-OF-PAGE`. Refused: sizes given by a field, a program that sets `LINAGE-COUNTER`, `DECLARATIVES` in the same program",
+        "yn",
         "",
         "OPEN OUTPUT F. WRITE R AFTER 1 AT END-OF-PAGE DISPLAY 'P' END-WRITE. CLOSE F.",
         SEQ.replace(" FILE STATUS IS FS", ""),
@@ -367,7 +383,7 @@ C = [
     (
         "Outside",
         "`EXEC CICS` with `SET(ADDRESS OF ...)`",
-        "nn",
+        "ny",
         "01 A PIC X(8).\nLINKAGE SECTION.\n01 L PIC X(8).",
         "EXEC CICS READ FILE('F') SET(ADDRESS OF L) RIDFLD(A) END-EXEC.",
     ),
@@ -425,8 +441,6 @@ def main() -> int:
     a.add_argument("--prove", action="store_true")
     a.add_argument("--table", action="store_true")
     o = a.parse_args()
-    if o.target != "python":  # the only constructs of one language
-        C[:] = [(*c[:2], "nn", *c[3:]) if "full-screens.md" in c[1] else c for c in C]
     with tempfile.TemporaryDirectory() as cargo:
         jobs = [(o.repository.resolve(), c, ibm, o, cargo) for c in C for ibm in (False, True)]
         first = [run(jobs[0])]  # alone: it compiles the Lean model and the libraries for the others

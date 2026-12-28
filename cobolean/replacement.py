@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from itertools import pairwise
 
 from cobolean.source import Tok, Unsupported
 
@@ -39,6 +40,18 @@ def apply_replace(toks: list[Tok]) -> list[Tok]:
     return out + replace_tokens(toks[seg:], reps)
 
 
+def check_commas(written: list[Tok], a: list[Tok]) -> None:
+    """A comma is a word of the text to replace, and it is not among the tokens."""
+    if not a or a[0].glue in (",", ";") and not a[0].text[:1].isdigit() or len(written) > 1 and written[-1].glue in (",", ";"):
+        raise Unsupported("COPY REPLACING of a comma", written[0].line)
+
+
+def check_spaces(written: list[Tok], a: list[Tok]) -> None:
+    """With ==:T:== BY == B==, A:T: becomes two words."""
+    if a[0].kind == "op" and a[0].text in (":", "(") and len(written) > 1 and not (written[1].touches and written[-1].touches):
+        raise Unsupported("COPY REPLACING of a mark by a text with a space at its end", written[0].line)
+
+
 def parse_replacing(ts: list[Tok], line: int) -> list[tuple]:
     """[(replaced tokens, tokens put in their place)], or ((LEADING or TRAILING, part of a word), its replacement)."""
 
@@ -57,10 +70,14 @@ def parse_replacing(ts: list[Tok], line: int) -> list[tuple]:
             if ts[i].kind == "word" and ts[i].text in ("LEADING", "TRAILING"):
                 part = ts[i].text
                 i += 1
+            start = i
             a, i = group(i)
+            check_commas(ts[start:i], a)
             if ts[i].text != "BY":
                 raise Unsupported("COPY REPLACING", line)
-            b, i = group(i + 1)
+            start = i + 1
+            b, i = group(start)
+            check_spaces(ts[start:i], a)
             if part:
                 texts = ["".join(x.raw or x.text for x in y) for y in (a, b)]
                 if not re.fullmatch(r"[\w-]+", texts[0]) or not re.fullmatch(r"[\w-]*", texts[1]) or any(x.kind not in ("word", "num", "op") for x in a + b):
@@ -105,7 +122,38 @@ def matches(ts: list[Tok], i: int, a: list[Tok]) -> bool:
         raise Unsupported("REPLACING a part of a PICTURE or of a number", ts[i].line)
     if same != wanted or [x.quote for x in ts[i:j] if x.kind == "str"] != [x.quote for x in a if x.kind == "str"]:
         raise Unsupported("REPLACING a literal written otherwise", ts[i].line)
+    check_words(ts, i, j, a)
     return True
+
+
+def check_words(ts: list[Tok], i: int, j: int, a: list[Tok]) -> None:
+    """For GnuCOBOL -1 is one word, and so are 1,2 and the end of A,1: refuses to replace a part of them. It does not replace again what
+    COPY REPLACING put there."""
+    after = ts[j].glue if j < len(ts) and ts[j].text[:1].isdigit() else ""
+    glues = [[x.glue for x in y] for y in (ts[i:j], a)]
+    if not ts[i].text[:1].isdigit():  # a comma before a word is not a part of it
+        glues = [y[1:] for y in glues]
+    number = ts[j - 1].kind == "num" and ts[j - 1].text[-1:].isdigit()
+    if glues[0] != glues[1] or after and after in "+-" or after == "," and number:
+        raise Unsupported("REPLACING a part of a PICTURE or of a number", ts[i].line)
+    if any(x.made for x in ts[i:j]):
+        raise Unsupported("REPLACING what another COPY REPLACING wrote", ts[i].line)
+
+
+def check_neighbours(before: list[Tok], new: list[Tok], after: list[Tok]) -> None:
+    """What touches the text replaced will touch the new one: two literals would become one, as "A""B" is A"B."""
+    around = [*before, *new[:1], *new[-1:], *after] if new else [*before, *after]
+    for a, b in pairwise(around):
+        if a is not b and a.kind == b.kind == "str" and a.quote[-1:] == b.quote[-1:] and not (len(new) == 2 and a is new[0] and b is new[1]):
+            raise Unsupported("REPLACING that puts two literals side by side", b.line)
+
+
+def check_literals(ts: list[Tok], reps: list) -> None:
+    """GnuCOBOL cuts "A""B" into the two literals "A" and "B" before it replaces."""
+    wanted = {p.upper() for a, _ in reps if isinstance(a, list) for x in a if x.kind == "str" for p in x.text.split(x.quote[-1:] or None)}
+    for t in ts:
+        if wanted and t.kind == "str" and t.quote and t.quote[-1] in t.text and not t.hex and wanted & {p.upper() for p in t.text.split(t.quote[-1])}:
+            raise Unsupported("REPLACING a part of a literal", t.line)
 
 
 def started(ts: list[Tok], i: int, a: list[Tok]) -> bool:
@@ -137,21 +185,25 @@ def rejoined(out: list[Tok], ts: list[Tok], i: int, a: list[Tok], new: list[Tok]
 
 def longer(t: Tok, end: str) -> Tok:
     raw = (t.raw or t.text) + end
-    return replace(t, text=raw.upper(), raw=raw, kind="word")
+    return replace(t, text=raw.upper(), raw=raw, kind="word", made=True)
 
 
 def replace_tokens(ts: list[Tok], reps: list) -> list[Tok]:
     if not reps:
         return ts
+    check_literals(ts, reps)
     out, i = [], 0
     ts = [repeated(t, reps) if t.kind == "pic" else t for t in ts]
     while i < len(ts):
         for a, b in reps:
+            if ts[i].kind == "word" and ts[i].text[0].isdigit() and ts[i].glue in (".", ","):  # 1 and A in `,1A`
+                raise Unsupported("REPLACING a part of a PICTURE or of a number", ts[i].line)
             if isinstance(a, tuple):
                 t = ts[i]
                 if t.kind == "word" and (t.text.startswith(a[1]) if a[0] == "LEADING" else t.text.endswith(a[1])):
+                    check_words(ts, i, i + 1, [replace(t, glue="")])
                     w = b + (t.raw or t.text)[len(a[1]) :] if a[0] == "LEADING" else (t.raw or t.text)[: -len(a[1])] + b
-                    out.append(replace(t, text=w.upper(), raw=w))
+                    out.append(replace(t, text=w.upper(), raw=w, made=True))
                     i += 1
                     break
                 continue
@@ -160,7 +212,9 @@ def replace_tokens(ts: list[Tok], reps: list) -> list[Tok]:
                     raise Unsupported("REPLACING with texts that begin alike", ts[i].line)
                 if ts[i].kind == "pic":  # it stays one PICTURE
                     b = [Tok("".join(x.raw or x.text for x in b).upper(), 0, "pic")] if b else []
-                b = [replace(x, line=ts[i].line, area_a=ts[i].area_a, before=x.before if k else ts[i].before) for k, x in enumerate(b)]  # its comma stays
+                b = [replace(x, line=ts[i].line, area_a=ts[i].area_a, made=True) for x in b]
+                b[:1] = [replace(x, before=ts[i].before) for x in b[:1]]  # its comma stays
+                check_neighbours(out[-1:] if ts[i].touches else [], b, [t for t in ts[i + len(a) :][:1] if t.touches])
                 if a[0].text == ":" and a[0].kind == "op":
                     i = rejoined(out, ts, i, a, b)
                 else:

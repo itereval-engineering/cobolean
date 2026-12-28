@@ -89,6 +89,8 @@ final class Terminal implements Outside {
             this.field = field; this.text = new StringBuilder(text); this.number = number; this.blank = blank;
         }
         final int size() { return text.length(); }
+        /** The key Backspace has no effect. */
+        boolean stays() { return at == 0; }
         final boolean plainNumber() { return number && !field.has("EDITED"); }
 
         String shown() {
@@ -142,12 +144,12 @@ final class Terminal implements Outside {
     }
 
     /** A field of the SCREEN SECTION. Its cells keep what the screen shows: a space that was typed is not a space to fill. */
-    private static final class FormEntry extends Entry {
+    private static class FormEntry extends Entry {
         private String cells;
 
         FormEntry(Shown field, boolean number, char blank) { super(field, field.text, number, blank); redraw(); }
 
-        private void redraw() { cells = number ? text.toString() : text.toString().replace(' ', blank); }
+        final void redraw() { cells = number ? text.toString() : text.toString().replace(' ', blank); }
 
         @Override String shown() { return field.has("NOECHO") ? " ".repeat(size()) : field.has("SECURE") ? "*".repeat(size()) : cells; }
 
@@ -169,7 +171,7 @@ final class Terminal implements Outside {
             cells = cells.substring(0, at) + text.charAt(at) + cells.substring(at + 1);
             return last;
         }
-        private boolean signed() { return number && !digits(text.toString()); }
+        final boolean signed() { return number && !digits(text.toString()); }
         /** What GnuCOBOL makes of a sign, for the keys that leave the field in another way than Tab, is not known. */
         void unsigned() { if (signed()) throw new CobolError("a number left with a sign"); }
 
@@ -189,6 +191,60 @@ final class Terminal implements Outside {
             boolean empty = text.toString().matches(number ? "[ 0]*" : " *");
             return !(field.has("REQUIRED") && empty || field.has("FULL") && !empty && text.charAt(size() - 1) == ' ');
         }
+    }
+
+    /** A number with decimals: GnuCOBOL takes its digits for a whole number each time the field is put back in its form. */
+    private static final class ScaledEntry extends FormEntry {
+        private final int scale;
+
+        ScaledEntry(Shown field, int scale, char blank) { super(field, true, blank); this.scale = scale; }
+
+        @Override void leave() {
+            if (signed()) throw new CobolError("a number with decimals left with a sign");
+            String s = text + "0".repeat(scale);
+            text.replace(0, size(), s.substring(s.length() - size()));
+            redraw();
+        }
+    }
+
+    /** A field whose PICTURE holds Z, 9, commas and a point. */
+    private static final class EditedEntry extends FormEntry {
+        private final Edited kind;
+        private final char point;
+        private final int before;                   // where the point is, -1 without decimals
+        private boolean right = true;
+
+        EditedEntry(Shown field, Edited kind, char blank) {
+            super(field, false, blank);
+            this.kind = kind; point = kind.comma ? ',' : '.'; before = kind.picture.indexOf(point);
+        }
+        @Override boolean type(char c) {
+            if (c == point && before >= 0) {        // what is typed so far is edited, then come the decimals
+                leave();
+                at = before + 1;
+            }
+            if ("+-".indexOf(c) >= 0 && at != before) throw new CobolError("a sign typed in an edited field");
+            return c >= '0' && c <= '9' && at != before && super.type(c);
+        }
+        /** What is typed is edited again, unless a space is left between two digits or a comma comes first: then Enter does not leave the field. */
+        @Override void leave() {
+            String s = text.toString().replaceAll("^ +| +$", "");
+            right = s.indexOf(' ') < 0 && !s.startsWith(kind.comma ? "." : ",");
+            if (!right) return;
+            int cut = s.indexOf(point);
+            String whole = (cut < 0 ? s : s.substring(0, cut)).replaceAll("[.,]", ""), decimals = cut < 0 ? "" : s.substring(cut + 1).replaceAll("[.,]", "");
+            Dec v = Dec.of(new java.math.BigInteger("0" + whole + decimals), decimals.length());
+            text.replace(0, size(), Edited.point(CoboleanText.edit(Edited.point(kind.picture, kind.comma), false, v), kind.comma));
+            redraw();
+        }
+        @Override boolean stays() { return super.stays() || text.charAt(at - 1) == point; }
+        @Override boolean complete() { return right && super.complete(); }
+    }
+
+    private static FormEntry formEntry(Shown f, Item kind, char blank) {
+        if (kind instanceof Edited e) return new EditedEntry(f, e, blank);
+        if (kind instanceof Num n && n.scale > 0) return new ScaledEntry(f, n.scale, blank);
+        return new FormEntry(f, kind instanceof Num, blank);
     }
 
     private Glass glass;                            // null until a first command opens it
@@ -338,14 +394,17 @@ final class Terminal implements Outside {
     /** A key that changes the field, or moves inside it. True after the last character of the field. */
     private static boolean edit(Entry e, String k) {
         char c = k.charAt(0);
-        if (BACKSPACE.contains(k)) { if (e.at > 0) e.delete(--e.at); }
+        if (BACKSPACE.contains(k)) { if (!e.stays()) e.delete(--e.at); }
         else if (k.length() == 1 && c >= ' ' && c <= '~') return e.type(c);
         else if (k.length() == 1) throw new CobolError("a key whose effect is not known");
         else switch (k) {
             case "KEY_LEFT" -> e.at = Math.max(e.at - 1, 0);
             case "KEY_RIGHT" -> e.at = Math.min(e.at + 1, e.size() - 1);
             case "KEY_IC" -> inserting = !inserting;
-            case "KEY_DC" -> e.delete(e.at);
+            case "KEY_DC" -> {
+                if (e instanceof EditedEntry) throw new CobolError("the key Delete in an edited field");
+                e.delete(e.at);
+            }
             default -> { }
         }
         return false;
@@ -395,7 +454,7 @@ final class Terminal implements Outside {
             if (f.col - 1 + f.text.length() > glass.cols) throw new CobolError("a field typed on two lines");
             if (fields.subList(i + 1, fields.size()).stream().anyMatch(f::over))        // one before is only hidden
                 throw new CobolError("fields of a screen one over the other");
-            entries.add(new FormEntry(f, number, f.prompt == null || f.prompt.isEmpty() ? '_' : f.prompt.charAt(0)));
+            entries.add(formEntry(f, areas.get(f.area), f.prompt == null || f.prompt.isEmpty() ? '_' : f.prompt.charAt(0)));
         }
         entries.sort(Comparator.comparingInt((FormEntry e) -> e.field.line).thenComparingInt(e -> e.field.col));
         key = entries.isEmpty() ? 0 : fillEntries(entries);
@@ -415,14 +474,15 @@ final class Terminal implements Outside {
             int step = 0;
             if (JUMPS.contains(k) || function) e.unsigned();
             if (ENTER.contains(k)) {
-                e.leave();
-                draw(e);
-                if (entries.stream().allMatch(FormEntry::complete)) return 0;
+                if (!(e instanceof EditedEntry || e instanceof ScaledEntry)) { e.leave(); draw(e); }
+                if (entries.stream().allMatch(x -> { x.leave(); draw(x); return x.complete(); })) return 0;    // up to the first one refused
             }
             else if (function) return STATUS.get(k);
             else if (k.equals("KEY_BTAB") || k.equals("KEY_LEFT") && e.at == 0) step = -1;
             else if (k.equals("\t")) step = 1;
             else if (JUMPS.contains(k)) {
+                e.leave();
+                draw(e);
                 i = jump(entries, i, k);
                 entries.get(i).enter(false, k.equals("KEY_HOME") || k.equals("KEY_END"));
             }

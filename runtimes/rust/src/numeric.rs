@@ -119,6 +119,9 @@ pub fn whole_within(a: impl Into<Dec>, digits: impl Into<Dec>, negative: impl In
 /// ROUNDED MODE: `a` with at most `scale` decimals; `mode`: `b"even"`, `b"near-zero"`, `b"away"`, `b"up"` or `b"down"`.
 pub fn round_to<'a>(a: impl Into<Dec>, scale: impl Into<Dec>, mode: impl Into<Val<'a>>) -> Out {
     let (a, d, mode) = (a.into(), small(scale)?, mode.into().text()?);
+    if a.raw().is_some() {
+        return bad("number without digits");
+    }
     if a.scale() <= d {
         return Ok(a);
     }
@@ -151,6 +154,9 @@ fn pick(v: &[&dyn Arg], better: fn(&Dec, &Dec) -> bool) -> Out {
     let mut best: Option<Dec> = None;
     for x in v {
         let x = x.val().number()?;
+        if x.raw().is_some() {
+            return bad("number without digits");
+        }
         if best.as_ref().is_none_or(|b| better(&x, b)) {
             best = Some(x);
         }
@@ -159,11 +165,11 @@ fn pick(v: &[&dyn Arg], better: fn(&Dec, &Dec) -> bool) -> Out {
 }
 
 pub fn fmax(v: &[&dyn Arg]) -> Out {
-    pick(v, |x, best| x > best)
+    pick(v, |x, best| x.cmp(best).is_gt())
 }
 
 pub fn fmin(v: &[&dyn Arg]) -> Out {
-    pick(v, |x, best| x < best)
+    pick(v, |x, best| x.cmp(best).is_lt())
 }
 
 /// The integer part, towards zero.

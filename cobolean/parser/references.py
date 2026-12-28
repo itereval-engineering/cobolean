@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from cobolean.parser.model import ZEROW, Item
+from cobolean.parser.raw_numbers import digits_only, inside_brackets
 from cobolean.parser.state import ParserState, outside_compute
 from cobolean.parser.trees import numlit
 from cobolean.source import Unsupported
@@ -82,6 +83,7 @@ class ReferenceParser(ParserState):
             self.next()
             if len(subs) != n:
                 raise Unsupported("subscript count", line, it.cob)
+            subs = [self.bracketed(x) for x in subs]
         if self.at("("):
             save = self.i
             self.next()
@@ -99,8 +101,11 @@ class ReferenceParser(ParserState):
             self.need(":")
             b = None if self.at(")") else self.inside(False)
             self.need(")")
-            rm = (a, b)
+            rm = (self.bracketed(a), b and self.bracketed(b))
         return subs, rm
+
+    def bracketed(self, e: tuple) -> tuple:
+        return e if self.ibm else inside_brackets(e, self.by_name())
 
     def subscript(self) -> tuple:
         """One subscript: literal, name, name + n, name - n (also a full expression)."""
@@ -153,7 +158,12 @@ class ReferenceParser(ParserState):
             raise Unsupported("OCCURS DEPENDING ON group", it.line)
         if receiving and it in o.chain():
             return None
-        return ("add", ("num", self.offset(t) - self.offset(it), 0), ("mul", ("load", "value", o.name, ()), ("num", t.size, 0)))
+        return ("add", ("num", self.offset(t) - self.offset(it), 0), ("mul", self.present(o), ("num", t.size, 0)))
+
+    def present(self, o: Item) -> tuple:
+        """The value of the field after DEPENDING ON."""
+        n = ("load", "value", o.name, ())
+        return n if self.ibm else digits_only(n, {o.name: o})
 
     def present_size(self, it: Item, line: int, receiving: bool = False) -> tuple:
         """The size of a field when the statement runs: a constant, unless a table OCCURS DEPENDING ON is in it."""

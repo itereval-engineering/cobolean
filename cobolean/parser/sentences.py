@@ -52,11 +52,13 @@ class SentenceParser(ParserState):
 
     def stmts(self, stop: set[str]) -> list:
         out: list = []
+        last = ""
         while True:
             t = self.peek()
             if t is None or t.kind != "word" or t.text in stop or t.text in ENDS or t.text not in VERBS:
+                self.last_verb = last
                 return out
-            start = self.i
+            start, last = self.i, t.text
             self.p.stmts += 1
             try:
                 self.stmt(out)

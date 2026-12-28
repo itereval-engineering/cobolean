@@ -32,7 +32,7 @@ def test_numbers_are_proved_without_other_axioms(library: str) -> None:
 
 ERRORS = [
     ("    return (2 * n + d) // (2 * d)\n", "    return (2 * n + d - 1) // (2 * d)\n"),  # ROUNDED sends a half down
-    ('        if h[-1] == "d" and not k.signed and', '        if h[-1] == "c" and not k.signed and'),  # a sign read in a COMP-3 without S
+    ('        if h[-1] == "d" and not k.signed:', '        if h[-1] == "c" and not k.signed:'),  # a sign read in a COMP-3 without S
     ("        if len(d) > digits or neg", "        if len(d) > digits + 1 or neg"),  # one digit too many by the fast way
 ]
 

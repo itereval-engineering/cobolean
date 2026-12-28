@@ -13,6 +13,8 @@ type Bool = Result<bool, Stop>;
 /// Nested PERFORMs, and the stack that they may need.
 const DEPTH: usize = 20_000;
 const STACK: usize = 50_000 * DEPTH;
+/// What stays free, for the library itself and for the end of the program.
+const MARGIN: usize = 4_000_000;
 
 /// PERFORM n TIMES
 pub fn times(n: impl Into<Dec>) -> Result<std::ops::Range<i128>, Stop> {
@@ -104,7 +106,12 @@ pub(crate) fn execute(data: &Data, paras: &[Paragraph], program: Paragraph, outs
         }
     };
     ws.outside = outside;
-    let r = catch_unwind(AssertUnwindSafe(|| ws.whole(program))).unwrap_or_else(|_| bad("defect of the library"));
+    let top = 0u8;
+    ws.floor = (std::ptr::addr_of!(top) as usize).saturating_sub(STACK - MARGIN);
+    let r = catch_unwind(AssertUnwindSafe(|| ws.whole(program))).unwrap_or_else(|why| match why.downcast() {
+        Ok(stop) => Err(*stop),
+        Err(_) => bad("defect of the library"),
+    });
     let mut ending = String::new();
     let (mut code, message) = match r {
         Ok(whole) => {

@@ -14,7 +14,8 @@ import Cobol.Runtime
 namespace Python
 open Core
 
-/-- `other` never holds a `V.num` (numbers are `int` or `Decimal`). -/
+/-- `other` never holds a `V.num` (numbers are `int` or `Decimal`). A `V.raw` is an object `Raw` of the library, which defines the
+operators. -/
 inductive Val where
   | int (i : Int)
   /-- `Decimal` with coefficient `c` and exponent `-s`. -/
@@ -106,14 +107,14 @@ def pyAdd : Val → Val → M Val
   | .int x, .dec c s => .ok (.dec (x * 10 ^ s + c) s)
   | .dec c s, .int y => .ok (.dec (c + y * 10 ^ s) s)
   | .dec c s, .dec d t => .ok (.dec (c * 10 ^ (max s t - s) + d * 10 ^ (max s t - t)) (max s t))
-  | _, _ => bad "number expected"
+  | x, y => (Core.add x.toV y.toV).map Val.ofV    -- the operators of `Raw`
 
 def pySub : Val → Val → M Val
   | .int x, .int y => .ok (.int (x - y))
   | .int x, .dec c s => .ok (.dec (x * 10 ^ s - c) s)
   | .dec c s, .int y => .ok (.dec (c - y * 10 ^ s) s)
   | .dec c s, .dec d t => .ok (.dec (c * 10 ^ (max s t - s) - d * 10 ^ (max s t - t)) (max s t))
-  | _, _ => bad "number expected"
+  | x, y => (Core.sub x.toV y.toV).map Val.ofV    -- the operators of `Raw`
 
 /-- Exponents add up. -/
 def pyMul : Val → Val → M Val
@@ -121,12 +122,12 @@ def pyMul : Val → Val → M Val
   | .int x, .dec c s => .ok (.dec (x * c) s)
   | .dec c s, .int y => .ok (.dec (c * y) s)
   | .dec c s, .dec d t => .ok (.dec (c * d) (s + t))
-  | _, _ => bad "number expected"
+  | x, y => (Core.mul x.toV y.toV).map Val.ofV    -- the operators of `Raw`
 
 def pyNeg : Val → M Val
   | .int x => .ok (.int (-x))
   | .dec c s => .ok (.dec (-c) s)
-  | _ => bad "number expected"
+  | x => (Core.neg x.toV).map Val.ofV
 
 def pyCmp (op : CmpOp) : Val → Val → M Val
   | .int x, .int y => .ok (.bool (op.holds x y))
@@ -134,7 +135,7 @@ def pyCmp (op : CmpOp) : Val → Val → M Val
   | .dec c s, .int y => .ok (.bool (op.holds c (y * 10 ^ s)))
   | .dec c s, .dec d t =>
     .ok (.bool (op.holds (c * 10 ^ (max s t - s)) (d * 10 ^ (max s t - t))))
-  | _, _ => bad "number expected"
+  | x, y => (Core.cmpRaw op x.toV y.toV).map Val.bool
 
 /-- `bool(v)` -/
 def Val.truthy : Val → Bool

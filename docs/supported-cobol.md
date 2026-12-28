@@ -6,7 +6,7 @@
 
 Each line was checked with a small program in both dialects. The script is `docs/checks/constructs.py`. Every program that was translated was also proved.
 
-The table is the same for the three targets: `docs/checks/constructs.py` translates and proves one small program for each "yes" in Python, Java and Rust. Full screens are the exception: they are refused in Java and Rust.
+The table is the same for the three targets: `docs/checks/constructs.py` translates and proves one small program for each "yes" in Python, Java and Rust.
 
 ## Data
 
@@ -38,6 +38,8 @@ The table is the same for the three targets: `docs/checks/constructs.py` transla
 | `SCREEN SECTION` ([experimental](full-screens.md)) | yes | **no** |
 | `REPORT SECTION` ([Report Writer](#report-writer)) | yes | **no** |
 
+An unsigned `DISPLAY` number of 18 digits at most can hold spaces or other characters, for example after text was read into its group. GnuCOBOL goes on, and what it reads depends on the statement. Without `--ibm`, the translated program does the same in `MOVE`, `DISPLAY`, calculations, comparisons, subscripts, `PERFORM` and `SORT`. It stops with exit code 77 where the answer of GnuCOBOL is not established: `ADD 0` to such a field, a comparison whose result depends on the way GnuCOBOL compares, `FUNCTION MAX`, and any field with a sign or in `COMP-3`.
+
 ## Report Writer
 
 A program with a `REPORT SECTION` is first rewritten without it: `INITIATE`, `GENERATE` and `TERMINATE` become paragraphs of ordinary COBOL, which count the lines, keep the controls and add the totals. The translation and the proof start from that program. **The rewriting itself is not proved.** The places of the lines in the pages are those of GnuCOBOL 3.1.2, found by comparing thousands of random reports with `checks/reports.py`. They are not always what the COBOL standard says.
@@ -45,13 +47,14 @@ A program with a `REPORT SECTION` is first rewritten without it: `INITIATE`, `GE
 - **Supported:** all the types of group but `CONTROL HEADING FINAL`, `CONTROL` with several fields and `FINAL`, the `PAGE` clause, `LINE` and `COLUMN` with a number or `PLUS`, `SOURCE`, `VALUE`, `SUM`, `GROUP INDICATE`, `BLANK WHEN ZERO`, `NEXT GROUP PLUS` in a `CONTROL FOOTING`, `LINE-COUNTER` and `PAGE-COUNTER`.
 - **Refused:** a report without `PAGE LIMIT` or `FIRST DETAIL`, a body group at a line number, `NEXT PAGE`, `USE BEFORE REPORTING`, `SUM ... UPON` and `RESET`, `CODE`, `OCCURS`, `GENERATE` of the report itself, items that overlap, several control headings, and the places where the layout of GnuCOBOL depends on more than the report says, such as `NEXT GROUP` before a `DETAIL` of several lines.
 - When a control footing with `NEXT GROUP` ends on the line of `LAST DETAIL`, the program stops.
-- When the `SOURCE` of a number does not hold digits, the program stops. GnuCOBOL prints other digits in their place.
+- When the `SOURCE` of a number holds letters or signs instead of digits, the program stops. Spaces print as zeros, as in GnuCOBOL.
 
 ## Statements
 
 | Construct | Default | IBM |
 |---|---|---|
 | `MOVE`, `MOVE CORRESPONDING`, reference modification | yes | yes |
+| `MOVE` of a text literal that is no whole number, such as `"3.5"`, to a `DISPLAY` number. Refused: a literal that begins with `$` or holds only spaces | yes | **no** |
 | `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`, `COMPUTE`, with `ROUNDED` and `ON SIZE ERROR` | yes | yes |
 | A calculation with several results that share bytes with what it reads | **no** | **no** |
 | `ON SIZE ERROR` with several receiving fields | yes | yes |
@@ -61,6 +64,7 @@ A program with a `REPORT SECTION` is first rewritten without it: `INITIATE`, `GE
 | Power of whole numbers with a variable exponent (`2 ** N`) | yes | yes |
 | Power of a number with decimals and a variable exponent (`(1 + RATE) ** N`) | yes | **no** |
 | Exponent of `0.25`, `0.5`, `1.5`... (IBM: stops when the rounded result is not sure) | **no** | yes |
+| `A = (B OR C)`: several objects in parentheses | yes | yes |
 | Division inside a condition | yes | **no** |
 | Division in the argument of a function, without `ON SIZE ERROR` in the same statement | yes | **no** |
 | `IF`, `EVALUATE` (with `ALSO`, `THRU`, `TRUE`), abbreviated conditions, class conditions | yes | yes |
@@ -108,10 +112,11 @@ A program with a `REPORT SECTION` is first rewritten without it: `INITIATE`, `GE
 | Record sequential files | yes | yes |
 | Line sequential files | yes | yes |
 | Indexed files, alternate keys with duplicates, `START`, `READ NEXT`, `REWRITE`, `DELETE` | yes | yes |
+| Indexed files with records of several sizes, when every `WRITE` and `REWRITE` names a record of the largest size | yes | **no** |
 | `DECLARATIVES` with `USE AFTER ERROR` | yes | yes |
 | Relative files with records of one size. Refused: `OPEN EXTEND`, `READ PREVIOUS` | yes | yes |
 | `WRITE ... ADVANCING` lines or `PAGE` | yes | yes |
-| `WRITE ... AT END-OF-PAGE` | **no** | **no** |
+| `LINAGE` with numbers, `LINAGE-COUNTER`, `WRITE ... AT END-OF-PAGE`. Refused: sizes given by a field, a program that sets `LINAGE-COUNTER`, `DECLARATIVES` in the same program | yes | **no** |
 | `SORT` with `USING`, `GIVING`, `INPUT PROCEDURE`, `OUTPUT PROCEDURE` | yes | yes |
 | `SORT` with indexed files | yes | **no** |
 | `MERGE` (IBM: stops if the records of a file are not in order) | yes | yes |
@@ -124,7 +129,7 @@ A program with a `REPORT SECTION` is first rewritten without it: `INITIATE`, `GE
 | `EXEC SQL` with host variables, cursors, `WHENEVER` | yes | yes |
 | Dynamic SQL with descriptors, rowsets | **no** | **no** |
 | `EXEC CICS` (`SEND`, `RECEIVE`, `READ`, `WRITE`, `LINK`, `RETURN`...) | **no** | yes |
-| `EXEC CICS` with `SET(ADDRESS OF ...)` | **no** | **no** |
+| `EXEC CICS` with `SET(ADDRESS OF ...)`, for storage that only this program sees ([which](sql-and-cics.md#addresses)) | **no** | yes |
 | `EXEC DLI` (IMS) | **no** | **no** |
 
 ## Limits on size

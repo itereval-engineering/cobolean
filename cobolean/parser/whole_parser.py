@@ -24,6 +24,7 @@ from cobolean.parser.links import LinkParser
 from cobolean.parser.loops import LoopParser
 from cobolean.parser.moves import MoveParser
 from cobolean.parser.overlaps import OverlapParser
+from cobolean.parser.pages import PageParser
 from cobolean.parser.procedure import ProcedureParser
 from cobolean.parser.references import ReferenceParser
 from cobolean.parser.relative_files import RelativeFileParser
@@ -68,6 +69,7 @@ class Parser(
     InspectParser,
     FileParser,
     FileRemovalParser,
+    PageParser,
     RelativeFileParser,
     VariableRecordParser,
     SortParser,

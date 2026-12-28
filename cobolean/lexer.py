@@ -16,8 +16,16 @@ NUMC = re.compile(r"\d*,\d+(?![A-Za-z0-9_]|-\S)|\d+(?![A-Za-z0-9_-])")
 FLOATING = re.compile(r"\d*[.,]\d*E[+-]?\d", re.I)
 END_OF_WORD = re.compile(r"[A-Za-z0-9_\x80-\xff-]+")
 PICTURE = re.compile(r"(?:(?!==)\S)*")
+#: what the end of a line and the next one, that continues it, would make together
+HALVES = re.compile(r".(?:\*[*>]|[<>=][<>=])|[^\w-][XZNHB][\"']", re.I)
 OPERATOR = re.compile(r"\*\*|>=(?!=)|<=|<>|[()=<>+\-*/:&]")  # not `>=` in ==<<TAG>>==
 END_EXEC = re.compile(r"\bEND-EXEC\b", re.I)
+WIDTH = 65  # columns 8 to 72
+
+
+def glue(text: str, i: int) -> str:
+    """For COPY and REPLACE, GnuCOBOL reads -1 or the end of A,1 as one word, and a comma without a space after it as a word."""
+    return text[i - 1] if i and (text[i - 1] in ",;" or text[i].isdigit() and text[i - 1] in "+-.") else ""
 
 
 class Lexer:
@@ -49,7 +57,7 @@ class Lexer:
             self.in_area_a = not self.free and len(text) - len(text.lstrip()) < 4
             self.goes_on = k + 1 < len(self.lines) and self.lines[k + 1][2]
             if continues and self.sql is None:
-                self.join(self.lines[k - 1])
+                self.join(next((x for x in reversed(self.lines[:k]) if x[1].strip()), self.lines[k - 1]))
             elif self.open is not None:
                 raise Unsupported("unterminated literal", n)
             end = -1
@@ -58,6 +66,7 @@ class Lexer:
                 self.step()
                 if len(self.toks) > known:
                     self.toks[known].touches = start == end
+                    self.toks[known].glue = glue(self.text, start)
                     end = self.i
         if self.open is not None:
             raise Unsupported("unterminated literal", self.open_line)
@@ -73,8 +82,19 @@ class Lexer:
                 raise Unsupported("continued literal", self.n)
             self.i += 1
             self.literal(quote, prefix, so_far)
+        elif len(before[1]) >= WIDTH and before[1][-1] in "\"'" and self.text[self.i : self.i + 1] == before[1][-1]:
+            raise Unsupported("continued literal", self.n)  # GnuCOBOL reads the two quotes as one inside the literal
+        elif self.halves(before[1].rstrip()):
+            raise Unsupported("continued word", self.n)
         elif self.toks and self.toks[-1].kind in ("word", "num") and (m := END_OF_WORD.match(self.text, self.i)):
             self.join_word(m[0], before)
+
+    def halves(self, before: str) -> bool:
+        """The two lines cut a number or a sign: GnuCOBOL reads `1.` and `5` as 1.5."""
+        point = "," if self.number is NUMC else "."
+        after = self.text[self.i : self.i + 2]
+        number = before.endswith(point) and after[:1].isdigit() or before[-1:].isdigit() and after[:1] == point and after[1:].isdigit()
+        return number or HALVES.match(before[-2:].rjust(2) + after) is not None
 
     def join_word(self, rest: str, before: Line) -> None:
         """The two parts are one word."""

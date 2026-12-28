@@ -3,7 +3,7 @@
        DATA DIVISION.
        WORKING-STORAGE SECTION.
        01 RECORD-IN.
-          05 QUANTITY PIC 9(3).
+          05 QUANTITY PIC S9(3).
        PROCEDURE DIVISION.
            MOVE "A?C" TO RECORD-IN.
            ADD 1 TO QUANTITY.

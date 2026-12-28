@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from cobolean.parser.addresses import AddressParser
 from cobolean.parser.model import FIG
+from cobolean.parser.raw_numbers import short
 from cobolean.parser.trees import lit_as_value, loads
 from cobolean.source import Unsupported
 
@@ -64,4 +65,8 @@ class SetParser(AddressParser):
             wraps = r[0].kind[4] == "comp5" and not r[0].kind[3] and not (op == "add" and e[0] == "num" and e[1] >= 0)
             if op and wraps and not self.ibm:
                 raise self.bad("SET DOWN of an unsigned COMP-5 field")  # below zero, GnuCOBOL does not truncate it
-            out.append(("assign", "move", r[0].name, tuple(r[1]), (op, self.load(r), e) if op else e))
+            out.append(("assign", "move", r[0].name, tuple(r[1]), self.added(op, r, e) if op else e))
+
+    def added(self, op: str, r: tuple, e: tuple) -> tuple:
+        x = (op, self.load(r), e)
+        return x if self.ibm else short(x, e, self.by_name())

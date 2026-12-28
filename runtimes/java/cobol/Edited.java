@@ -36,7 +36,8 @@ public final class Edited extends Item {
             if (st.ibm && r.isZero() && v.sign() < 0 && p.chars().anyMatch(c -> "-+CD".indexOf(c) >= 0)) throw new CobolError("negative number rounded to zero");
             v = r;
         }
-        String t = st.ibm ? IbmEdit.edit(p, blankWhenZero, v.coefficient(), v.scale()) : CoboleanText.edit(p, blankWhenZero, v);
+        String t = st.ibm ? IbmEdit.edit(p, blankWhenZero, v.coefficient(), v.scale())
+            : v instanceof Raw r ? CoboleanText.editSpaces(p, blankWhenZero, r) : CoboleanText.edit(p, blankWhenZero, v);
         t = point(t);
         if (t.length() != size) throw new CobolError("edited size");
         t.getBytes(0, size, st.mem, o);

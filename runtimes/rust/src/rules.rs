@@ -5,7 +5,8 @@
 //! programs show.
 
 use crate::dec::Dec;
-use crate::value::{Res, Stop};
+use crate::raw::Raw;
+use crate::value::{bad, Res, Stop};
 use num_bigint::{BigInt, BigUint, Sign};
 use num_traits::{ToPrimitive, Zero};
 
@@ -59,6 +60,8 @@ struct Edited {
     point: usize,
     /// the digit under each position
     under: Vec<u8>,
+    /// the positions of a space, for a number with spaces: they count as digits
+    blank: Vec<usize>,
     zero: bool,
     negative: bool,
     /// first position that prints
@@ -66,7 +69,41 @@ struct Edited {
 }
 
 impl Edited {
-    fn new(pic: &str, n: &BigInt, s: u32) -> Res<Edited> {
+    fn of_number(pic: &str, n: &BigInt, s: u32) -> Res<Edited> {
+        let mut e = Edited::new(pic)?;
+        let decimals = e.decimals();
+        let mut rest = n.magnitude() * ten(decimals as u32) / ten(s);
+        for i in e.places().into_iter().rev() {
+            e.under[i] = (&rest % 10u32).to_u8().unwrap_or(0);
+            rest /= 10u32;
+        }
+        e.zero = e.under.iter().all(|d| *d == 0);
+        e.negative = n.sign() == Sign::Minus && !e.zero;
+        Ok(e.printed_from())
+    }
+
+    /// Before the point a space is printed as it is, and it stops the suppression of the zeros; after the point it is a 0.
+    fn of_spaces(pic: &str, r: &Raw) -> Res<Edited> {
+        if r.has_other_than_spaces() {
+            return bad("invalid digits");
+        }
+        let mut e = Edited::new(pic)?;
+        let places = e.places();
+        let whole = places.len() - e.decimals();
+        let digits = r.aligned(whole, e.decimals());
+        for (k, (i, c)) in places.into_iter().zip(&digits).enumerate() {
+            if *c != b' ' {
+                e.under[i] = c - b'0';
+            } else if k < whole {
+                e.under[i] = 1;
+                e.blank.push(i);
+            }
+        }
+        e.zero = digits.iter().all(|c| *c == b'0');
+        Ok(e.printed_from())
+    }
+
+    fn new(pic: &str) -> Res<Edited> {
         let p = pic.as_bytes();
         let cells: Vec<u8> = p.iter().copied().filter(|c| *c != b'V').collect();
         let float = [b'$', b'+', b'-'].into_iter().find(|c| count(&cells, *c) > 1);
@@ -74,14 +111,25 @@ impl Edited {
         let odd = closing && float == Some(b'$') && !cells.iter().any(|c| b"9Z*".contains(c));
         let end = if closing && !odd { cells.len() - 1 } else { cells.len() };
         let point = point_at(p).unwrap_or(end).min(cells.len());
-        let mut e = Edited { cells, float, odd, point, under: vec![], zero: true, negative: false, firm: 0 };
+        let under = vec![0; cells.len()];
+        let e = Edited { cells, float, odd, point, under, blank: vec![], zero: true, negative: false, firm: 0 };
         e.check(p)?;
-        e.spread(n, s);
-        e.zero = e.under.iter().all(|d| *d == 0);
-        e.negative = n.sign() == Sign::Minus && !e.zero;
-        let firm = e.cells.iter().zip(&e.under).position(|(c, d)| *c == b'9' || *d != 0);
-        e.firm = firm.unwrap_or(e.cells.len()).min(point);
         Ok(e)
+    }
+
+    fn printed_from(mut self) -> Edited {
+        let firm = self.cells.iter().zip(&self.under).position(|(c, d)| *c == b'9' || *d != 0);
+        self.firm = firm.unwrap_or(self.cells.len()).min(self.point);
+        self
+    }
+
+    /// The positions of the digits.
+    fn places(&self) -> Vec<usize> {
+        (0..self.cells.len()).filter(|i| is_digit_cell(self.cells[*i])).collect()
+    }
+
+    fn decimals(&self) -> usize {
+        self.cells[self.point..].iter().filter(|c| is_digit_cell(**c)).count()
     }
 
     fn check(&self, pic: &[u8]) -> Res<()> {
@@ -103,16 +151,6 @@ impl Edited {
 
     fn start(&self, c: u8) -> usize {
         self.cells.iter().position(|x| *x == c).unwrap_or(self.cells.len())
-    }
-
-    fn spread(&mut self, n: &BigInt, s: u32) {
-        let decimals = self.cells[self.point..].iter().filter(|c| is_digit_cell(**c)).count();
-        let mut rest = n.magnitude() * ten(decimals as u32) / ten(s);
-        self.under = vec![0; self.cells.len()];
-        for i in (0..self.cells.len()).rev().filter(|i| is_digit_cell(self.cells[*i])) {
-            self.under[i] = (&rest % 10u32).to_u8().unwrap_or(0);
-            rest /= 10u32;
-        }
     }
 
     /// What an editing symbol prints.
@@ -167,6 +205,17 @@ impl Edited {
         }
     }
 
+    /// Drop the floating symbol `f` of a number with spaces before the point: on the last space.
+    fn drop_on_space(&self, f: u8, out: &mut [u8]) -> Res<()> {
+        if self.odd || self.cells[0] != f {
+            return bad("spaces in a PICTURE with a floating symbol");
+        }
+        out[0] = b' ';
+        let spot = out[..self.point].iter().rposition(|c| *c == b' ').unwrap_or(0);
+        out[spot] = self.printed(f);
+        Ok(())
+    }
+
     /// Drop the floating symbol `f` next to the first printed position.
     fn drop_float(&self, f: u8, out: &mut [u8]) {
         let start = self.start(f);
@@ -198,7 +247,15 @@ impl Edited {
 }
 
 pub fn edit_gnu(pic: &str, blank_when_zero: bool, n: &BigInt, s: u32) -> Res<Vec<u8>> {
-    let e = Edited::new(pic, n, s)?;
+    edited(&Edited::of_number(pic, n, s)?, blank_when_zero)
+}
+
+/// MOVE of digits and spaces to an edited field.
+pub fn edit_spaces(pic: &str, blank_when_zero: bool, r: &Raw) -> Res<Vec<u8>> {
+    edited(&Edited::of_spaces(pic, r)?, blank_when_zero)
+}
+
+fn edited(e: &Edited, blank_when_zero: bool) -> Res<Vec<u8>> {
     if e.zero && (blank_when_zero || !e.cells.contains(&b'9')) {
         let star = e.cells.contains(&b'*');
         let blank = |c: &u8| {
@@ -212,9 +269,15 @@ pub fn edit_gnu(pic: &str, blank_when_zero: bool, n: &BigInt, s: u32) -> Res<Vec
         };
         return Ok(e.cells.iter().map(blank).collect());
     }
-    let mut out: Vec<u8> = (0..e.cells.len()).map(|i| e.cell(i)).collect();
+    let mut out: Vec<u8> = (0..e.cells.len())
+        .map(|i| if e.blank.contains(&i) && (b"9Z*".contains(&e.cells[i]) || Some(e.cells[i]) == e.float) { b' ' } else { e.cell(i) })
+        .collect();
     if let Some(f) = e.float {
-        e.drop_float(f, &mut out);
+        if e.blank.is_empty() {
+            e.drop_float(f, &mut out);
+        } else {
+            e.drop_on_space(f, &mut out)?;
+        }
     } else if is_sign(e.cells[0]) && e.cells[..e.cells.len() - 1].contains(&b'$') {
         out[0] = e.cells[0];
     }

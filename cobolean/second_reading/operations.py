@@ -13,6 +13,7 @@ from cobolean.second_reading.initializing import Initializing
 from cobolean.second_reading.leaving import Leaving
 from cobolean.second_reading.meaning import equal
 from cobolean.second_reading.operands import Names, combine
+from cobolean.second_reading.pages import Paging
 from cobolean.second_reading.procedure import Procedure
 from cobolean.second_reading.records import Field
 from cobolean.second_reading.runs import Run, Runs, files_of
@@ -32,12 +33,13 @@ CLOCKS = {
 FILE_VERBS = {"OPEN", "CLOSE", "READ", "RETURN", "WRITE", "REWRITE", "RELEASE", "DELETE", "START"}
 
 
-class Operations(Leaving, Initializing):
+class Operations(Leaving, Initializing, Paging):
     """Says what differs in one statement, or "" . `places`: paragraph of the tree -> its rank in the second reading."""
 
     def __init__(self, tree: Tree, names: Names, procedure: Procedure, files: dict[str, Select], program: Program, altered: dict, ibm: bool) -> None:
         self.tree, self.names, self.procedure, self.files = tree, names, procedure, files
         self.cobol_files = {f["name"]: name for name, f in program.files.items() if f["name"]}
+        self.first_files = program.files
         self.altered, self.ibm = altered, ibm
         self.modules: dict[str, str] = {}  # REPOSITORY PROGRAM: name -> module
         self.places: dict[str, int] = {}
@@ -45,6 +47,7 @@ class Operations(Leaving, Initializing):
 
     def difference(self, s: Statement, n: Node) -> str:
         theirs = actions(self.tree, n.made, self.names)
+        self.keeps_counter(s, theirs)
         if s.verb in stores.READERS:
             mine = stores.said(s.verb, s.head, self.names)
             return "" if mine is None or any(name == "exchange" for name, _ in theirs.runs) else self.stores_differ(mine, theirs)
@@ -61,6 +64,8 @@ class Operations(Leaving, Initializing):
                 theirs.stores = [x for x in theirs.stores if x.where[1] not in records or x.value[0] != "field" or not self.names.is_added(x.value[1])]
             if s.verb in ("READ", "WRITE"):
                 theirs.stores = [x for x in theirs.stores if not self.is_next_number(x)]
+            if pages := self.pages_of(said):
+                return self.page_differs(s, n, said, theirs, pages)
             return self.stores_differ(said.stores, theirs) or self.runs_differ(said.runs, theirs)
         other: Callable[[Statement, Actions], str] | None = getattr(self, f"{s.verb.lower()}_differs", None)
         return other(s, theirs) if other else ""

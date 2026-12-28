@@ -6,6 +6,7 @@ import re
 
 from cobolean.ibm_floating import Floating, is_floating
 from cobolean.parser.model import ZONED, Item
+from cobolean.parser.raw_numbers import digits_only
 from cobolean.parser.scaled import digits_or_stop, same_digits
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import all_loads, locating, made_of
@@ -32,14 +33,13 @@ class MoveParser(ParserState):
             self.corr(out, a, b, ln)
             return
         self.draws = []
-        number = self.trimmed_with_sign(out)
+        number, trimmed = self.trimmed_with_sign(out)
         v = ("text", ("prim", "trim", (self.as_text(number, ln),))) if number else self.value()
         drawn, self.draws = self.draws, None
         out += drawn
-        self.need("TO")
-        targets = []
-        while self.is_data():
-            targets.append(self.ref())
+        targets = self.receiving_fields()
+        if trimmed and any(t[0].kind[0] in ("num", "edited") for t in targets):
+            self.digits_only(out, trimmed)
         for target in targets:
             move = self.move(v, target, ln)
             if len(targets) > 1 and v[0] == "ref" and v[1][1] and self.is_num(v[1]) and move[1] == "raw" and move[4][0] == "load" and self.is_num(target):
@@ -47,8 +47,6 @@ class MoveParser(ParserState):
             out.append(move)
         if drawn and len(targets) > 1:
             raise Unsupported("FUNCTION RANDOM", ln)
-        if not targets:
-            self.ref()
         if v[0] in ("ref", "expr", "text") and len(targets) > 1:  # a target may change the source before the next one reads it
             before = [(it, s, rm) for it, s, rm in targets[:-1] if v[0] != "ref" or rm is not None or v[1][2] is not None or it is not v[1][0]]
             source = [self.load(v[1], "text")] if v[0] == "ref" else all_loads(v[1])
@@ -59,6 +57,14 @@ class MoveParser(ParserState):
                 for it, _, rm in targets:
                     if rm is None and not self.ibm:
                         self.present_size(it, ln, receiving=True)
+
+    def receiving_fields(self) -> list[tuple]:
+        """The fields after TO, one at least."""
+        self.need("TO")
+        fields = [self.ref()]
+        while self.is_data():
+            fields.append(self.ref())
+        return fields
 
     def trimmed_number(self, out: list[tuple] | None = None) -> tuple | None:
         """FUNCTION TRIM of a number: GnuCOBOL still shows it as the number. In a binary or packed one it takes away the bytes
@@ -80,19 +86,20 @@ class MoveParser(ParserState):
         self.i = save
         return None
 
-    def trimmed_with_sign(self, out: list[tuple]) -> tuple | None:
-        """The number in FUNCTION TRIM, if it has a sign or decimals: the result still has them."""
+    def trimmed_with_sign(self, out: list[tuple]) -> tuple[tuple | None, tuple | None]:
+        """The number in FUNCTION TRIM, if it has a sign or decimals: the result still has them. Second, another number there: the text
+        is read next."""
         save = self.i
         v = self.trimmed_number()
         if v is None or not any(v[1][0].kind[2:4]):
             self.i = save
-            return None
-        return self.digits_only(out, v)
+            return None, v
+        return self.digits_only(out, v), None
 
     def digits_only(self, out: list[tuple], number: tuple | None) -> tuple | None:
         """The program stops if this number has bytes that are not digits: GnuCOBOL does not copy them as they are."""
         if number:
-            out.append(("if", ("cmp", "eq", self.load(number[1]), ("num", 0, 0)), [], []))
+            out.append(("if", ("cmp", "eq", digits_only(self.load(number[1]), self.by_name()), ("num", 0, 0)), [], []))
         return number
 
     def corr(self, out: list, a: tuple, b: tuple, ln: int) -> None:
@@ -206,6 +213,22 @@ class MoveParser(ParserState):
             return ("assign", "raw", it.name, subs, ("prim", "moved", (("load", "ref", *number[2:]), ("load", "ref", it.name, subs))))
         return ("assign", "move", it.name, subs, number)
 
+    def check_literal(self, text: str, it: Item, ln: int) -> None:
+        """The texts that were compared with GnuCOBOL: it does nothing at all for one that begins with $."""
+        shown = (it.kind[4] in ("disp", "sepT", "sepL") or it.kind[4] == "lead" and it.kind[2] > 0) and not it.tens and it.kind[2] >= 0
+        spaces = not text.strip(" ") and (it.kind[2] > 0 or it.kind[4] != "disp" or len(text) < it.kind[1])  # GnuCOBOL fills the field with them
+        if (
+            self.ibm
+            or spaces
+            or not shown
+            or not 1 <= len(text) <= 18
+            or text[0] == "$"
+            or not (text.isascii() and text.isprintable())
+            or self.p.dpc
+            and "," in text
+        ):
+            raise Unsupported("MOVE text literal to numeric", ln)
+
     def move_to_number(self, v: tuple, it: Item, subs: tuple, ln: int) -> tuple:
         """MOVE to a number or to an edited number."""
         k = it.kind[0]
@@ -224,9 +247,12 @@ class MoveParser(ParserState):
                 return ("assign", "move", it.name, subs, ("num", int(v[1]), 0))
             if re.fullmatch(r"\d{1,18}", v[1]):
                 return ("assign", "move", it.name, subs, ("num", int(v[1]), 0))
-            if (
-                self.ibm or k == "num" or it.kind[6] or not re.fullmatch(r" *\d{1,18}\.\d{1,9}", v[1])
-            ):  # GnuCOBOL writes other characters than digits in a number
+            if k == "num":
+                self.check_literal(v[1], it, ln)
+                if it.kind[2] == 0 and it.kind[4] == "disp":  # GnuCOBOL copies the characters, even those that are not digits
+                    size = it.kind[1]
+                    return ("assign", "raw", it.name, subs, ("str", v[1].rjust(size, "0")[-size:]))
+            elif self.ibm or it.kind[6] or not re.fullmatch(r" *\d{1,18}\.\d{1,9}", v[1]):
                 raise Unsupported("MOVE text literal to numeric", ln)
         if v[0] == "num":
             return ("assign", "move", it.name, subs, ("num", v[1], v[2]))

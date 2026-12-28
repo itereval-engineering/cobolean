@@ -41,6 +41,8 @@ def translate(folder: Path, command: str) -> tuple[str, list[str]]:
         ("WRITE OPERATOR TEXT(T) REPLY(U)", 'CICS WRITE OPERATOR TEXT=<0 REPLY=>0 EIB=>1", 1, ws.ref.t, ws.ref.u,'),
         ("RETRIEVE INTO(T) RTRANSID(U)", 'CICS RETRIEVE INTO=>0 RTRANSID=>1 EIB=>2", 0, ws.ref.t, ws.ref.u,'),
         ("INQUIRE TRANSACTION(T) PRIORITY(N)", 'CICS INQUIRE TRANSACTION=<0 PRIORITY=>0 EIB=>1", 1, ws.ref.t, ws.ref.n,'),
+        ("INQUIRE FILE(T) DSNAME(U)", 'CICS INQUIRE FILE=<0 DSNAME=>0 EIB=>1", 1, ws.ref.t, ws.ref.u,'),
+        ("INQUIRE TSQNAME(T) NUMITEMS(N)", 'CICS INQUIRE TSQNAME=<0 NUMITEMS=>0 EIB=>1", 1, ws.ref.t, ws.ref.n,'),
         ("INQUIRE FILE(T) NEXT", 'CICS INQUIRE FILE=>0 NEXT EIB=>1", 0, ws.ref.t,'),
         ("WEB SEND FROM(T) ACTION(DFHVALUE(EVENTUAL))", 'CICS WEB SEND FROM=<0 ACTION=<1 EIB=>0", 2, ws.ref.t, "DFHVALUE(EVENTUAL)",'),
         ("SPOOLREAD TOKEN(T) INTO(U) TOFLENGTH(N)", 'CICS SPOOLREAD TOKEN=<0 INTO=>0 TOFLENGTH=<1>1 EIB=>2", 2, ws.ref.t, ws.ref.n, ws.ref.u, ws.ref.n,'),

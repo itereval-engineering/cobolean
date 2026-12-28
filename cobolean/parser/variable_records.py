@@ -30,6 +30,26 @@ class VariableRecordParser(ParserState):
         if not f["depending"] and f["org"] == "sequential":
             f["sized"] = self.hidden(f["cob"] + "-record-size", ("num", 9, 0, True, "comp5"), ("num", 0, 0))
 
+    def record_sizes(self, f: dict[str, Any]) -> None:
+        """RECORD CONTAINS and RECORD VARYING, in an FD."""
+        self.i += 1
+        self.opt("IS")
+        self.opt("CONTAINS")
+        var = self.opt("VARYING")
+        self.opt("IN")
+        self.opt("SIZE")
+        self.opt("FROM")
+        a = b = None
+        if self.token().kind == "num":
+            a = int(self.next().text)
+        if self.opt("TO"):
+            b = int(self.next().text)
+        self.opt("CHARACTERS")
+        if self.opt("DEPENDING"):
+            self.opt("ON")
+            f["depending"] = self.next().text
+        f["cmin"], f["cmax"] = (a, b) if var or b is not None else (0, a)
+
     def may_be_short(self, record: Item, f: dict[str, Any]) -> bool:
         """The number of occurrences can be below the smallest one, without a RECORD ... DEPENDING ON that shows it."""
         table = self.last_table(record)

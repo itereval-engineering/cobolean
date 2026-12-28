@@ -111,7 +111,7 @@ def drawn(n: int, seed: int, ibm: bool) -> list[str]:
     numbers_cases.rnd.seed(f"{seed} {ibm}")
     n_c = numbers_cases
     n_c.USAGES = [*IBM, "zdisp", "zcomp3", "zcomp"] if ibm else [*GNU, "disp", "comp3", "comp", "index"]
-    makers = [n_c.store] * 8 + [n_c.load] * 6 + ([ibm_function] * 4 if ibm else [n_c.function] * 6 + [n_c.nested] * 5 + [n_c.kept] * 4)
+    makers = [n_c.store] * 8 + [n_c.load] * 6 + ([ibm_function] * 4 if ibm else [n_c.function] * 6 + [n_c.nested] * 5 + [n_c.kept] * 4 + [n_c.with_raw] * 6)
     comma = f"L {int(seed % 3 == 0)} "
     return [comma + c[4:] if c.startswith("L ") else c for c in (n_c.rnd.choice(makers)() for _ in range(n))]
 

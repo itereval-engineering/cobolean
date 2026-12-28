@@ -20,7 +20,7 @@ NAME     DFHMDF POS=(1,1),LENGTH=20,ATTRB=UNPROT
 """
 
 
-@pytest.mark.parametrize("file", ["CUST", "CUST.cpy", "cust.CPY", "Cust.dcl", "CUST.INC", "CUST.txt"])
+@pytest.mark.parametrize("file", ["CUST", "CUST.cpy", "cust.CPY", "Cust.dcl", "CUST.INC", "CUST.txt", "CUST.DCLGEN"])
 def test_a_copybook_is_found_under_any_extension_and_case(tmp_path: Path, file: str) -> None:
     """The members of a mainframe have neither."""
     # GIVEN a copybook as a transfer may name it
@@ -67,6 +67,30 @@ def test_a_map_shifted_by_one_column_gives_the_same_fields() -> None:
     # WHEN it is assembled
     # THEN nothing changes
     assert symbolic(shifted) == symbolic(MAP)
+
+
+@pytest.mark.parametrize("column", [60, 71, 74])
+def test_a_mark_of_continuation_may_have_moved(column: int) -> None:
+    """An editor that turns blanks into tabs, or the reverse, moves it out of column 72."""
+    # GIVEN a map whose marks are in another column
+    lines = [x[:-1].rstrip().ljust(column - 1) + "X" if x[71:72] == "X" else x for x in MAP.splitlines()]
+    # WHEN it is assembled
+    # THEN the lines are joined all the same
+    assert symbolic("\n".join(lines)) == symbolic(MAP)
+
+
+def test_a_map_is_found_by_the_name_of_its_mapset(tmp_path: Path) -> None:
+    """COPY gives the name of the mapset, and the file may have the name of the program."""
+    # GIVEN a folder of maps where one file holds the mapset SET1
+    (tmp_path / "bms").mkdir()
+    (tmp_path / "bms" / "PROG1.bms").write_text(MAP, encoding="utf-8")
+    (tmp_path / "bms" / "PROG2.bms").write_text(MAP.replace("SET1", "SET2"), encoding="utf-8")
+    # WHEN SET1 is looked for, then again beside a second file that also holds it
+    found = find_copy("SET1", [tmp_path])
+    (tmp_path / "bms" / "PROG3.bms").write_text(MAP, encoding="utf-8")
+    # THEN it is found the first time only: nothing says which one is right
+    assert found == tmp_path / "bms" / "PROG1.bms"
+    assert find_copy("SET1", [tmp_path]) is None
 
 
 def test_the_attributes_of_extatt_and_dsatts_are_combined() -> None:

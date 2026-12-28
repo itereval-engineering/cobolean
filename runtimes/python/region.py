@@ -27,31 +27,13 @@ from functools import partialmethod
 from pathlib import Path
 
 import cobolrt
-from answers import Draws, dialect
+from answers import CONDITIONS, Draws, dialect
 from cobolrt import CobolError, Num, W
 
 KEYS = {
     **dict(zip("ENTER CLEAR PA1 PA2 PA3 PF10 PF11 PF12 PF22 PF23 PF24".split(), bytes.fromhex("7D6D6C6E6B7A7B7C4A4B4C"), strict=True)),
     **{f"PF{i}": 0xF0 + i for i in range(1, 10)},
     **{f"PF{12 + i}": 0xC0 + i for i in range(1, 10)},
-}
-CONDITIONS = {
-    "NORMAL": 0,
-    "ERROR": 1,
-    "FILENOTFOUND": 12,
-    "NOTFND": 13,
-    "DUPREC": 14,
-    "DUPKEY": 15,
-    "INVREQ": 16,
-    "ENDFILE": 20,
-    "LENGERR": 22,
-    "QZERO": 23,
-    "ITEMERR": 26,
-    "PGMIDERR": 27,
-    "TRANSIDERR": 28,
-    "MAPFAIL": 36,
-    "QIDERR": 44,
-    "CONTAINERERR": 110,
 }
 
 
@@ -302,7 +284,7 @@ class Region:
                 self.levels[-1]["end"] = ("ABEND", f"exit {e.code}", b"")
                 self.log.append({"abend": f"exit {e.code}", "program": program.strip()})
         finally:
-            if i := W.ws._items.get("dfhcommarea"):  # the program shares this area with the one that links to it
+            if (i := W.ws._items.get("dfhcommarea")) and not self.levels[-1].get("apart"):  # the program shares this area with the one that links to it
                 own = bytes(W.ws._mem[i.off : i.off + i.size])[: len(area)]
                 self.levels[-1]["area"] = own + area[len(own) :]
             W.ws, W.paras = saved
@@ -385,10 +367,16 @@ class Region:
         return b if n is None else b[: int(n)]
 
     def put(self, name, v):
+        if name == "INTO" and "AREA" in self.options:
+            self.put("GIVEN", 1)
+            name = "AREA"
         o = self.options.get(name)
         if o is None or o[1] is None:
             return
-        info = self.areas[o[1]]
+        info, level = self.areas[o[1]], self.levels[-1]
+        if info.name == "dfhcommarea" and "AREA" in self.options and not level.get("apart"):  # new storage: the caller keeps its own
+            own = bytes(W.ws._mem[info.off : info.off + info.size])[: len(level["area"])]
+            level["area"], level["apart"] = own + level["area"][len(own) :], True
         if isinstance(v, bytes):
             self.out[o[1]] = v[: info.size]
         elif isinstance(info.kind, Num):
@@ -481,6 +469,11 @@ class Region:
             (self.sql.db.rollback if "ROLLBACK" in self.flags else self.sql.db.commit)()
 
     do_enq = do_deq = do_delay = do_unlock = do_suspend = do_dump = do_set = lambda self: None
+
+    def do_getmain(self):
+        """CICS leaves what it wants in the storage without INITIMG: binary zeros here."""
+        if "AREA" in self.options:
+            self.put("INTO", (self.data("INITIMG")[:1] if "INITIMG" in self.options else b"\0") * self.areas[self.options["AREA"][1]].size)
 
     # terminal
     def do_send(self):

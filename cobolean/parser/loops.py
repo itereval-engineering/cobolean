@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from cobolean.parser.model import VERBS
+from cobolean.parser.raw_numbers import short
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import before_break, before_continue, direct, uses
 from cobolean.source import Unsupported
@@ -190,8 +191,12 @@ class LoopParser(ParserState):
         item, subscripts = c.ref[0], tuple(c.ref[1])
         # GnuCOBOL lets a COMP counter grow past its picture here: out of the model
         store = "check" if item.kind[4] == "comp" else "move"  # not "zcomp": TRUNC(STD)
-        c.advance = ("assign", store, item.name, subscripts, self.kept(self.moved("add", self.load(c.ref), c.step, ("comp", "comp5")), c.step))
+        c.advance = ("assign", store, item.name, subscripts, self.step(c))
         c.init = ("assign", "move", item.name, subscripts, c.start)
+
+    def step(self, c: Counter) -> tuple:
+        e = self.kept(self.moved("add", self.load(c.ref), c.step, ("comp", "comp5")), c.step)
+        return e if self.ibm else short(e, c.step, self.by_name())
 
     def tested_last(self, counters: list[Counter], body: list[tuple], left: str | None) -> list[tuple]:
         """WITH TEST AFTER: the body, then the condition, then the step. One loop per counter."""

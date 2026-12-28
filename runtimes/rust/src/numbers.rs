@@ -80,10 +80,11 @@ fn short_quotient(a: &Dec, b: &Dec) -> Option<Dec> {
 /// Quotient cut at 38 decimals, plus one for each decimal the dividend has over the divisor.
 pub fn div(a: impl Into<Dec>, b: impl Into<Dec>) -> Res<Dec> {
     let (a, b) = (a.into(), b.into());
+    let nothing = a.is_zero();
     if b.is_zero() {
         return Err(Stop::Size);
     }
-    if a.is_zero() {
+    if nothing {
         return Ok(Dec::new(0, 0));
     }
     let (s, t) = (a.scale(), b.scale());

@@ -6,7 +6,7 @@ import java.math.BigInteger;
  * An exact, immutable decimal number: coefficient * 10^-scale. No limit on the size: a coefficient
  * lives in a {@code long} while it fits, and moves to a BigInteger when an operation overflows.
  */
-public final class Dec {
+public sealed class Dec permits Raw {
     static final long[] P = new long[19];
     static { P[0] = 1; for (int i = 1; i < 19; i++) P[i] = P[i - 1] * 10; }
     private static final BigInteger[] BP = new BigInteger[80];
@@ -25,6 +25,9 @@ public final class Dec {
         this.c = c; this.big = big; this.scale = scale; this.decimals = decimals;
     }
 
+    /** A number that is not in the storage as digits: Raw. */
+    Dec(BigInteger b, int scale) { this(b.bitLength() < 64 ? b.longValue() : 0, b.bitLength() < 64 ? null : b, scale, scale); }
+
     static Dec of(long c, int scale) { return new Dec(c, null, scale, scale); }
 
     static Dec of(BigInteger b, int scale) { return of(b, scale, scale); }
@@ -37,9 +40,10 @@ public final class Dec {
 
     int scale() { return scale; }
     int decimals() { return decimals; }
-    BigInteger coefficient() { return big != null ? big : BigInteger.valueOf(c); }
+    BigInteger coefficient() { return amount(); }
+    private BigInteger amount() { return big != null ? big : BigInteger.valueOf(c); }
 
-    private BigInteger at(int s) { return s == scale ? coefficient() : coefficient().multiply(pow10(s - scale)); }
+    private BigInteger at(int s) { return s == scale ? amount() : amount().multiply(pow10(s - scale)); }
 
     public Dec plus(Dec o) {
         if (big == null && o.big == null) {
@@ -65,27 +69,32 @@ public final class Dec {
             long r = c * o.c;
             if (Math.multiplyHigh(c, o.c) == r >> 63) return new Dec(r, null, scale + o.scale, decimals + o.decimals);
         }
-        return of(coefficient().multiply(o.coefficient()), scale + o.scale, decimals + o.decimals);
+        return of(amount().multiply(o.amount()), scale + o.scale, decimals + o.decimals);
     }
 
     public Dec times(long o) { return times(of(o, 0)); }
 
     public Dec negate() {
-        return big == null && c != Long.MIN_VALUE ? new Dec(-c, null, scale, decimals) : of(coefficient().negate(), scale, decimals);
+        return big == null && c != Long.MIN_VALUE ? new Dec(-c, null, scale, decimals) : of(amount().negate(), scale, decimals);
     }
 
+    /** The comparisons of the library: they stop on a Raw. */
     public int compareTo(Dec o) {
+        if (o instanceof Raw) return o.compareTo(this);
         if (big == null && o.big == null && scale == o.scale) return Long.compare(c, o.c);
         int s = Math.max(scale, o.scale);
         return at(s).compareTo(o.at(s));
     }
 
-    public boolean eq(Dec o) { return compareTo(o) == 0; }
-    public boolean ne(Dec o) { return compareTo(o) != 0; }
-    public boolean lt(Dec o) { return compareTo(o) < 0; }
-    public boolean le(Dec o) { return compareTo(o) <= 0; }
-    public boolean gt(Dec o) { return compareTo(o) > 0; }
-    public boolean ge(Dec o) { return compareTo(o) >= 0; }
+    /** The comparisons of the program. `equal`: only whether the numbers are equal. */
+    int order(Dec o, boolean equal) { return o instanceof Raw ? -o.order(this, equal) : compareTo(o); }
+
+    public boolean eq(Dec o) { return order(o, true) == 0; }
+    public boolean ne(Dec o) { return order(o, true) != 0; }
+    public boolean lt(Dec o) { return order(o, false) < 0; }
+    public boolean le(Dec o) { return order(o, false) <= 0; }
+    public boolean gt(Dec o) { return order(o, false) > 0; }
+    public boolean ge(Dec o) { return order(o, false) >= 0; }
     public boolean eq(long o) { return eq(of(o, 0)); }
     public boolean ne(long o) { return ne(of(o, 0)); }
     public boolean lt(long o) { return lt(of(o, 0)); }

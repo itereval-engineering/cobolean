@@ -18,6 +18,7 @@ mod num;
 mod numbers;
 mod numeric;
 pub mod outside;
+mod raw;
 mod routines;
 mod rules;
 mod sorts;

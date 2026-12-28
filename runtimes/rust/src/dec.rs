@@ -3,6 +3,7 @@
 //! Twin of `V.num v s` in Cobol/Runtime.lean. A number of scale 0 is an integer (subscripts, lengths...).
 //! The zeros that end a quotient of 38 decimals are counted, not written: the coefficient stays in an `i128`.
 use crate::numbers;
+use crate::raw::{stop, Raw};
 use num_bigint::{BigInt, Sign};
 use num_traits::{Signed, ToPrimitive};
 use std::cmp::Ordering;
@@ -14,8 +15,12 @@ use std::sync::LazyLock;
 enum Coef {
     Small(i128),
     Big(BigInt),
+    /// The bytes of a field that are not digits: the operators and the comparisons know them, the rest stops.
+    Bytes(Box<Raw>),
 }
-use Coef::{Big, Small};
+use Coef::{Big, Bytes, Small};
+
+const NO_DIGITS: &str = "number without digits";
 
 /// The number is `coef * 10^-kept`; `scale - kept` more decimals are zeros. `kept <= scale`.
 #[derive(Clone, Debug)]
@@ -88,6 +93,38 @@ impl Dec {
         }
     }
 
+    pub(crate) fn from_raw(r: Raw) -> Dec {
+        Dec { kept: r.scale.into(), scale: r.scale.into(), coef: Bytes(Box::new(r)) }
+    }
+
+    pub(crate) fn raw(&self) -> Option<Raw> {
+        match &self.coef {
+            Bytes(r) => Some(**r),
+            _ => None,
+        }
+    }
+
+    /// The decimals and the bytes of a field that holds no number.
+    pub fn without_digits(&self) -> Option<(u32, Vec<u8>)> {
+        self.raw().map(|r| (r.scale.into(), r.bytes().to_vec()))
+    }
+
+    /// The number to which `o` is added. ADD of 0 leaves the bytes as they are, COMPUTE does not.
+    fn augend(self, o: &Dec) -> Dec {
+        if matches!(self.coef, Bytes(_)) && o.raw().is_none() && o.is_zero() {
+            stop("0 added to a number without digits");
+        }
+        self.amount()
+    }
+
+    /// The number that a calculation reads.
+    fn amount(self) -> Dec {
+        match self.coef {
+            Bytes(r) => r.calculated(),
+            _ => self,
+        }
+    }
+
     /// The same number with zeros after its decimals, up to `scale` of them.
     pub(crate) fn padded(self, scale: u32) -> Dec {
         Dec { scale: scale.max(self.kept), ..self }
@@ -124,6 +161,7 @@ impl Dec {
         match self.coef {
             Small(c) => Some((c, self.kept)),
             Big(_) => None,
+            Bytes(_) => stop(NO_DIGITS),
         }
     }
 
@@ -132,6 +170,7 @@ impl Dec {
         match (&self.coef, 10u128.checked_pow(digits + self.kept)) {
             (Small(c), p) => p.is_none_or(|p| c.unsigned_abs() < p),
             (Big(b), _) => b.magnitude() < big10(digits + self.kept).magnitude(),
+            (Bytes(_), _) => stop(NO_DIGITS),
         }
     }
 
@@ -148,6 +187,7 @@ impl Dec {
                 Sign::NoSign => 0,
                 Sign::Plus => 1,
             },
+            Bytes(_) => stop(NO_DIGITS),
         }
     }
 
@@ -161,6 +201,7 @@ impl Dec {
             Small(c) if scale == self.kept || c == 0 => Some(c),
             Small(c) => c.checked_mul(pow10(scale - self.kept)?).filter(|c| *c != i128::MIN),
             Big(_) => None,
+            Bytes(_) => stop(NO_DIGITS),
         }
     }
 
@@ -168,6 +209,7 @@ impl Dec {
         let coef = match &self.coef {
             Small(c) => (*c).into(),
             Big(b) => b.clone(),
+            Bytes(_) => stop(NO_DIGITS),
         };
         if scale == self.kept {
             coef
@@ -188,6 +230,7 @@ impl Dec {
         match &self.coef {
             Small(c) => Dec::new(pow10(drop).map_or(0, |p| c / p), scale), // 10^drop > |c| when it overflows
             Big(b) => Dec::from_big(b / big10(drop), scale),
+            Bytes(_) => stop(NO_DIGITS),
         }
     }
 
@@ -234,35 +277,38 @@ impl From<i64> for Dec {
 impl Add for Dec {
     type Output = Dec;
     fn add(self, o: Dec) -> Dec {
-        self.combine(&o, i128::checked_add, |a, b| a + b)
+        self.augend(&o).combine(&o.amount(), i128::checked_add, |a, b| a + b)
     }
 }
 impl Sub for Dec {
     type Output = Dec;
     fn sub(self, o: Dec) -> Dec {
-        self.combine(&o, i128::checked_sub, |a, b| a - b)
+        self.augend(&o).combine(&o.amount(), i128::checked_sub, |a, b| a - b)
     }
 }
 impl Mul for Dec {
     type Output = Dec;
     fn mul(self, o: Dec) -> Dec {
-        let (kept, scale) = (self.kept + o.kept, self.scale + o.scale);
-        if let (Small(a), Small(b)) = (&self.coef, &o.coef) {
-            if let Some(c) = a.checked_mul(*b) {
+        let (a, o) = (self.amount(), o.amount());
+        let (kept, scale) = (a.kept + o.kept, a.scale + o.scale);
+        if let (Small(x), Small(y)) = (&a.coef, &o.coef) {
+            if let Some(c) = x.checked_mul(*y) {
                 return Dec::new(c, kept).padded(scale);
             }
         }
-        Dec::from_big(self.up_big(self.kept) * o.up_big(o.kept), kept).padded(scale)
+        Dec::from_big(a.up_big(a.kept) * o.up_big(o.kept), kept).padded(scale)
     }
 }
 impl Neg for Dec {
     type Output = Dec;
     fn neg(self) -> Dec {
-        let n = match self.coef {
-            Small(c) => Dec::new(-c, self.kept),
-            Big(b) => Dec::from_big(-b, self.kept),
+        let a = self.amount();
+        let n = match a.coef {
+            Small(c) => Dec::new(-c, a.kept),
+            Big(b) => Dec::from_big(-b, a.kept),
+            Bytes(_) => stop(NO_DIGITS),
         };
-        n.padded(self.scale)
+        n.padded(a.scale)
     }
 }
 impl Add<i64> for Dec {
@@ -284,13 +330,25 @@ impl Mul<i64> for Dec {
     }
 }
 
+impl Dec {
+    /// The comparisons of the program. `equal`: only whether the numbers are equal.
+    fn order(&self, o: &Dec, equal: bool) -> Ordering {
+        match (&self.coef, &o.coef) {
+            (Bytes(a), _) => a.order(o, equal),
+            (_, Bytes(b)) => b.order(self, equal).reverse(),
+            _ => self.cmp(o),
+        }
+    }
+}
+
 /// By value: 1.0 equals 1.
 impl PartialEq for Dec {
     fn eq(&self, o: &Dec) -> bool {
-        self.cmp(o) == Ordering::Equal
+        self.order(o, true) == Ordering::Equal
     }
 }
 impl Eq for Dec {}
+/// The comparisons of the library: they stop on a number without digits.
 impl Ord for Dec {
     fn cmp(&self, o: &Dec) -> Ordering {
         let kept = self.kept.max(o.kept);
@@ -300,14 +358,16 @@ impl Ord for Dec {
         }
     }
 }
+/// `<` is a comparison of the program, `cmp` one of the library.
+#[allow(clippy::non_canonical_partial_ord_impl)]
 impl PartialOrd for Dec {
     fn partial_cmp(&self, o: &Dec) -> Option<Ordering> {
-        Some(self.cmp(o))
+        Some(self.order(o, false))
     }
 }
 impl PartialEq<i64> for Dec {
     fn eq(&self, o: &i64) -> bool {
-        self.cmp(&Dec::from(*o)) == Ordering::Equal
+        self.eq(&Dec::from(*o))
     }
 }
 impl PartialOrd<i64> for Dec {

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import pairwise
 
 from cobolean.second_reading.text import LETTERS, Characters, Read, Unknown
+from cobolean.source import Unsupported
 
 #: characters that no source holds: each one stands for a literal, or for the text of EXEC SQL
 FIRST_MARK, LAST_MARK = 0x100000, 0x10FFFD
@@ -19,6 +21,8 @@ class Piece:
     spaced: bool = False
     whole: Read | None = None
     sql: str = ""
+    against: str = ""  # the sign, the point or the comma that touches it: GnuCOBOL does not cut -1 or 1,2
+    made: bool = False  # COPY REPLACING wrote it
 
     @property
     def key(self) -> tuple[str, str]:
@@ -26,6 +30,11 @@ class Piece:
 
     def says(self, *texts: str) -> bool:
         return self.whole is None and self.text.upper() in texts
+
+
+def against(line: str, i: int) -> str:
+    before = line[max(i - 1, 0) : i]
+    return before if before in (",", ";") or before in ("+", "-", ".") and line[i : i + 1].isdigit() else ""
 
 
 def cut(text: str) -> list[str]:
@@ -57,11 +66,12 @@ class Pieces(Characters):
         for x in new:
             touches, spaced = start == self.end and x is new[0], x[3]
             if x[1] in ("str", "sql"):
-                self.pieces.append(Piece("", touches, spaced, x, self.sql[-1] if x[1] == "sql" else ""))
+                self.pieces.append(Piece("", touches, spaced, x, self.sql[-1] if x[1] == "sql" else "", against(line, start[1]) if x is new[0] else ""))
             elif x is new[0]:
                 end = len(line) if self.k != start[0] else self.i
                 texts = [x[0]] if len(new) > 1 and new[1][1] == "sql" else cut(line[start[1] : end])
-                self.put([Piece(t, touches if k == 0 else True, spaced and k == 0) for k, t in enumerate(texts)])
+                before = [against(line, start[1]), *(against(x + y, len(x)) for x, y in pairwise(texts))]
+                self.put([Piece(t, touches if k == 0 else True, spaced and k == 0, against=c) for k, (t, c) in enumerate(zip(texts, before, strict=False))])
         if new:
             self.end = (self.k, self.i)
 
@@ -79,6 +89,13 @@ class Pieces(Characters):
         if more := self.found[-1][0][len(before) :]:
             self.pieces[-1] = replace(self.pieces[-1], text=self.pieces[-1].text + more)
             self.end = (self.k, self.i)
+
+
+def checked(pieces: list[Piece]) -> list[Piece]:
+    """Two literals that a replacement puts against each other would be one: "A""B" is A"B."""
+    if any(a.whole and b.whole and b.touches and (a.made or b.made) for a, b in pairwise(pieces)):
+        raise Unsupported("REPLACING that puts two literals side by side")
+    return pieces
 
 
 class Joined(Characters):

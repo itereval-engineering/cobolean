@@ -1,9 +1,10 @@
 //! The storage of a program, and the reads and writes of its fields.
 use crate::console::Console;
-use crate::data::{Data, Info, Kind, Layout, Lit, Usage};
+use crate::data::{Data, Info, Kind, Layout, Lit, Num, Usage};
 use crate::dec::Dec;
 use crate::files::Disk;
 use crate::numbers::{self, Rand};
+use crate::raw::{raw, Raw};
 use crate::value::*;
 use crate::{edit, num};
 use std::cell::OnceCell;
@@ -22,6 +23,8 @@ pub struct Ws {
     pub(crate) console: Console,
     pub(crate) paras: Vec<Paragraph>,
     pub(crate) depth: usize,
+    /// The stack goes down to this address, with a margin. 0: not known.
+    pub(crate) floor: usize,
     pub(crate) now: OnceCell<chrono::DateTime<chrono::Local>>,
     pub(crate) args: Vec<Vec<u8>>,
     pub(crate) arg: usize,
@@ -50,6 +53,7 @@ impl Ws {
             console,
             paras: paras.to_vec(),
             depth: 0,
+            floor: 0,
             now: OnceCell::new(),
             args,
             arg: 0,
@@ -77,8 +81,19 @@ impl Ws {
         self.layout.infos.get(field).map_or_else(|| bad("unknown field"), Ok)
     }
 
+    /// A paragraph that performs itself without end would break the stack: the program stops before.
+    #[inline]
+    pub(crate) fn room(&self) -> Flow {
+        let here = 0u8;
+        if (std::ptr::addr_of!(here) as usize) < self.floor {
+            return bad("too many nested PERFORMs");
+        }
+        Ok(())
+    }
+
     /// The address of the field, with its subscripts.
     fn addr(&self, f: Field, ix: &[Dec]) -> Res<(&Info, usize)> {
+        self.room()?;
         let i = self.info(f.0)?;
         let mut at = [0i128; 8];
         if ix.len() > at.len() {
@@ -126,9 +141,40 @@ impl Ws {
     pub fn get_at(&self, f: Field, ix: &[Dec]) -> Result<Dec, Stop> {
         let (i, off) = self.addr(f, ix)?;
         match i.kind {
-            Kind::Num(k) => Ok(Dec::new(num::get(&k, self.bytes(off, i.size)?)?, k.scale)),
+            Kind::Num(k) => {
+                let b = self.bytes(off, i.size)?;
+                match num::get(&k, b) {
+                    Ok(v) => Ok(Dec::new(v, k.scale)),
+                    Err(e) => self.raw(&k, b).map(Dec::from_raw).ok_or(e),
+                }
+            }
             _ => bad("number expected"),
         }
+    }
+
+    /// The bytes with which GnuCOBOL goes on though they are not digits.
+    fn raw(&self, k: &Num, b: &[u8]) -> Option<Raw> {
+        if self.ibm {
+            None
+        } else {
+            raw(k, b)
+        }
+    }
+
+    /// The number, where each byte that is not a digit counts as 0: the operand of ADD A TO B.
+    pub fn filled(&self, f: Field) -> Result<Dec, Stop> {
+        self.filled_at(f, &[])
+    }
+    pub fn filled_at(&self, f: Field, ix: &[Dec]) -> Result<Dec, Stop> {
+        self.get_at(f, ix).map(|v| v.raw().map_or(v, |r| r.filled()))
+    }
+
+    /// The number that a calculation reads: the lone operand of COMPUTE.
+    pub fn calculated(&self, f: Field) -> Result<Dec, Stop> {
+        self.calculated_at(f, &[])
+    }
+    pub fn calculated_at(&self, f: Field, ix: &[Dec]) -> Result<Dec, Stop> {
+        self.get_at(f, ix).map(|v| v.raw().map_or(v, |r| r.calculated()))
     }
 
     /// The characters of a field or group.
@@ -153,6 +199,11 @@ impl Ws {
             let point = b.len() - (k.scale as usize).min(b.len());
             b[point..].iter_mut().filter(|c| **c == b' ').for_each(|c| *c = b'0');
             numbers::dress(&k, b, false)
+        } else if let Some(r) = self.raw(&k, b) {
+            if self.comma && r.has_point_or_comma() {
+                return bad("point or comma in a number");
+            }
+            r.shown()
         } else {
             numbers::show(&k, num::get(&k, b)?)?
         };
@@ -186,7 +237,7 @@ impl Ws {
         let (i, off) = self.addr(f, ix)?;
         let Kind::Num(k) = i.kind else { return bad("number expected") };
         let b = self.bytes(off, i.size)?;
-        if !k.signed && self.blank_digits(k.usage, b) {
+        if self.raw(&k, b).is_some() || !k.signed && self.blank_digits(k.usage, b) {
             return Ok(b.to_vec());
         }
         let v = num::get(&k, b)?;
@@ -256,6 +307,11 @@ impl Ws {
         let to = self.bytes_mut(off, size)?;
         match (kind, v) {
             (Kind::Text { right, .. }, v) => fit(v, to, right),
+            (Kind::Num(k), Val::Num(v)) if v.raw().is_some() => match v.raw() {
+                Some(r) if mode == Mode::Move => r.put(&k, to),
+                _ => bad("invalid digits"),
+            },
+            (Kind::Edited { .. }, Val::Num(v)) if v.raw().is_some() && mode != Mode::Move => bad("invalid digits"),
             (Kind::Edited { pic, blank_when_zero, comma }, Val::Num(v)) => {
                 to.copy_from_slice(&edit::edit(ibm, pic, blank_when_zero, comma, rounded, v)?);
                 Ok(())

@@ -14,7 +14,7 @@ from cobolean.parser import Program, parse
 from cobolean.second_reading.copies import confirmed_copies
 from cobolean.second_reading.text import confirmed
 from cobolean.source import Tok, Unsupported, read
-from cobolean.source_format import free_format
+from cobolean.source_format import first_format, free_format
 
 EXTENSIONS = {".cbl", ".cob", ".cobol"}
 QUOTES = {None: "", "double": '"', "single": "'"}
@@ -33,8 +33,9 @@ class ReadOptions:
 
 def decimal_comma(text: str, free: bool) -> bool:
     """The comma changes how numbers are cut into tokens, so it must be known before tokenizing."""
-    lines = (line for line in text.split("\n") if not line.lstrip().startswith("*") and line[6:7] not in ("*", "/"))
-    return re.search(r"DECIMAL-POINT\s+(IS\s+)?COMMA", "\n".join(line if free else line[7:72] for line in lines), re.I) is not None
+    lines = (line if free else line[6:72] for line in text.split("\n"))
+    kept = (line[not free :] for line in lines if not line.lstrip().startswith("*>") and (free or line[:1] not in ("*", "/")))
+    return re.search(r"DECIMAL-POINT\s+(IS\s+)?COMMA", "\n".join(kept), re.I) is not None
 
 
 def words(text: str, free: bool, comma: bool) -> list[Tok]:
@@ -50,7 +51,7 @@ def with_copies(text: str, dirs: list[Path], free: bool, comma: bool, ibm: bool)
             return (SUPPLIED / "SQLCA.cpy").read_text(encoding="utf-8"), True
         return copybook(name, dirs, ibm, 0)[1], free
 
-    found = confirmed_copies(expand_copy(words(text, free, comma), dirs, free, comma, ibm), text, library, free, comma)
+    found = confirmed_copies(expand_copy(words(text, free, comma), dirs, free, comma, ibm, text), text, library, free, comma)
     return found if ibm else joined(found)
 
 
@@ -58,7 +59,7 @@ def tokens(file: Path, options: ReadOptions) -> list[Tok]:
     """The tokens of a file, with its COPY statements replaced by the copybooks."""
     ibm = bool(options.ibm)
     text = read(file, ibm)
-    free = free_format(text) if options.free is None else options.free
+    free = free_format(text) if options.free is None else first_format(text, options.free)
     comma = decimal_comma(text, free)
     return with_copies(text, [file.parent, *options.copybooks], free, comma, ibm)
 

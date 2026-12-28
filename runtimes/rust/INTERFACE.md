@@ -70,7 +70,7 @@ fn main() {
 ## Rules that the proof depends on
 
 1. **`?` on every call, without exception.** The library always returns a `Result<_, Stop>`, and `type Flow = Result<(), Stop>`. The reader refuses a call without `?`. `Stop` must implement neither `PartialEq` nor `PartialOrd`.
-2. `enum Stop { Size, Model(..), Fatal(..), StopRun, GoBack, GoTo(Para) }`, with `pub use Stop::{GoTo, GoBack, StopRun}`. No panic is intended.
+2. `enum Stop { Size, Model(..), Fatal(..), StopRun, GoBack, GoTo(Para) }`, with `pub use Stop::{GoTo, GoBack, StopRun}`. No panic is intended, except to carry a `Stop::Model` out of an operator on a number without digits (`raw.rs`): `execute` catches it.
 3. **Order**: Rust evaluates from left to right, and COBOL computes the value BEFORE the subscripts. Hence `set_at(field, value, &[subscripts])`.
 4. **A write that fails has written nothing.** Reads and functions do not change the state (`&self`).
 5. **ON SIZE ERROR**: `ws.fits(|ws| ws.set_…(…))?` is `true` if the assignment succeeds and `false` on `Stop::Size`; any other error is returned. Signature: `fn fits(&mut self, f: impl FnOnce(&mut Ws) -> Flow) -> Result<bool, Stop>`. A size error in the subscripts counts too, as in the model.
@@ -82,7 +82,7 @@ fn main() {
 
 | Lean (`Load` / `Store`) | Without subscripts | With subscripts |
 |---|---|---|
-| `value` `text` `show` `zoned` `digits` | `ws.get(A)?` `ws.text(A)?` `ws.show(A)?` `ws.zoned(A)?` `ws.digits(A)?` | `ws.get_at(A, &[i, j])?` … |
+| `value` `filled` `calculated` `text` `show` `zoned` `digits` | `ws.get(A)?` `ws.filled(A)?` `ws.calculated(A)?` `ws.text(A)?` `ws.show(A)?` `ws.zoned(A)?` `ws.digits(A)?` | `ws.get_at(A, &[i, j])?` … |
 | `ref` (address, `V.loc`) | `ws.loc(A)?` | `ws.loc_at(A, &[i])?` |
 | `move` `raw` `round` `check` `checkround` | `ws.set(A, v)?` `ws.set_raw` `ws.set_rounded` `ws.set_checked` `ws.set_checked_rounded` | `ws.set_at(A, v, &[i])?` `ws.set_raw_at` … |
 
@@ -92,7 +92,7 @@ fn main() {
 
 **Literals**: a text is `b"…"`. A number is `5` or `-5` (`i64`, the only native type) as an argument or on the RIGHT of an operator. Elsewhere, and as soon as it has a decimal point or is too large for `i64`, it is `dec!(5)` or `dec!(-3.250)`. The scale is the number of digits written after the point; any size is allowed.
 
-**Numbers**: `+ - *`, `-x` and `== != < <= > >=` are the operators of `Dec`, with a `Dec` or an `i64` on the right. They are exact and never fail. As in the model, the scale of a `Dec` is never reduced silently: `1.0` keeps scale 1, which matters for "is an integer".
+**Numbers**: `+ - *`, `-x` and `== != < <= > >=` are the operators of `Dec`, with a `Dec` or an `i64` on the right. They are exact, and only fail on a number without digits. As in the model, the scale of a `Dec` is never reduced silently: `1.0` keeps scale 1, which matters for "is an integer".
 
 **Functions**: the names and arguments of `prim` and `effect` in `Cobol/Runtime.lean`, in the same order. A function that reads only its arguments is free (`div(a, b)?`); the others are methods of `ws`. Methods among `prim`: `text_to_num unedit numval numval_c numval_c_error test_numval is_numeric is_numeric_field moved clock environment command_line argument_count current_date at_end invalid_key failed opened_as`. Every `effect` is a method.
 

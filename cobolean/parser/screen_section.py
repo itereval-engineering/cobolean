@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from cobolean.embedded import Command
-from cobolean.parser.model import pic_kind
+from cobolean.parser.model import Item, pic_kind
 from cobolean.parser.screen_layout import Place, ScreenField, Shift, place_fields
 from cobolean.parser.terminal import CLAUSES, COLUMN, Clauses, TerminalParser
 from cobolean.parser.trees import shared
@@ -44,7 +44,7 @@ class ScreenSectionParser(TerminalParser):
 
     def screen_entry(self, level: int, stack: list[ScreenField], ln: int) -> ScreenField:
         t = self.token()
-        named = t.kind == "word" and t.text not in CLAUSES | {"VALUE", "PIC", "PICTURE", "FROM", "TO", "USING"}
+        named = t.kind == "word" and t.text not in CLAUSES | {"VALUE", "VALUES", "PIC", "PICTURE", "FROM", "TO", "USING"}
         x = ScreenField(level, self.next().text if named else "", ln, None)
         if x.name == "FILLER":
             x.name = ""
@@ -66,9 +66,9 @@ class ScreenSectionParser(TerminalParser):
         word = self.up()
         if word in ("LINE", *COLUMN):
             self.screen_place(x, ln)
-        elif word == "VALUE":
+        elif word in ("VALUE", "VALUES"):
             self.next()
-            self.opt("IS")
+            self.opt("IS", "ARE")
             v = self.lit_value()
             if v[0] not in ("str", "fill") or x.text is not None or not all(" " <= k <= "~" for k in v[1]):
                 raise Unsupported("VALUE of a screen field", ln)
@@ -87,7 +87,7 @@ class ScreenSectionParser(TerminalParser):
             if word != "FROM":
                 x.target = self.i
             v = self.value() if word == "FROM" else ("ref", self.ref())
-            if word == "FROM" and not x.item:
+            if word != "TO" and not x.item and not self.at("PIC", "PICTURE"):
                 self.sized_by(x, v)
         elif self.token().kind == "word" and word in CLAUSES - {"AT", "UPDATE", "UPPER", "LOWER", "NO-ECHO"}:
             if not self.opt("WITH"):
@@ -182,10 +182,7 @@ class ScreenSectionParser(TerminalParser):
             held = ("load", "ref", x.item.name, ())
             sent = c.send(held)
             if typing and x.target is not None:
-                if x.item.kind[0] != "text" and (x.item.kind[0] != "num" or x.item.kind[2:4] != (0, False)):
-                    raise Unsupported("screen ACCEPT of this field", x.line_number)
-                if x.item.kind[0] == "num" and "FULL" in x.clauses.keyboard:
-                    raise Unsupported("screen clause FULL", x.line_number)
+                check_typed(x, x.item)
                 sent = f"{c.fill(held)}={sent}"
                 moves.append(self.move(("ref", (x.item, (), None)), self.aside(x.target, self.ref), ln))
             words.append(f"{sent} {show.words()}")
@@ -224,3 +221,15 @@ class ScreenSectionParser(TerminalParser):
         text, moves = self.shown_fields(out, x, c, True, ln)
         self.screen_answer(out, c, "FILL " + text, moves)
         return True
+
+
+def check_typed(x: ScreenField, it: Item) -> None:
+    """The fields whose keys were compared with GnuCOBOL, one by one."""
+    k, keyboard = it.kind, {*x.clauses.keyboard}
+    whole = k[0] == "num" and k[2:4] == (0, False)
+    scaled = k[0] == "num" and 0 < k[2] and k[1] <= 18 and not k[3] and not it.tens
+    edited = k[0] == "edited" and k[3] <= 18 and not k[5] and not {*k[1]} - {*"Z9.,"}
+    if k[0] != "text" and not whole and (not (scaled or edited) or keyboard & {"SECURE", "NOECHO", "REQUIRED"}):
+        raise Unsupported("screen ACCEPT of this field", x.line_number)
+    if k[0] != "text" and "FULL" in keyboard:
+        raise Unsupported("screen clause FULL", x.line_number)

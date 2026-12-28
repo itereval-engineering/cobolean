@@ -81,7 +81,7 @@ class Tree:
 
     def __init__(self, places: dict[int, int], items: list[Item], names: Names, tens: dict[int, int]) -> None:
         """`places`: the word of the source, by identity -> its rank. `tens`: field -> the zeros that P adds after its digits."""
-        self.places, self.tens = places, tens
+        self.places, self.tens, self.names = places, tens, names
         self.keys: dict[str, int | str] = {x.name: places.get(id(x.at), x.cob if names.is_field(x.cob) else x.name) for x in items}
 
     def nodes(self, body: list[tuple]) -> list[Node]:

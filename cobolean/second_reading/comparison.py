@@ -7,15 +7,15 @@ from itertools import pairwise
 
 from cobolean.parser.trees import mark_of
 from cobolean.second_reading.conditions import Conditions, evaluated
+from cobolean.second_reading.grammar import SILENT
 from cobolean.second_reading.meaning import same_condition
 from cobolean.second_reading.operands import Names
 from cobolean.second_reading.operations import Operations
+from cobolean.second_reading.pages import Unlike
 from cobolean.second_reading.statements import Branch, Statement
 from cobolean.second_reading.tree import Node, Step, Tree, phrase_of
 from cobolean.second_reading.words import Word
 
-#: statements that may leave nothing in the tree: they do nothing, or nothing here
-SILENT = {"CONTINUE", "EXIT", "READY", "RESET", "ENTRY", "NEXT", "USE", "COMMIT"}
 #: statements whose phrase NOT ON EXCEPTION always runs, so that the tree has its statements just after
 NEVER_FAILS = {"DISPLAY"}
 LOOPS = ("UNTIL", "VARYING", "TIMES", "FOREVER")
@@ -38,6 +38,12 @@ def glue(made: list[tuple]) -> Iterator[tuple]:
                 yield from glue([y for y in x if mark_of(y) is None])
 
 
+def ends_empty(body: list[Statement]) -> bool:
+    """The last statement is an EVALUATE whose last WHEN has nothing to do: GnuCOBOL loses count of the WHEN around it."""
+    last = body[-1] if body else None
+    return last is not None and last.verb == "EVALUATE" and bool(last.branches) and (not last.branches[-1].body or ends_empty(last.branches[-1].body))
+
+
 class Comparison:
     """Goes through both readings together."""
 
@@ -49,15 +55,17 @@ class Comparison:
         for s in self.flattened(mine, {n.place: n for n in theirs}):
             if nodes and nodes[0].place == s.word.place:
                 self.statement(s, nodes.pop(0))
-            elif s.verb not in SILENT and not self.nothing_to_do(s):
+            elif not self.nothing_to_do(s):
                 raise Difference(s.word.line, f"{s.verb} is at another place, or missing")
         if nodes:
             line = nodes[0].made[0]
             raise Difference(getattr(mark_of(line), "line", 0), "a statement is inside another one, or not in the source")
 
     def nothing_to_do(self, s: Statement) -> bool:
-        """CORRESPONDING without any common name, a DISPLAY that only says what the next ACCEPT reads, or a declaration in SQL."""
+        """Such as CORRESPONDING without any common name, a DISPLAY that only says what the next ACCEPT reads, or a declaration in SQL."""
         texts = [str(w) for w in s.head]
+        if s.verb in SILENT:
+            return not self.operations.must_leave(s)
         if s.verb == "GO" and texts in ([], ["TO"]):  # its target comes from ALTER only
             return True
         if s.verb == "EXEC":
@@ -72,6 +80,8 @@ class Comparison:
         for s in body:
             if s.word.place in places:
                 yield s
+                if s.verb == "EVALUATE" and self.goes_on_after(s, places[s.word.place]):
+                    yield from self.flattened(self.choices(s)[1], places)
                 if self.never_fails(s) and not places[s.word.place].inner:
                     yield from self.flattened([x for b in s.branches if b.role == "NOT" for x in b.body], places)
             elif s.verb == "PERFORM" and s.inline and not s.head:
@@ -90,12 +100,13 @@ class Comparison:
         if s.verb == "IF":
             self.if_statement(s, n)
         elif s.verb == "EVALUATE":
-            arms, other = self.choices(s)
-            self.chain(s, n, next(x for x in n.made if x[0] == "if"), arms, other)
+            self.evaluate(s, n)
         elif s.verb == "SEARCH":
             self.search(s, n)
         elif s.verb == "PERFORM":
             self.perform(s, n)
+        elif s.verb == "WRITE":
+            self.write(s, n)
         else:
             self.phrases(s, n)
         if what := self.operations.difference(s, n):
@@ -129,6 +140,41 @@ class Comparison:
             arms.append((condition, b))
         return arms, []
 
+    def goes_on(self, branch: Branch, n: Node) -> bool:
+        """GnuCOBOL forgets to leave an EVALUATE after a WHEN that ends with one of these, when it does nothing: it tries the next ones."""
+        last = branch.body[-1] if branch.body and not self.operations.ibm else None
+        words = [str(w) for w in last.head] if last else []
+        if not last or last.verb == "GO":
+            return "DEPENDING" in words
+        return last.verb == "EXIT" and (not words or words[0] == "PROGRAM" and all(x.place != last.word.place for _, x in n.inner))
+
+    def goes_on_after(self, s: Statement, n: Node) -> bool:
+        """Every WHEN goes on, so that the statements of WHEN OTHER follow the EVALUATE in the tree."""
+        return all(self.goes_on(b, n) for _, b in self.choices(s)[0])
+
+    def evaluate(self, s: Statement, n: Node) -> None:
+        """Each WHEN is an IF of the tree. The next one is in its ELSE, or after it when the WHEN goes on."""
+        arms, other = self.choices(s)
+        if not self.operations.ibm and any(ends_empty(b.body) for b in s.branches[:-1]):
+            raise Difference(s.word.line, "an EVALUATE that ends with an empty WHEN, inside another one")
+        level, around = [x for x in n.made if x[0] == "if"], None
+        for condition, branch in arms:
+            if not level:
+                raise Difference(branch.tests[0][0].line, "WHEN is missing")
+            choice, *level = level
+            self.agree(condition, choice[1], s.word.line)
+            self.bodies(branch.body, self.inside(n, lambda way, c=choice: way[-1].through is c and way[-1].part == 2))
+            if not self.goes_on(branch, n):
+                if level:
+                    raise Difference(s.word.line, "a WHEN is tried after another one")
+                level, around = [x for x in choice[3] if x[0] == "if" and mark_of(x) is None], choice
+            elif choice[3]:
+                raise Difference(s.word.line, "a WHEN is not tried after another one")
+        if level:
+            raise Difference(s.word.line, "a WHEN is not in the source")
+        if around:
+            self.bodies(other, self.inside(n, lambda way: way[-1].through is around and way[-1].part == 3))
+
     def chain(self, s: Statement, n: Node, choice: tuple, arms: list[tuple[tuple, Branch]], other: list[Statement] | None) -> None:
         """IF ... ELSE IF ... in the tree. `other`: what the last ELSE holds, None when it is not of the source."""
         for k, (condition, branch) in enumerate(arms):
@@ -156,6 +202,25 @@ class Comparison:
         for role in ("ON", "NOT"):
             body = [x for b in s.branches if b.role == role and not self.operations.never_runs(s, b) for x in b.body]
             self.bodies(body, self.inside(n, lambda way, role=role: phrase_of(way) == role))
+
+    def write(self, s: Statement, n: Node) -> None:
+        """AT END-OF-PAGE. Without it, NOT AT END-OF-PAGE runs at the end of a page too."""
+        try:
+            found = self.operations.written(s, n)
+        except Unlike:
+            raise Difference(s.word.line, "the lines of the page are not the same") from None
+        if found is None:
+            return self.phrases(s, n)
+        on, no = ([x for b in s.branches if b.role == role for x in b.body] for role in ("ON", "NOT"))
+        with_end = any(b.role == "ON" for b in s.branches)
+        reached = [(found.ends, on if with_end else no), (found.goes_on, no)]
+        for nodes, body in reached:
+            if nodes is not None:
+                self.bodies(body, nodes)
+        if found.has_page:
+            self.bodies(on if with_end and found.ends is None else no if with_end and found.goes_on is None else [], found.never)
+        elif found.never:
+            raise Difference(s.word.line, "a statement never runs")
 
     # -- loops -----------------------------------------------------------------------------------
     def perform(self, s: Statement, n: Node) -> None:

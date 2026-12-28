@@ -17,6 +17,7 @@ from cobolean.parser.called_programs import cancel, misses, reset, resets_others
 from cobolean.parser.computed_calls import computed_calls, same_translator
 from cobolean.parser.final_checks import checked, whole
 from cobolean.parser.model import Program
+from cobolean.parser.raw_numbers import write_raw
 from cobolean.parser.scaled import write_scaled
 from cobolean.parser.trees import SYSTEM, falls_through, flat, walk_stmts
 from cobolean.parser.whole_parser import Parser
@@ -98,6 +99,8 @@ class Calls:
         for f in q.p.files.values():
             f["rec"] = f.get("disk") or f.get("whole") or f["rec"]
         write_scaled(q.p)
+        if not q.ibm:
+            write_raw(q.p)
         q.exchanged([s for _, _, b in q.p.paras for s in b])
         self.order.append(q)
         q.unit, q.outer, q.calls = name, outer, {}

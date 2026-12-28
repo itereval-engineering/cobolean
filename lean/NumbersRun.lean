@@ -8,12 +8,14 @@ def unhexd (c : Char) : Nat := if c.isDigit then c.toNat - 48 else c.toNat - 87
 def unhex : List Char → List UInt8
   | a :: b :: r => UInt8.ofNat (unhexd a * 16 + unhexd b) :: unhex r
   | _ => []
-def val (s : String) : V := match s.splitOn "e" with
-  | [a, b] => .num a.toInt! b.toNat!
-  | _ => .none
+def val (s : String) : V := match s.splitOn ":", s.splitOn "e" with
+  | [a, b], _ => .raw (a.drop 1).toNat! (unhex b.toList)
+  | _, [a, b] => .num a.toInt! b.toNat!
+  | _, _ => .none
 def str (v : V) : String := match v with
   | .num n s => let (m, t) := Core.Numbers.tidy n s; s!"{m}e{t}/{s}"
-  | .text b => String.ofList (b.map fun c => Char.ofNat c.toNat)
+  | .text b => hexOf ⟨b.toArray⟩
+  | .raw s b => s!"r{s}:{hexOf ⟨b.toArray⟩}"
   | .bool b => toString b
   | _ => "?"
 def tried (m : M String) : String := match m with
@@ -68,8 +70,8 @@ def run (f : List String) : M String := match f with
     let st := { st with mem := ⟨(unhex h.toList).toArray⟩ }
     let l (m : Load) := tried (do .ok (str (← load env st m "x" [])))
     let n := tried (do .ok (str (← prim env st "is_numeric_field" [.loc ⟨"x", 0⟩])))
-    let z := tried (do match ← load env st .zoned "x" [] with | .text b => .ok (hexOf ⟨b.toArray⟩) | _ => bad "text expected")
-    .ok s!"{l .value}|{l .show}|{l .digits}|{n}{if env.ibm then "|" ++ z else ""}"
+    let own := if env.ibm then l .zoned else s!"{l .filled}|{l .calculated}"
+    .ok s!"{l .value}|{l .show}|{l .digits}|{n}|{own}"
   | ["E", r, b, c, p, v] => do
     let (env, st) ← one (.edited p (b == "1") (c == "1")) (c == "1")
     .ok (hexOf (← store env st (if r == "1" then .round else .move) "x" [] (val v)).mem)

@@ -25,9 +25,19 @@ def in_column_one(lines: list[str]) -> list[str]:
     return [x[1:] for x in lines] if any(map(macro.match, lines)) and all(x[:1] in ("", " ") for x in lines) else lines
 
 
+def marked(lines: list[str]) -> list[str]:
+    """The mark of a continuation belongs in column 72, and an editor may move it. After a comma and blanks, one character alone is
+    a mark when the next line starts like a continuation: the assembler would refuse that line for any other reading."""
+    out = []
+    for x, after in zip(lines, [*lines[1:], ""], strict=True):
+        moved = re.fullmatch(r"([^*].*,)\s+(\S)", x.rstrip()) if x[71:72] in ("", " ") and re.match(r" {15}\S", after) else None
+        out.append(moved[1].ljust(71) + moved[2] if moved and moved[1].count("'") % 2 == 0 else x)
+    return out
+
+
 def statements(text: str) -> list[tuple]:
     """[(line, label, operation, operands)], with the continuations joined."""
-    lines, i, out = in_column_one(text.replace("\r", "").expandtabs().split("\n")), 0, []
+    lines, i, out = marked(in_column_one(text.replace("\r", "").expandtabs().split("\n"))), 0, []
     while i < len(lines):
         first, card = i + 1, lines[i].ljust(80)
         i += 1

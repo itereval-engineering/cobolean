@@ -13,6 +13,7 @@ import cobolrt as rt
 
 rnd = random.Random()
 USAGES = ["disp", "disp", "disp", "lead", "sepT", "sepL", "comp3", "comp3", "comp", "comp", "comp5", "index"]
+RAW = [b"0123456789", b"0123456789", b" ", b" 0123456789", b".,-+/:;", b"ABCD 012", b"\0", b"\xff", bytes(range(256))]
 EDGE = [2**31, 2**63, 2**63 - 1, 2**64, 10**17, 10**18, 10**19, 2**15, 2**7, 5 * 10**17, 999999999999999999]
 
 
@@ -121,7 +122,7 @@ def function():
     n = {"neg": 1, "floor": 1, "intpart": 1, "fabs": 1, "sqrt": 1, "drawn": 1, "chain": 4}.get(f, 2)
     a = [number() for _ in range(n)]
     if f in ("fmax", "fmin"):
-        a += [number() for _ in range(rnd.randrange(3))]
+        a = [number() for _ in range(rnd.randrange(1, 5))]
     if f == "cmp" and rnd.random() < 0.4:
         v, e = a[0].split("e")
         a[1] = f"{int(v) * 1000 + rnd.choice([0, 0, 1, -1])}e{int(e) + 3}"
@@ -163,6 +164,28 @@ def nested():
     return " ".join(["cmptree", *t, *(tree(rnd.randrange(1, 4), leaf) if rnd.random() < 0.5 else ["*", "/", *t, "7e0", "7e0"])])
 
 
+def raw():
+    """An unsigned DISPLAY number whose bytes are not all digits: r, its decimals, its bytes."""
+    n = rnd.choice([1, 2, 3, 4, 5, 9, 10, 18, rnd.randrange(1, 19)])
+    first, last = (rnd.choice(RAW) for _ in range(2))
+    k = rnd.randrange(n + 1)
+    b = bytearray([rnd.choice(first) for _ in range(k)] + [rnd.choice(last) for _ in range(n - k)])
+    if b.isdigit():
+        b[rnd.randrange(n)] = rnd.choice(b" \0\xff.,A")
+    return f"r{0 if rnd.random() < 0.5 else rnd.randrange(n + 1)}:{b.hex()}"
+
+
+def with_raw(*makers):
+    """A case where some of the numbers are raw."""
+    case = rnd.choice(makers or [store, function, function, function, nested, kept])()
+    if case.startswith("drawn"):  # its number always comes from the library
+        return with_raw(*makers)
+    numbers = [m.span() for m in re.finditer(r"(?<![^ ])-?\d+e\d+(?![^ ])", case)][: 2 if case.startswith("remainder") else None]  # then a number of decimals
+    for a, b in sorted(rnd.sample(numbers, rnd.randrange(1, min(3, len(numbers)) + 1)), reverse=True):
+        case = case[:a] + raw() + case[b:]
+    return case
+
+
 MODES = ["even", "near-zero", "away", "up", "down"]
 
 
@@ -183,4 +206,4 @@ def draw():
     return f"draw {rnd.choice([0, 1, -5, 2147483646, 2147483647, 2147483648, rnd.randrange(2**31)])}e{rnd.choice([0, 0, 2])}"
 
 
-MAKERS = [store] * 5 + [load] * 4 + [edited] * 6 + [function] * 7 + [nested] * 6 + [kept] * 4
+MAKERS = [store] * 5 + [load] * 4 + [edited] * 6 + [function] * 7 + [nested] * 6 + [kept] * 4 + [with_raw] * 6 + [lambda: with_raw(edited)] * 3

@@ -4,13 +4,17 @@ which Python program the theorem talks about. Anything unexpected is an error, n
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from collections.abc import Iterator
 from typing import TypeVar, cast
 
+from cobolean.python_syntax import NAME, Bad, alone, need, parsed, several
+
 FIG = {"SPACES": " ", "ZEROS": "0", "HIGH_VALUES": "\xff", "EBCDIC_HIGH_VALUES": "\x9f", "LOW_VALUES": "\0", "QUOTES": '"'}
-LOADS = {"text", "show", "zoned", "digits", "ref"}
+LOADS = {"text", "show", "zoned", "digits", "filled", "calculated", "ref"}
 STORES = {"raw": "raw", "rounded": "round", "checked": "check", "checked_rounded": "checkround"}
+USAGES = set("disp lead sepT sepL comp3 comp comp5 index zdisp zlead zcomp3 zcomp zcomp5".split())
 CMP = {ast.Eq: "eq", ast.NotEq: "ne", ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge"}
 BIN = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul"}
 #: functions of cobolrt whose call is a statement (the others are expressions)
@@ -22,15 +26,6 @@ write_before display_error accept_argument bind accept_omitted inspect_replace_p
 run_command system_routine has_environment draw argument_position call_external reset sort_begin sort_end sort_using sort_file
 sort_ordered sort_giving release return_""".split()
 )
-
-
-class Bad(Exception):
-    pass
-
-
-def need(ok: bool | str, node: ast.AST, msg: str = "unexpected Python") -> None:
-    if not ok:
-        raise Bad(f"line {getattr(node, 'lineno', '?')}: {msg}: {ast.dump(node)[:120]}")
 
 
 def ls(s: str) -> str:
@@ -73,17 +68,16 @@ def integer(e: ast.expr) -> int:
 def decimal(e: ast.Call) -> tuple[int, int]:
     need(len(e.args) == 1 and not e.keywords, e)
     t = const(e.args[0], str)
-    a, _, d = t.partition(".")
-    need(d.isdigit() and a.lstrip("-").isdigit() and a.count("-") <= 1, e, "decimal expected")
-    return int(a + d), len(d)
+    need(re.fullmatch(r"-?[0-9]+\.[0-9]+", t) and (t[0] != "-" or t.strip("-0.")), e, "decimal expected")  # Decimal("-0.0") is not 0
+    return int(t.replace(".", "")), len(t) - t.index(".") - 1
 
 
 class Reader:
     def __init__(self, text: str) -> None:
-        self.tree = ast.parse(text)
+        self.tree = parsed(text)
         self.funcs: dict[str, list] = {}
-        self.main = None
-        self.storage = None
+        self.names: set[str] = set()
+        self.files: set[str] = set()
 
     # ---- expressions
     def ref(self, e: ast.expr, prefixes: dict[str, str] | set[str]) -> tuple:
@@ -91,6 +85,7 @@ class Reader:
         ix = []
         if isinstance(e, ast.Subscript):
             ix = e.slice.elts if isinstance(e.slice, ast.Tuple) else [e.slice]
+            need((len(ix) > 1) == isinstance(e.slice, ast.Tuple), e)
             e = e.value
         need(isinstance(e, ast.Attribute), e)
         x, v, p = e.attr, e.value, ""  # ty: ignore[missing-attribute]
@@ -228,7 +223,7 @@ class Reader:
             if e.func.id == "Decimal":
                 c, s = decimal(e)
                 return f"(.num {li(c)} {s})"
-            need(e.func.id == "ALL" and len(e.args) == 1, e)
+            need(e.func.id == "ALL" and len(e.args) == 1 and not e.keywords, e)
             return f"(.fill {ls(const(e.args[0], str))})"
         if isinstance(e, ast.Constant) and isinstance(e.value, str):
             return f"(.str {ls(e.value)})"
@@ -244,10 +239,9 @@ class Reader:
         f = e.func.id  # ty: ignore[missing-attribute]
         if f == "Num":
             a, k = self.call(e, f, (1, 2), {"signed", "usage"})
-            return (
-                f"(.num {integer(a[0])} {integer(a[1]) if len(a) > 1 else 0} "
-                f"{b('signed' in k and const(k['signed'], bool))} .{const(k['usage'], str) if 'usage' in k else 'disp'})"
-            )
+            usage = const(k["usage"], str) if "usage" in k else "disp"
+            need(usage in USAGES, e, "unknown usage")
+            return f"(.num {integer(a[0])} {integer(a[1]) if len(a) > 1 else 0} {b('signed' in k and const(k['signed'], bool))} .{usage})"
         if f == "Text":
             a, k = self.call(e, f, (1, 1), {"right"})
             return f"(.text {integer(a[0])} {b('right' in k and const(k['right'], bool))})"
@@ -259,9 +253,12 @@ class Reader:
     def item(self, e: ast.Call) -> str:
         a, k = self.call(e, "Item", (1, 2), {"children", "occurs", "redefines", "value"})
         need((len(a) == 2) != ("children" in k), e)
-        kids = k["children"].elts if "children" in k else []
+        kids = several(k["children"]) if "children" in k else []
+        name = const(a[0], str)
+        need(NAME.fullmatch(name) and name not in self.names, e, "a name that is not free")
+        self.names.add(name)
         return (
-            f".mk {ls(const(a[0], str))} {self.kind(a[1]) if len(a) == 2 else '.group'} "
+            f".mk {ls(name)} {self.kind(a[1]) if len(a) == 2 else '.group'} "
             f"{const(k['occurs'], int) if 'occurs' in k else 0} "
             f"{ls(const(k['redefines'], str)) if 'redefines' in k else ls('')} {self.value(k.get('value'))} "
             f"{lst(map(self.item, kids))}"
@@ -271,12 +268,14 @@ class Reader:
         a, k = self.call(e, "File", (3, 3), {"org", "access", "key", "alt", "varying", "depending", "status", "assign_to", "optional", "declared"})
         org, acc = const(k["org"], str), const(k["access"], str) if "access" in k else "sequential"
         need(org in ("line", "sequential", "indexed") and acc in ("sequential", "random", "dynamic"), e, "organization")
+        need(const(a[0], str) not in self.files, e, "the same file twice")
+        self.files.add(const(a[0], str))
 
         def opt(n):
             return ls(const(k[n], str)) if n in k else ls("")
 
         alt = []
-        for x in k["alt"].elts if "alt" in k else []:
+        for x in several(k["alt"]) if "alt" in k else []:
             need(isinstance(x, ast.Tuple) and len(x.elts) == 2, x)
             alt.append(f"({ls(const(x.elts[0], str))}, {b(const(x.elts[1], bool))})")
         return (
@@ -289,20 +288,21 @@ class Reader:
     def program(self, ns: str) -> str:
         """Definitions `ns.py : Python.Program`, one per function."""
         body = list(self.tree.body)
-        need(isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant), body[0])
+        need(isinstance(body[0], ast.Expr) and const(body[0].value, str), body[0])
         im, st = body[1], body[2]
-        need(isinstance(im, ast.ImportFrom) and im.module == "cobolrt" and im.names[0].name == "*", im)
-        need(isinstance(st, ast.Assign) and isinstance(st.targets[0], ast.Name) and st.targets[0].id == "ws", st)
+        need(isinstance(im, ast.ImportFrom) and alone(im, "cobolrt"), im)
+        need(isinstance(st, ast.Assign) and alone(st) and isinstance(st.targets[0], ast.Name) and st.targets[0].id == "ws", st)
         for f in body[3:-1]:
-            need(isinstance(f, ast.FunctionDef) and not f.args.args and not f.decorator_list and f.name not in self.funcs, f)
+            need(isinstance(f, ast.FunctionDef) and not f.args.args and f.name not in self.funcs, f)
+            need(NAME.fullmatch(f.name) and f.name not in ("ws", "run", "range"), f, "a name that is not free")  # ty: ignore[missing-attribute]
             self.funcs[f.name] = f.body  # ty: ignore[missing-attribute]
         main = self.funcs.pop("main")
         last = body[-1]
-        need(isinstance(last, ast.If) and ast.unparse(last.test) == "__name__ == '__main__'" and len(last.body) == 1, last)
+        need(isinstance(last, ast.If) and ast.unparse(last.test) == "__name__ == '__main__'" and len(last.body) == 1 and not last.orelse, last)
         run = last.body[0].value  # ty: ignore[missing-attribute]
         need(isinstance(run, ast.Call) and run.func.id == "run" and len(run.args) == 3 and not run.keywords, last)
         need(run.args[0].id == "ws" and run.args[2].id == "main", last)
-        names = [x.id for x in run.args[1].elts]
+        names = [x.id for x in several(run.args[1])]
         need(sorted(names) == sorted(self.funcs), last, "every function must be listed once")
         self.index = {n: i for i, n in enumerate(names)}
         need(not set(names) & (EFFECTS | {"perform", "call"}), last)
@@ -314,9 +314,9 @@ class Reader:
                 + ",\n   ".join(self.stmt(s) for s in self.funcs[n] if not isinstance(s, ast.Pass))
                 + "]"
             )
-        its = ",\n   ".join(map(self.item, a[0].elts))
-        fs = ", ".join(map(self.file, k["files"].elts)) if "files" in k else ""
-        lk = ",\n   ".join(map(self.item, k["linkage"].elts)) if "linkage" in k else ""
+        its = ",\n   ".join(map(self.item, several(a[0])))
+        fs = ", ".join(map(self.file, several(k["files"]))) if "files" in k else ""
+        lk = ",\n   ".join(map(self.item, several(k["linkage"]))) if "linkage" in k else ""
         out.append(
             f"def {ns}.py : Python.Program where\n  data := {{\n  items :=\n  [{its}]\n  linkage := [{lk}]\n  files := [{fs}]\n"
             f"  comma := {b('comma' in k and const(k['comma'], bool))}\n  ibm := {b('ibm' in k and const(k['ibm'], bool))} }}\n"

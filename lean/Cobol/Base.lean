@@ -19,6 +19,9 @@ inductive V where
   | fill (b : Bytes)
   | bool (b : Bool)
   | loc (l : Loc)
+  /-- What an unsigned DISPLAY number of `s` decimals holds when some of its bytes `b` are not digits: a field that was never
+  filled, most often. Each statement of GnuCOBOL reads it in its own way (Cobol/Raw.lean). -/
+  | raw (s : Nat) (b : Bytes)
   | none
   deriving Repr, Inhabited, DecidableEq
 

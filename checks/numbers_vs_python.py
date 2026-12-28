@@ -19,11 +19,16 @@ from cobolean.targets import JAVA_ENVIRONMENT
 
 
 def val(s):
+    if s[0] == "r":
+        scale, content = s[1:].split(":")
+        return rt.Raw(int(scale), bytes.fromhex(content))
     v, e = map(int, s.split("e"))
     return Decimal(v).scaleb(-e) if e else v
 
 
 def text(v):
+    if isinstance(v, rt.Raw):
+        return f"r{v.scale}:{v.b.hex()}"
     n, s = rt._tidy(*rt._num(v))
     return f"{n}e{s}" + f"/{rt._num(v)[1]}"
 
@@ -37,10 +42,19 @@ def tried(f):
         return "model"  # IndexError: an edited PICTURE outside the model
 
 
+def content(s):
+    return s.encode("latin-1").hex()
+
+
 def read(ws, usage):
     """What the statements of a program can see of the field."""
-    shown = [tried(lambda: text(ws.x)), tried(lambda: ws.show.x), tried(lambda: ws.digits.x), str(rt.is_numeric_field(ws.ref.x)).lower()]
-    return "|".join(shown + ([tried(lambda: ws.zoned.x.encode("latin-1").hex())] if usage[0] == "z" else []))
+    shown = [tried(lambda: text(ws.x)), tried(lambda: content(ws.show.x)), tried(lambda: content(ws.digits.x)), str(rt.is_numeric_field(ws.ref.x)).lower()]
+    own = [lambda: content(ws.zoned.x)] if usage[0] == "z" else [lambda: text(ws.filled.x), lambda: text(ws.calculated.x)]
+    return "|".join(shown + [tried(x) for x in own])
+
+
+def order(x, y):
+    return str((x > y) - (x < y))
 
 
 def python(line):
@@ -77,7 +91,7 @@ def python(line):
             return text(rt.within(go(), int(f[1])))
         if f[0][:2] == "as":
             return text(getattr(rt, f[0])(go(), int(f[1]), int(f[2])))
-        return text(go()) if f[0] == "tree" else str(rt._cmpdec(go(), go()))
+        return text(go()) if f[0] == "tree" else order(go(), go())
     a = [val(x) for x in f[1:]]
     if f[0] == "draw":
         ws = rt.W.ws = rt.Storage([rt.Item("x", rt.Num(18))])
@@ -89,7 +103,7 @@ def python(line):
         return out
     if f[0] == "cmp":
         x, y = a
-        return str((x > y) - (x < y)) + "".join(str(b).lower() for b in (x == y, x != y, x < y, x <= y, x > y, x >= y))
+        return order(x, y) + "".join(str(b).lower() for b in (x == y, x != y, x < y, x <= y, x > y, x >= y))
     own = dict(
         add=lambda x, y: x + y, sub=lambda x, y: x - y, mul=lambda x, y: x * y, neg=lambda x: -x, chain=lambda p, q, r, s: rt.div(p + q, r) * s - rt.div(q, p)
     )

@@ -166,7 +166,7 @@ class ConsoleParser(ParserState):
                 return
             if u in ("COMMAND-LINE", "ENVIRONMENT", "ARGUMENT-NUMBER"):
                 if u == "ENVIRONMENT":
-                    out += self.accept_environment((self.as_text(self.value(), ln),), r, ln)
+                    out += self.accept_environment((self.as_bytes(self.value(), ln),), r, ln)
                     return
                 if u == "COMMAND-LINE":
                     e = ("text", ("prim", "command_line", ()))

@@ -6,7 +6,8 @@ from __future__ import annotations
 import ast
 
 from cobolean.jcl.script_writer import PARAMETERS
-from cobolean.python_reader import Bad, b, const, integer, ls, lst, need
+from cobolean.python_reader import b, const, integer, ls, lst
+from cobolean.python_syntax import Bad, alone, need, parsed
 
 OPS = {ast.Gt: "gt", ast.GtE: "ge", ast.Eq: "eq", ast.Lt: "lt", ast.LtE: "le", ast.NotEq: "ne"}
 AFTER = {"keep": ".keep", "keep if there": ".keepIfThere", "delete": ".delete", "catalog": ".catalog", "pass": ".pass"}
@@ -140,17 +141,17 @@ def _block(body: list[ast.stmt]) -> str:
     return "[" + ",\n  ".join(out) + "]"
 
 
-def script(text: str) -> str:
-    """The definition `Prog.script`."""
-    body = ast.parse(text).body
+def script(text: str, job: str, ibm: bool) -> str:
+    """The definition `Prog.script`. The name of the job and the files of IBM are not in it: they must be those that were asked."""
+    body = parsed(text).body
     need(len(body) == 4, body[0], "a script has a title, an import, main and run")
     title, library, main, last = body
     need(isinstance(title, ast.Expr) and isinstance(title.value, ast.Constant), title)
-    need(isinstance(library, ast.ImportFrom) and library.module == "jobrt" and [a.name for a in library.names] == ["*"], library)
-    need(isinstance(main, ast.FunctionDef) and main.name == "main" and not main.decorator_list, main)
-    need([a.arg for a in main.args.args] == ["job"] and not main.args.defaults, main)  # ty: ignore[missing-attribute]
+    need(isinstance(library, ast.ImportFrom) and alone(library, "jobrt"), library)
+    need(isinstance(main, ast.FunctionDef) and main.name == "main", main)
+    need([a.arg for a in main.args.args] == ["job"], main)  # ty: ignore[missing-attribute]
     need(isinstance(last, ast.If) and ast.unparse(last.test) == "__name__ == '__main__'" and len(last.body) == 1 and not last.orelse, last)
     call = last.body[0].value  # ty: ignore[missing-attribute]
     need(isinstance(call, ast.Call) and ast.unparse(call.func) == "run" and len(call.args) == 2 and ast.unparse(call.args[1]) == "main", last)
-    need(ast.unparse(call.keywords[0]) == "ibm=True" if call.keywords else True, last)
+    need(const(call.args[0], str) == job and [ast.unparse(k) for k in call.keywords] == ["ibm=True"] * ibm, last, "another job")
     return f"def Prog.script : JobScript.Script where\n  main := {_block(main.body)}"  # ty: ignore[missing-attribute]

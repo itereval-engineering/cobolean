@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from cobolean.second_reading.linage import page_of, pages_differ
 from cobolean.second_reading.words import CannotRead, Cursor, Word
 
 
@@ -126,7 +127,9 @@ def file_differs(mine: Select, fd: list[Word], theirs: dict) -> str:
         return "RECORD"
     relative = bool(theirs.get("disk"))
     organization = "relative" if relative else theirs["org"]
-    if mine.organization != organization and not (organization == "line" and by_device(mine)):
+    if pages_differ(page := page_of(fd), theirs):
+        return "LINAGE"
+    if mine.organization != organization and not (organization == "line" and (by_device(mine) or page)):  # with LINAGE, a text file
         return "ORGANIZATION"
     if mine.access != theirs["access"]:
         return "ACCESS"

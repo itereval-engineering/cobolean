@@ -75,8 +75,8 @@ def place_fields(screen: ScreenField, issue: Callable[[Unsupported], object]) ->
             if x.column:
                 end = x.column.after(-1)
             continue
-        if x.item is None and x.text is None and x.line and x.column and x.clauses.clear in ("", "ERASE-LINE"):
-            x.text = ""  # it gives a position to the entries after it, and may erase the end of the line
+        if x.item is None and x.text is None and x.line and (x.column or x.clauses.clear) and x.clauses.clear != "BLANK-SCREEN":
+            x.text = ""  # it gives a position to the entries after it, and may erase something
         if x.item is None and x.text is None:
             idle = not (x.line or x.column or x.clauses.clear or x.clauses.keyboard) and placed_alone(screen, x)
             if not idle and (x.line or x.column or x.clauses.clear != "BLANK-SCREEN" or last != Place(0)):

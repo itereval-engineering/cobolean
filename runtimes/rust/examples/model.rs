@@ -2,6 +2,7 @@
 //! `size`: ON SIZE ERROR; `model`: the library gives no answer.
 use cobol::*;
 use std::fmt::Write;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 fn leak<T>(v: T) -> &'static T {
     Box::leak(Box::new(v))
@@ -16,7 +17,24 @@ fn cases() -> Vec<Vec<String>> {
     s.lines().map(|l| l.split(' ').map(String::from).collect()).collect()
 }
 
-fn value(s: &str) -> Dec {
+/// The PICTURE of a number without digits, `r2:20204142`.
+fn picture(s: &str) -> Option<(u32, Vec<u8>)> {
+    let (scale, b) = s.strip_prefix('r')?.split_once(':')?;
+    Some((scale.parse().unwrap(), unhex(b)))
+}
+
+/// The fields that give their bytes to these numbers, before those of the cases.
+fn pictures() -> Vec<(u32, u32)> {
+    (1..=18).flat_map(|d| (0..=d).map(move |s| (d, s))).collect()
+}
+
+fn value(ws: &mut Ws, s: &str) -> Dec {
+    if let Some((scale, b)) = picture(s) {
+        let k = pictures().iter().position(|p| *p == (b.len() as u32, scale)).unwrap();
+        let x = Field(k);
+        ws.set_raw(x, b).unwrap();
+        return ws.get(x).unwrap();
+    }
     let (c, scale) = s.split_once('e').unwrap();
     let (sign, d) = c.strip_prefix('-').map_or(("", c), |d| ("-", d));
     let n: usize = scale.parse().unwrap();
@@ -26,6 +44,9 @@ fn value(s: &str) -> Dec {
 
 /// The value without useless zeros, and the decimals that a calculation keeps: the next division depends on them.
 fn shown(d: &Dec) -> String {
+    if let Some((scale, b)) = d.without_digits() {
+        return format!("r{scale}:{}", hex(&b));
+    }
     let t = in_argument(d.clone());
     format!("{}e{}/{}", t.big(), t.scale(), d.scale())
 }
@@ -65,18 +86,18 @@ fn field(f: &[String], name: &'static str) -> Item {
 }
 
 /// An expression, operators first.
-fn tree(f: &mut std::slice::Iter<String>) -> Result<Dec, Stop> {
+fn tree(ws: &mut Ws, f: &mut std::slice::Iter<String>) -> Result<Dec, Stop> {
     let t = &**f.next().unwrap();
     if !["+", "-", "*", "/", "~", "q"].contains(&t) {
-        return Ok(value(t));
+        return Ok(value(ws, t));
     }
-    let a = tree(f)?;
+    let a = tree(ws, f)?;
     match t {
         "~" => return Ok(-a),
         "q" => return sqrt(a),
         _ => (),
     }
-    let b = tree(f)?;
+    let b = tree(ws, f)?;
     Ok(match t {
         "+" => a + b,
         "-" => a - b,
@@ -114,11 +135,19 @@ fn function(name: &str, a: &[Dec]) -> Result<Dec, Stop> {
     }
 }
 
+fn sign(a: &Dec, b: &Dec) -> i32 {
+    i32::from(a > b) - i32::from(a < b)
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().fold(String::new(), |mut s, c| {
         write!(s, "{c:02x}").unwrap();
         s
     })
+}
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
 fn tried(r: Result<String, Stop>) -> String {
@@ -160,41 +189,46 @@ fn all(ws: &mut Ws, x: Field, f: &[String]) -> Result<String, Stop> {
 }
 
 fn answer(ws: &mut Ws, x: Field, f: &[String]) -> Result<String, Stop> {
-    let latin = |b: Vec<u8>| b.iter().map(|c| *c as char).collect::<String>();
     let whole = |i: usize| f[i].parse::<i64>().unwrap();
     match &*f[0] {
-        "S" => stored(ws, x, &f[1], value(&f[6])),
+        "S" => {
+            let v = value(ws, &f[6]);
+            stored(ws, x, &f[1], v)
+        }
         "W" | "B" => all(ws, x, f),
         "L" => {
-            let b: Vec<u8> = (0..f[6].len() / 2).map(|i| u8::from_str_radix(&f[6][2 * i..2 * i + 2], 16).unwrap()).collect();
-            ws.set_raw(x, b)?;
+            ws.set_raw(x, unhex(&f[6]))?;
             let at = ws.loc(x)?;
             let all = [
                 ws.get(x).map(|v| shown(&v)),
-                ws.show(x).map(latin),
-                ws.digits(x).map(latin),
+                ws.show(x).map(|b| hex(&b)),
+                ws.digits(x).map(|b| hex(&b)),
                 ws.is_numeric_field(at).map(|b| b.to_string()),
             ];
-            let own = if f[5].starts_with('z') { format!("|{}", tried(ws.zoned(x).map(|b| hex(&b)))) } else { String::new() };
-            Ok(all.map(tried).join("|") + &own)
+            let own = if f[5].starts_with('z') {
+                vec![ws.zoned(x).map(|b| hex(&b))]
+            } else {
+                vec![ws.filled(x).map(|v| shown(&v)), ws.calculated(x).map(|v| shown(&v))]
+            };
+            Ok(all.into_iter().chain(own).map(tried).collect::<Vec<_>>().join("|"))
         }
         "cmp" => {
-            let (a, b) = (value(&f[1]), value(&f[2]));
-            let sign = a.cmp(&b) as i32;
+            let (a, b) = (value(ws, &f[1]), value(ws, &f[2]));
+            let sign = sign(&a, &b);
             Ok(format!("{sign}{}{}{}{}{}{}", a == b, a != b, a < b, a <= b, a > b, a >= b))
         }
-        "tree" => tree(&mut f[1..].iter()).map(|v| shown(&v)),
+        "tree" => tree(ws, &mut f[1..].iter()).map(|v| shown(&v)),
         "cmptree" => {
             let mut rest = f[1..].iter();
-            let (a, b) = (tree(&mut rest)?, tree(&mut rest)?);
-            Ok(format!("{}", a.cmp(&b) as i32))
+            let (a, b) = (tree(ws, &mut rest)?, tree(ws, &mut rest)?);
+            Ok(sign(&a, &b).to_string())
         }
-        "round_to" => round_to(tree(&mut f[3..].iter())?, whole(1), f[2].as_bytes()).map(|v| shown(&v)),
-        "within" => within(tree(&mut f[3..].iter())?, whole(1)).map(|v| shown(&v)),
-        "as_picture" => as_picture(tree(&mut f[3..].iter())?, whole(1), whole(2)).map(|v| shown(&v)),
-        "as_picture_rounded" => as_picture_rounded(tree(&mut f[3..].iter())?, whole(1), whole(2)).map(|v| shown(&v)),
+        "round_to" => round_to(tree(ws, &mut f[3..].iter())?, whole(1), f[2].as_bytes()).map(|v| shown(&v)),
+        "within" => within(tree(ws, &mut f[3..].iter())?, whole(1)).map(|v| shown(&v)),
+        "as_picture" => as_picture(tree(ws, &mut f[3..].iter())?, whole(1), whole(2)).map(|v| shown(&v)),
+        "as_picture_rounded" => as_picture_rounded(tree(ws, &mut f[3..].iter())?, whole(1), whole(2)).map(|v| shown(&v)),
         name => {
-            let a: Vec<Dec> = f[1..].iter().map(|x| value(x)).collect();
+            let a: Vec<Dec> = f[1..].iter().map(|x| value(ws, x)).collect();
             function(name, &a).map(|v| shown(&v))
         }
     }
@@ -203,7 +237,8 @@ fn answer(ws: &mut Ws, x: Field, f: &[String]) -> Result<String, Stop> {
 fn program(ws: &mut Ws) -> Flow {
     let mut out = vec![];
     for (i, f) in cases().iter().enumerate() {
-        let a = answer(ws, Field(i), f);
+        let a = catch_unwind(AssertUnwindSafe(|| answer(ws, Field(pictures().len() + i), f)))
+            .unwrap_or_else(|why| Err(*why.downcast::<Stop>().unwrap()));
         out.extend(tried(a).chars().map(|c| c as u8).chain(*b"\n"));
     }
     std::fs::write(argument(2).unwrap(), out).unwrap();
@@ -211,7 +246,8 @@ fn program(ws: &mut Ws) -> Flow {
 }
 
 fn main() {
-    let items: Vec<Item> = cases().iter().enumerate().map(|(i, f)| field(f, leak(format!("x{i}")))).collect();
+    let items = pictures().into_iter().map(|(d, s)| num(leak(format!("r{d}-{s}")), d, s));
+    let items: Vec<Item> = items.chain(cases().iter().enumerate().map(|(i, f)| field(f, leak(format!("x{i}"))))).collect();
     let mut d = data(leak(items), &[], &[]);
     for option in std::env::args().skip(3) {
         d = if option == "ibm" { d.ibm() } else { d.decimal_comma() };

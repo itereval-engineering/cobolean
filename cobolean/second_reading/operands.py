@@ -11,6 +11,7 @@ from collections.abc import Callable
 from fractions import Fraction
 
 from cobolean.cics_options import RESP
+from cobolean.second_reading.linage import COUNTER, page_of
 from cobolean.second_reading.records import FIGURATIVE, Data, Field
 from cobolean.second_reading.words import CannotRead, Cursor, Word
 
@@ -75,11 +76,12 @@ class Names:
         self.data, self.intrinsic, self.outside = data, intrinsic, outside
         self.indexes = {x for f in data.fields for x in f.indexes}
         self.ibm = False
+        self.pages = {name: page for name, fd in data.described.items() if (page := page_of(fd))}
         self.program = ""  # its name, as the source writes it
         self.declared = {f.name for f in data.fields if f.name != "FILLER"}
 
     def is_field(self, name: str) -> bool:
-        return name in self.declared or name in self.indexes or name in REGISTERS or self.outside(name)
+        return name in self.declared or name in self.indexes or name in REGISTERS or self.outside(name) or name == COUNTER and len(self.pages) == 1
 
     def is_added(self, key: int | str) -> bool:
         """A field that only the tree of the first reading has."""

@@ -50,8 +50,11 @@ The `COMPUTE` must have one field to fill, without `ROUNDED` and without `ON SIZ
 
 A program may keep the address of one of its fields (`SET P TO ADDRESS OF X`, `EXEC CICS ... SET(P)`), compare it, and copy it into another pointer. The value is asked of the outside with the command `ADDRESS OF name=>0`, and the proof holds whatever it is. What an address points to is not modelled, so these are refused:
 
-- `SET ADDRESS OF X TO P`, and `EXEC CICS ... SET(ADDRESS OF X)`;
+- `SET ADDRESS OF X TO P`;
+- `EXEC CICS ... SET(ADDRESS OF X)`, apart from the case below;
 - a program that takes an address and could then show it, send it or share it.
+
+`GETMAIN`, `READ`, `READNEXT`, `READPREV`, `READQ`, `RECEIVE` and `RETRIEVE` give storage that no other program sees. Their `SET(ADDRESS OF X)` is accepted when `X` is a level 01 of the `LINKAGE SECTION` that is not a parameter, or `DFHCOMMAREA`. The command is sent with `AREA=>k`: the answer fills this storage. It also fills the number `GIVEN=>k` with 1 when the command succeeds; otherwise `X` keeps the address that it had. A program that uses `X` before it has an address stops. `region.py` fills the storage of a `GETMAIN` without `INITIMG` with binary zeros, where CICS leaves anything.
 
 ## Try the example
 

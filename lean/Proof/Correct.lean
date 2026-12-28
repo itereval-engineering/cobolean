@@ -24,31 +24,31 @@ theorem truthy_ofV (v : V) : (Python.Val.ofV v).truthy = Cobol.truth v := by
   split <;> simp_all
 
 theorem add_ofV (a b : V) : Python.pyAdd (.ofV a) (.ofV b) = (Core.add a b).map Python.Val.ofV := by
-  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ <;>
-    simp [Core.add, Python.Val.ofV, Python.pyAdd, bad, Except.map]
+  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp [Core.add, V.amount, Python.Val.toV, Python.Val.ofV, Python.pyAdd, bad, Except.map]
 
 theorem sub_ofV (a b : V) : Python.pySub (.ofV a) (.ofV b) = (Core.sub a b).map Python.Val.ofV := by
-  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ <;>
-    simp [Core.sub, Python.Val.ofV, Python.pySub, bad, Except.map]
+  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp [Core.sub, V.amount, Python.Val.toV, Python.Val.ofV, Python.pySub, bad, Except.map]
 
 theorem mul_ofV (a b : V) : Python.pyMul (.ofV a) (.ofV b) = (Core.mul a b).map Python.Val.ofV := by
-  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ <;>
-    simp [Core.mul, Python.Val.ofV, Python.pyMul, bad, Except.map]
+  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp [Core.mul, V.amount, Python.Val.toV, Python.Val.ofV, Python.pyMul, bad, Except.map]
 
 theorem neg_ofV (a : V) : Python.pyNeg (.ofV a) = (Core.neg a).map Python.Val.ofV := by
-  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;>
-    simp [Core.neg, Python.Val.ofV, Python.pyNeg, bad, Except.map]
+  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp [Core.neg, V.amount, Python.Val.toV, Python.Val.ofV, Python.pyNeg, bad, Except.map]
 
 theorem cmp_ofV (op : CmpOp) (a b : V) :
     Python.pyCmp op (.ofV a) (.ofV b) = (Core.cmp op a b).map Python.Val.bool := by
-  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ <;>
-    simp [Core.cmp, Python.Val.ofV, Python.pyCmp, bad, Except.map]
+  rcases a with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, _ | t⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp [Core.cmp, Python.Val.toV, Python.Val.ofV, Python.pyCmp, bad, Except.map]
 
 theorem idx_ofV (vs : List V) : Python.pyIdx (vs.map Python.Val.ofV) = Cobol.toIdx vs := by
   induction vs with
   | nil => rfl
   | cons v vs ih =>
-    rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;>
+    rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;>
       simp [Python.pyIdx, Cobol.toIdx, Python.Val.ofV, ih]
 
 theorem prim_div (env : Env) (st : St) (a b : V) : Core.prim env st "div" [a, b] = div a b := by
@@ -114,9 +114,14 @@ end
 theorem holds_neg (op : CmpOp) (x y : Int) : op.neg.holds x y = !op.holds x y := by
   cases op <;> simp only [CmpOp.neg, CmpOp.holds] <;> grind
 
+theorem cmpRaw_neg (op : CmpOp) (a b : V) : Core.cmpRaw op.neg a b = (Core.cmpRaw op a b).map (!·) := by
+  have e : op.neg.equality = op.equality := by cases op <;> rfl
+  unfold Core.cmpRaw; rw [e]
+  cases agreed op.equality (ordersOf a b) <;> simp [holds_neg, bad, Except.map]
+
 theorem cmp_neg (op : CmpOp) (a b : V) : Core.cmp op.neg a b = (Core.cmp op a b).map (!·) := by
-  rcases a with ⟨v, s⟩ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, t⟩ | _ | _ | _ | _ | _ <;>
-    simp [Core.cmp, holds_neg, bad, Except.map]
+  rcases a with ⟨v, s⟩ | _ | _ | _ | _ | _ | _ | _ <;> rcases b with ⟨w, t⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp [Core.cmp, cmpRaw_neg, holds_neg, bad, Except.map]
 
 mutual
 theorem negate_ok (env : Env) (st : St) : (c : Cobol.Cond) →
@@ -251,7 +256,7 @@ theorem step_comp {fs env rec prec} (h : Rel fs env rec prec) : (s : Cobol.Stmt)
     cases Cobol.evalE env st n with
     | error e => rfl
     | ok v =>
-      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;>
+      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;>
         simp [Except.map, bind, Except.bind, Python.Val.ofV, h.times]
   | .eff f args, st => by
     simp only [compS, block_one, Python.step, Cobol.step, evals_comp]
@@ -317,7 +322,7 @@ theorem step_free {env rec} (h : ∀ j st, jobFree j → NoJump (rec j st)) : (s
     cases Cobol.evalE env st n with
     | error e => simp [NoJump, bind, Except.bind]
     | ok v =>
-      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> simp only [bind, Except.bind] <;>
+      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;> simp only [bind, Except.bind] <;>
         first
           | exact h _ st (by simpa [jobFree, free] using hf)
           | simp [NoJump, bad]

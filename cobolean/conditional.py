@@ -17,7 +17,7 @@ class Conditional:
 
     def __init__(self) -> None:
         self.vars: dict[str, str | int] = dict(PREDEFINED)
-        self.stack: list[list[bool]] = []  # [the lines are kept, a branch was taken, the enclosing lines are kept]
+        self.stack: list[list[bool]] = []  # [the lines are kept, a branch was taken, the enclosing lines are kept, after ELIF or ELSE]
 
     def kept(self) -> bool:
         return all(s[0] for s in self.stack)
@@ -44,6 +44,8 @@ class Conditional:
         op = next((k for k, x in WORDS_OF.items() if w and w[0] in x), None)
         if op is None or len(w) != 2:
             raise Unsupported("directive >>", n)
+        if not re.fullmatch(r"[A-Z][A-Z0-9_-]*", name):
+            raise Unsupported("directive >>", n, "a literal on the left")
         a, b = self.vars.get(name), self.literal(w[1], n)
         if a is None:
             return no  # GnuCOBOL: a comparison with an unknown name is false
@@ -52,16 +54,20 @@ class Conditional:
         return {"=": a == b, ">": a > b, "<": a < b, ">=": a >= b, "<=": a <= b}[op] != no  # ty: ignore[unsupported-operator]
 
     def directive(self, word: str, rest: str, n: int) -> None:
-        word, words = word.upper(), re.findall(r"\"[^\"]*\"|'[^']*'|[<>=]+|[^\s<>=\"']+", re.sub(r"\*>.*", "", rest).rstrip(" ."))
+        word = {"ELSE-IF": "ELIF", "END": "END-IF"}.get(word.upper(), word.upper())
+        words = re.findall(r"\"[^\"]*\"|'[^']*'|[<>=]+|[^\s<>=\"']+", re.sub(r"\*>.*", "", rest).rstrip(" ."))
         if word == "IF":
             up = self.kept()
+            if self.stack and self.stack[-1][3] and not self.stack[-1][2]:  # GnuCOBOL may compile lines that it should leave out
+                raise Unsupported("directive >>", n, "IF after an ELSE or an ELIF, inside lines that are left out")
             ok = up and self.test(words, n)
-            self.stack.append([ok, ok, up])
+            self.stack.append([ok, ok, up, False])
         elif word in ("ELIF", "ELSE", "END-IF") and self.stack:
             s = self.stack[-1]
             if word == "END-IF":
                 self.stack.pop()
                 return
+            s[3] = True
             s[0] = s[2] and not s[1] and (word == "ELSE" or self.test(words, n))
             s[1] = s[1] or s[0]
         elif not self.kept():

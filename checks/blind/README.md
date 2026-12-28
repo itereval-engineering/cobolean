@@ -1,6 +1,6 @@
-# The measure on 1,400 programs that we had never opened
+# The first measure on programs that we had never opened
 
-This folder holds what is behind the first table of [Results](../../README.md#on-programs-that-we-had-never-opened): the scripts, the list of the programs and the verdict of each one.
+This folder holds what is behind the first measure of [Results](../../README.md#on-programs-that-we-had-never-opened), on 23 December 2026 with the first version: the scripts, the list of the programs and the verdict of each one.
 
 ```sh
 python3 checks/blind/summary.py    # counts the table again from programs.csv
@@ -17,6 +17,8 @@ python3 checks/blind/summary.py    # counts the table again from programs.csv
 |---|---|---|
 | Published rule: all the comparable runs are identical | 570 of 816 (70%) | 629 of 852 (74%) |
 | Only the programs whose 4 runs are comparable | 483 of 647 (75%) | 480 of 640 (75%) |
+| Of the 1,400 programs, comparable or not | 570 (41%) | 629 (45%) |
+| Published rule, programs of 100 lines or more | 225 of 410 (55%) | 276 of 446 (62%) |
 
 The input files come from a file of the same name in the repository of the program or, if there is none, from a generator that uses nothing of Cobolean (`entrees.py` for the lines that follow the `PICTURE`).
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cobolean.ibm_floating import Floating, alone, is_floating
+from cobolean.parser.distributed import related
 from cobolean.parser.model import ZEROW, ZONED, ksize
+from cobolean.parser.raw_numbers import calculated, digits_only
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import lit_as_value, literal, made_of
 from cobolean.source import Unsupported
@@ -88,12 +90,11 @@ class ConditionParser(ParserState):
             if self.subj is None:
                 raise self.bad("abbreviated condition")
             self.lastop = op
-            return self.compare(self.subj, op, self.cvalue(), ln)
+            return related(self, self.subj, op, ln)
         t = self.peek()
         if t is not None and t.kind == "word" and t.text in self.p.conds:
             return self.cond_name()
-        a = self.cvalue()
-        op = self.relop()
+        a, op = self.cvalue(), self.relop()
         if op is None:
             c = self.class_or_sign(a, ln)
             if c is not None:
@@ -102,7 +103,7 @@ class ConditionParser(ParserState):
                 return self.compare(self.subj, self.lastop, a, ln)
             raise Unsupported("condition", ln, f"relation expected near {self.up()!r}")
         self.subj, self.lastop = a, op
-        return self.compare(a, op, self.cvalue(), ln)
+        return related(self, a, op, ln)
 
     def class_or_sign(self, a: tuple, ln: int) -> tuple | None:
         """[IS] [NOT] and a class or a sign, about `a`; None (position unchanged) if it is something else."""
@@ -235,11 +236,16 @@ class ConditionParser(ParserState):
     def as_compared(self, a: tuple, b: tuple, x: tuple, y: tuple, ln: int) -> tuple:
         """The numbers `x` and `y`, from the operands `a` and `b`, as GnuCOBOL 3.1.2 compares them: it forgets the sign of
         a whole number on the right of an unsigned native field of 8 bytes, and takes such a field on the right for signed."""
-        if self.ibm or native(a) == native(b):
+        if self.ibm:
+            return x, y
+        x, y = calculated(x, y, self.by_name())
+        if native(a) == native(b):
             return x, y
         other, e = (a, x) if native(b) else (b, y)
         if other[0] == "expr" and e[0] == "load" or other[0] == "ref" and other[1][0].kind[4:] == ("index",):
             raise Unsupported("unsigned native field of 8 bytes compared with an index or with parentheses", ln)
+        if native(a):
+            y = digits_only(y, self.by_name())
         if native(b):
             return x, y if x[0] in ("add", "sub", "mul", "div", "pow", "neg") else signed(y)
         if b[0] == "num":

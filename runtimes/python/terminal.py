@@ -15,7 +15,7 @@ import re
 import sys
 from typing import Any
 
-from cobolrt import CobolError, Num, _Screen
+from cobolrt import CobolError, Edited, Num, _edited, _Screen
 
 #: keys that end an ACCEPT, with their CRT STATUS
 STATUS = {"KEY_BTAB": 2008, **{f"KEY_F({n})": 1000 + n for n in range(1, 65)}}
@@ -207,6 +207,58 @@ class FormEntry(Entry):
     def enter(self, last=False, start=False):
         """Where the field starts: at its end for a number, when characters are inserted."""
         self.at = len(self.text) - 1 if last or self.insert and self.number and not start else 0
+
+
+class ScaledEntry(FormEntry):
+    """A number with decimals: GnuCOBOL takes its digits for a whole number each time the field is put back in its form."""
+
+    def __init__(self, field, kind, blank):
+        super().__init__(field, True, blank)
+        self.unit = 10**kind.scale
+
+    def leave(self):
+        if self.signed():
+            raise CobolError("a number with decimals left with a sign")
+        self.text = list(str(int("".join(self.text)) * self.unit)[-len(self.text) :].rjust(len(self.text), "0"))
+        self.redraw()
+
+
+class EditedEntry(FormEntry):
+    """A field whose PICTURE holds Z, 9, commas and a point."""
+
+    def __init__(self, field, kind, blank):
+        super().__init__(field, False, blank)
+        self.picture = _edited(kind.pic, False, kind.comma, False)
+        self.point, self.comma = ",." if kind.comma else ".,"
+        self.before = kind.pic.find(self.point)  # -1: no decimals
+        self.right = True
+
+    def type(self, c):
+        if c == self.point and self.before >= 0:  # what is typed so far is edited, then come the decimals
+            self.leave()
+            self.at = self.before + 1
+        if c in "+-" and self.at != self.before:
+            raise CobolError("a sign typed in an edited field")
+        return c.isdigit() and self.at != self.before and super().type(c)
+
+    def leave(self):
+        """What is typed is edited again, unless a space is left between two digits or a comma comes first: then Enter does
+        not leave the field."""
+        text = "".join(self.text).strip(" ")
+        self.right = " " not in text and text[:1] != self.comma
+        if self.right:
+            whole, _, decimals = ["".join(c for c in part if c.isdigit()) for part in text.partition(self.point)]
+            self.text = list(self.picture(int(whole + decimals or 0), len(decimals)))
+            self.redraw()
+
+
+def form_entry(field, kind, blank):
+    """The way a field is typed depends on its PICTURE."""
+    if isinstance(kind, Edited):
+        return EditedEntry(field, kind, blank)
+    if isinstance(kind, Num) and kind.scale:
+        return ScaledEntry(field, kind, blank)
+    return FormEntry(field, isinstance(kind, Num), blank)
 
 
 class Terminal:
@@ -435,8 +487,10 @@ class Terminal:
         elif k == "KEY_IC":
             Entry.insert = not Entry.insert
         elif k == "KEY_DC":
+            if isinstance(e, EditedEntry):
+                raise CobolError("the key Delete in an edited field")
             e.delete(e.at)
-        elif k in BACKSPACE and e.at:
+        elif k in BACKSPACE and e.at and not (isinstance(e, EditedEntry) and e.text[e.at - 1] == e.point):
             e.at -= 1
             e.delete(e.at)
         elif len(k) == 1 and " " <= k <= "~":
@@ -486,12 +540,13 @@ class Terminal:
         entries = []
         for f in fields:
             if f.area is not None:
-                number = isinstance(areas[f.area].kind, Num)
+                kind = areas[f.area].kind
+                number = isinstance(kind, Num)
                 if number and not f.text.isdigit():
                     raise CobolError("a screen field that is not a number")
                 if f.col - 1 + len(f.text) > self.window.getmaxyx()[1]:
                     raise CobolError("a field typed on two lines")
-                entries.append(FormEntry(f, number, f.prompt or "_"))
+                entries.append(form_entry(f, kind, f.prompt or "_"))
         if any(over(e.field, f) for e in entries for f in fields[fields.index(e.field) + 1 :]):  # one before is only hidden
             raise CobolError("fields of a screen one over the other")
         entries.sort(key=lambda e: (e.field.line, e.field.col))
@@ -500,24 +555,24 @@ class Terminal:
         for e in entries:
             out[e.field.area] = "".join(e.text).encode("latin-1")
 
-    def fill_entries(self, entries):
-        def draw(e):
-            self.draw(e, (e.field.line - 1, e.field.col - 1))
+    def placed(self, e):
+        self.draw(e, (e.field.line - 1, e.field.col - 1))
 
+    def fill_entries(self, entries):
         for e in entries:
-            draw(e)
+            self.placed(e)
         i = 0
         entries[0].enter()
         while True:
             e = entries[i]
-            draw(e)
+            self.placed(e)
             k, step = self.read_key(), 0
             if k in JUMPS or k in STATUS and k != "KEY_BTAB":
                 e.unsigned()
             if k in ENTER:
-                e.leave()
-                draw(e)
-                if all(self.complete(x) for x in entries):
+                if type(e) is FormEntry:
+                    self.left(e)
+                if all(self.left(x) for x in entries):  # up to the first one that is refused
                     return 0
             elif k in STATUS and k != "KEY_BTAB":
                 return STATUS[k]
@@ -526,24 +581,32 @@ class Terminal:
             elif k in ("KEY_BTAB", "\t"):
                 step = 1 if k == "\t" else -1
             elif k in JUMPS:
+                self.left(e)
                 i = self.jump(entries, i, k)
                 entries[i].enter(start=k in ("KEY_HOME", "KEY_END"))
             elif k == "KEY_RIGHT" and e.at == len(e.text) - 1 or self.edit(e, k) and "AUTO" in e.field.options:
-                draw(e)
+                self.placed(e)
                 step = 1
                 if k != "KEY_RIGHT":
                     e.unsigned()
                     if i == len(entries) - 1:
                         return 0
             if step:
-                e.leave()
-                draw(e)
+                self.left(e)
                 i = (i + step) % len(entries)
                 entries[i].enter(k == "KEY_LEFT")
+
+    def left(self, e):
+        """Puts the field back in its form; False if Enter cannot leave it."""
+        e.leave()
+        self.placed(e)
+        return self.complete(e)
 
     @staticmethod
     def complete(e):
         """REQUIRED: something is typed. FULL: nothing, or the whole field."""
+        if isinstance(e, EditedEntry) and not e.right:
+            return False
         text = "".join(e.text)
         empty = not text.strip(" 0" if e.number else " ")
         return not ("REQUIRED" in e.field.options and empty or "FULL" in e.field.options and not empty and text[-1] == " ")

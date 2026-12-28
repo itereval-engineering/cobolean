@@ -152,10 +152,11 @@ class _View:
 
 
 class _Table:
-    __slots__ = ("info", "load", "store")
+    __slots__ = ("info", "load", "store", "slow")
 
-    def __init__(self, info, load, store):
-        self.info, self.load, self.store = info, load, store
+    def __init__(self, info, load, store, slow):
+        """`slow`: what `load` does, for the numbers that it does not read."""
+        self.info, self.load, self.store, self.slow = info, load, store, slow
 
     def _off(self, ix):
         ix = ix if isinstance(ix, tuple) else (ix,)
@@ -170,7 +171,11 @@ class _Table:
         return off
 
     def __getitem__(self, ix):
-        return self.load(self._off(ix))
+        off = self._off(ix)
+        try:
+            return self.load(off)
+        except CobolError:
+            return self.slow(off)
 
     def __setitem__(self, ix, v):
         self.store(self, v, self._off(ix))
@@ -183,15 +188,19 @@ def _row(st, info, mode):
     base = info.off - stride
 
     def __getitem__(self, i):
-        return load(base + i * stride if type(i) is int and 0 < i <= count else self._off(i))
+        off = base + i * stride if type(i) is int and 0 < i <= count else self._off(i)
+        try:
+            return load(off)
+        except CobolError:
+            return self.slow(off)
 
     def __setitem__(self, i, v):
         store(self, v, base + i * stride if type(i) is int and 0 < i <= count else self._off(i))
 
-    return type("_Row", (_Table,), {"__slots__": (), "__getitem__": __getitem__, "__setitem__": __setitem__})(info, load, store)
+    return type("_Row", (_Table,), {"__slots__": (), "__getitem__": __getitem__, "__setitem__": __setitem__})(info, load, store, st._slow(info, mode))
 
 
-_MODES = ("text", "show", "zoned", "digits", "ref", "raw", "rounded", "checked", "checked_rounded")
+_MODES = ("text", "show", "zoned", "digits", "filled", "calculated", "ref", "raw", "rounded", "checked", "checked_rounded")
 _WRITES = ("value", "rounded", "checked", "checked_rounded")
 
 
@@ -257,7 +266,7 @@ class Storage:
                 nonlocal table
                 if table is None:
                     fixed = len(info.dims) == 1 and info.top not in self._linked
-                    table = _row(self, info, mode) if fixed else _Table(info, *self._access(info, mode))
+                    table = _row(self, info, mode) if fixed else _Table(info, *self._access(info, mode), self._slow(info, mode))
                 return table
 
             def write(_, v):
@@ -266,11 +275,21 @@ class Storage:
             return property(read, write)
         load, store = self._access(info, mode)
         if info.end is None or info.top in self._linked:  # LINKAGE: the address changes
-            return property(lambda _: load(info.off), lambda _, v: store(None, v, info.off))
+            return property(lambda _: self._load(info, info.off, mode), lambda _, v: store(None, v, info.off))
         mem, off, end = self._mem, info.off, info.off + info.size
         if mode == "text":
             return property(lambda _: mem[off:end].decode("latin-1"), store)
-        return property(lambda _: load(off), store)
+
+        def get(_):
+            try:
+                return load(off)
+            except CobolError:
+                return self._load(info, off, mode)
+
+        return property(get, store)
+
+    def _slow(self, info, mode):
+        return lambda off: self._load(info, off, mode)
 
     def _access(self, info, mode):
         """The functions load(off) and store(_, v, off): a property calls the second one itself, `off` is then the field's."""
@@ -288,7 +307,7 @@ class Storage:
             def load(off):
                 return mem[off : off + size].decode("latin-1")
 
-        elif mode == "value" and isinstance(k, Num):
+        elif mode in ("value", "filled", "calculated") and isinstance(k, Num):
             load = _reader(k, mem, last) or load
         elif mode == "digits" and isinstance(k, Num) and k.usage == "disp":
 
@@ -398,6 +417,10 @@ class Storage:
         k = info.kind
         if mode == "text":
             return self._mem[off : off + info.size].decode("latin-1")
+        if not self._ibm and isinstance(k, Num) and k.usage == "disp" and not k.signed and 0 <= k.scale <= k.digits <= _RAW_DIGITS and mode != "zoned":
+            b = self._mem[off : off + k.size]
+            if not b.isdigit():
+                return self._raw(k, b, mode)
         if not self._ibm and isinstance(k, Num) and k.usage == "disp" and (mode == "show" or mode == "digits" and not k.signed):
             b = self._mem[off : off + k.size]
             if 32 in b and b.replace(b" ", b"0").isdigit():  # spaces, copied as they are before the point
@@ -405,6 +428,8 @@ class Storage:
                 if k.scale and mode == "show":
                     t = t[: k.digits - k.scale] + t[k.digits - k.scale :].replace(" ", "0")
                 return t if mode == "digits" else _swap(_dress(k, t, False)) if self._comma else _dress(k, t, False)
+        if mode in ("filled", "calculated"):
+            mode = "value"
         v = _get_num(k, self._mem[off : off + k.size])
         if mode == "value":
             return Decimal(v).scaleb(-k.scale) if k.scale else v
@@ -420,6 +445,20 @@ class Storage:
             return _swap(_show(k, v)) if self._comma else _show(k, v)
         raise CobolError("mode " + mode)
 
+    def _raw(self, k, b, mode):
+        """An unsigned DISPLAY number with other bytes than digits."""
+        if mode == "digits":
+            return b.decode("latin-1")
+        if mode == "show":
+            if self._comma and (b"." in b or b"," in b):
+                raise CobolError("point or comma in a number")
+            return _swap(_raw_shown(k, b)) if self._comma else _raw_shown(k, b)
+        return Raw(k.scale, b) if mode == "value" else _dec((_raw_filled if mode == "filled" else _raw_calculated)(b), k.scale)
+
+    def _raw_text(self, k, v):
+        t = _raw_edited(_swap(k.pic) if k.comma else k.pic, k.bwz, v)
+        return (_swap(t) if k.comma else t).encode("latin-1")
+
     # writes
     def _store(self, info, off, mode, v):
         if info.end is None:
@@ -432,6 +471,11 @@ class Storage:
     def _put(self, k, off, v, mode):
         if isinstance(k, Text):
             self._mem[off : off + k.size] = _fit(v, k.size, k.right)
+            return
+        if type(v) is Raw and isinstance(k, (Num, Edited)):
+            if mode not in ("value", "move"):
+                raise CobolError("invalid digits")
+            self._mem[off : off + k.size] = _raw_moved(k, v) if isinstance(k, Num) else self._raw_text(k, v)
             return
         n, s = _num(v)
         if isinstance(k, Edited):
@@ -486,7 +530,7 @@ def _num(v):
             return int(whole + decimals), len(decimals)
         e = v.as_tuple()[2]  # no decimals, or an exponent
         return (int(v), 0) if e > 0 else (int(v.scaleb(-e)), -e)
-    raise CobolError("number expected")
+    raise CobolError("number without digits" if type(v) is Raw else "number expected")
 
 
 def _dec(n, s):
@@ -569,9 +613,9 @@ def _get_num(k, b):
             raise CobolError("invalid packed data")
         if k.digits % 2 == 0 and h[0] != "0":
             raise CobolError("invalid packed data")
-        if h[-1] == "d" and not k.signed and k.usage == "zcomp3":
+        if h[-1] == "d" and not k.signed:  # GnuCOBOL reads a negative number in a calculation, a positive one in a MOVE
             raise CobolError("negative packed data without S")
-        return -int(h[:-1]) if h[-1] == "d" and k.signed else int(h[:-1])
+        return -int(h[:-1]) if h[-1] == "d" else int(h[:-1])
     neg = False
     b = bytearray(b)
     if k.usage in ("sepT", "sepL"):
@@ -1043,6 +1087,198 @@ def _float(cells: str, out: list[str], run: list[int], firm: int, sign: dict[str
         out[0] = cells[0]  # measured: the sign is then printed as written
 
 
+# -- unsigned DISPLAY numbers without digits --------------------------------------------------------
+_RAW_DIGITS = 18
+
+
+class Raw:
+    """A number whose bytes are not all digits, such as spaces. GnuCOBOL goes on, and the number that it reads depends on the
+    statement (lean/Cobol/Raw.lean): this one is for MOVE, comparisons and calculations. What takes any other number stops."""
+
+    __slots__ = ("scale", "b")
+    __hash__ = None
+
+    def __init__(self, scale, b):
+        self.scale, self.b = scale, bytes(b)
+
+    def __index__(self):
+        raise CobolError("integer expected")
+
+    def __add__(self, o):
+        return _not_zero(o) + _amount(self)
+
+    def __radd__(self, o):
+        return o + _amount(self)
+
+    def __sub__(self, o):
+        return _amount(self) - _not_zero(o)
+
+    def __rsub__(self, o):
+        return o - _amount(self)
+
+    def __mul__(self, o):
+        return _amount(self) * _amount(o)
+
+    def __rmul__(self, o):
+        return o * _amount(self)
+
+    def __neg__(self):
+        return -_amount(self)
+
+    def __eq__(self, o):
+        return _agreed(self, o, equal=True) == 0
+
+    def __ne__(self, o):
+        return _agreed(self, o, equal=True) != 0
+
+    def __lt__(self, o):
+        return _agreed(self, o) < 0
+
+    def __le__(self, o):
+        return _agreed(self, o) <= 0
+
+    def __gt__(self, o):
+        return _agreed(self, o) > 0
+
+    def __ge__(self, o):
+        return _agreed(self, o) >= 0
+
+
+def _raw_fold(b):
+    v = 0
+    for c in b:
+        v = (v * 10 + c - 48) % 2**64
+    return v
+
+
+def _raw_calculated(b):
+    """What a calculation reads. A first byte 00 or FF stands for a number too small or too large."""
+    if b[0] in (0, 255):
+        return 10 ** len(b) if b[0] else -(10 ** len(b))
+    return _raw_fold(b[next((i for i, c in enumerate(b) if c % 16), len(b) - 1) :])
+
+
+def _raw_sum(b):
+    """What the comparison with a whole number reads."""
+    v = _raw_fold(b)
+    return v if v < 2**63 else v - 2**64
+
+
+def _raw_filled(b):
+    """What ADD A TO B reads: a byte that is not a digit counts as 0."""
+    return int(bytes(c if 48 <= c <= 57 else 48 for c in b))
+
+
+def _raw_shown(k, b):
+    """Before the point the bytes, without the 00 and with a space for `B`; after it 0 for what is neither a digit nor one of `B+-,/`."""
+    point, t = k.digits - k.scale, b.decode("latin-1")
+    decimals = re.sub("[^0-9B+,/-]", "0", t[point:])
+    return (t[:point].replace("\0", "") + "." * (k.scale > 0) + decimals).replace("B", " ")
+
+
+def _amount(v):
+    """The number that a calculation reads."""
+    return _dec(_raw_calculated(v.b), v.scale) if type(v) is Raw else v
+
+
+def _not_zero(o):
+    """What is added to a raw number: ADD of 0 leaves its bytes as they are, COMPUTE does not."""
+    if type(o) is not Raw and o == 0:
+        raise CobolError("0 added to a number without digits")
+    return _amount(o)
+
+
+def _raw_orders(a, w, t):
+    """The orders that GnuCOBOL can find between a raw number and the number w / 10**t: a constant, a field of the same PICTURE,
+    whose bytes are then compared, or another field."""
+    b, s, found = a.b, a.scale, set()
+    if s == 0:
+        found.add(_cmpdec(_raw_sum(b), _dec(w, t)))
+    if s or t:
+        found.add(_cmpdec(_amount(a), _dec(w, t)))
+    if s == t and 0 <= w < 10 ** len(b):
+        other = str(w).rjust(len(b), "0").encode()
+        found.add((b > other) - (b < other))
+    if w < 0:
+        found.add(1)
+    elif w * 10**s >= 10 ** (len(b) + t):  # the PICTURE cannot hold this number
+        found.add(-1)
+    return found
+
+
+def _agreed(a, o, equal=False):
+    """The order of a raw number and another number, if all the ways to compare them agree. `equal`: only whether they are equal."""
+    if type(o) is not Raw:
+        found = _raw_orders(a, *_num(o))
+    elif a.scale == o.scale and len(a.b) == len(o.b):
+        found = {(a.b > o.b) - (a.b < o.b)}
+    elif a.scale and o.scale:
+        found = {_cmpdec(_amount(a), _amount(o))}
+    elif a.scale or o.scale:
+        found = ()
+    else:
+        x, y = _raw_sum(a.b), _raw_sum(o.b)
+        found = {1 if x < 0 and y < 0 else (x > y) - (x < y)}  # two sums below 0: GnuCOBOL finds the one on the left greater
+    if len(found) == 1 or equal and found and 0 not in found:
+        return min(found)
+    raise CobolError("comparison of a number without digits")
+
+
+def _raw_aligned(v, whole, decimals):
+    """The bytes as the digits of a PICTURE with `whole` places before the point and `decimals` after it."""
+    point = len(v.b) - v.scale
+    return v.b[:point].rjust(whole, b"0")[max(0, point - whole) :] + v.b[point:].ljust(decimals, b"0")[:decimals]
+
+
+def _raw_moved(k, v):
+    """MOVE to a number: the bytes that it receives."""
+    copied = k.usage == "disp" and not k.signed
+    if copied and k.digits == len(v.b) and k.scale == v.scale:
+        return v.b
+    if k.usage not in ("comp3", "disp", "lead", "sepT", "sepL") or k.digits < k.scale:
+        raise CobolError("number without digits in a binary field")
+    t = _raw_aligned(v, k.digits - k.scale, k.scale).replace(b" ", b"0")
+    if k.usage != "comp3":
+        t = t.replace(b"\0", b"0")
+    if t.isdigit():
+        return _put_num(k, int(t))
+    if not copied:
+        raise CobolError("invalid digits")
+    return t
+
+
+def _raw_edited(pic, bwz, v):
+    """MOVE of digits and spaces to an edited field. Before the point a space is printed as it is, and it stops the suppression of
+    the zeros; after the point it is a 0. A floating symbol falls on the last space before the point."""
+    if not v.b.replace(b" ", b"0").isdigit():
+        raise CobolError("invalid digits")
+    cells = pic.replace("V", "")
+    run = _run(cells)
+    _check(cells, pic, run)
+    whole, decimals = _places_of(pic)
+    t = _raw_aligned(v, whole, decimals)
+    if not t.strip(b"0"):
+        return _edit(pic, bwz, 0, 0)
+    odd, point = _layout(pic, cells, run)
+    under, blank = [0] * len(cells), []
+    for i, c in zip([i for i, c in enumerate(cells) if c in DIGIT_CELLS], t[:whole] + t[whole:].replace(b" ", b"0"), strict=True):
+        under[i] = 1 if c == 32 else c - 48
+        blank += [i] * (c == 32)
+    firm = min(next((i for i, c in enumerate(cells) if c == "9" or under[i]), len(cells)), point)
+    sign = _signs(cells, False)
+    out = [" " if i in blank and (cells[i] in "9Z*" or i in run) else _cell(cells, i, under, firm, run, sign, odd, point) for i in range(len(cells))]
+    if run and not blank:
+        _float(cells, out, run, firm, sign, odd)
+    elif run:
+        if odd or run[0]:
+            raise CobolError("spaces in a PICTURE with a floating symbol")
+        out[0] = " "
+        out[max(i for i in range(point) if out[i] == " ")] = sign[cells[0]]
+    elif cells[0] in SIGNS and "$" in cells[:-1]:
+        out[0] = cells[0]
+    return "".join(out)
+
+
 # -- arithmetic -------------------------------------------------------------------------------------
 QUOTIENT_DECIMALS = 38
 
@@ -1222,7 +1458,7 @@ def date_of_integer(n):
 
 def fmax(*v):
     r = v[0]
-    for x in v[1:]:
+    for x in v:
         if _cmpdec(x, r) > 0:
             r = x
     return r
@@ -1230,7 +1466,7 @@ def fmax(*v):
 
 def fmin(*v):
     r = v[0]
-    for x in v[1:]:
+    for x in v:
         if _cmpdec(x, r) < 0:
             r = x
     return r
@@ -3074,6 +3310,8 @@ def _key_of(loc, base):
     end = o + loc.info.size
     if isinstance(k, Num):
         value = _value_of(k) or (lambda b: _get_num(k, b))
+        if k.usage == "disp" and not k.signed and 0 <= k.scale <= k.digits <= _RAW_DIGITS:
+            return lambda b: int(x) if (x := b[o:end]).isdigit() else _raw_calculated(x)
         return lambda b: value(b[o:end])
     return lambda b: _order(b[o:end])
 

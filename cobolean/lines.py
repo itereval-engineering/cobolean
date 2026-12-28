@@ -18,7 +18,8 @@ SET_OPTIONS = re.compile(r"\s*\$\s*SET\b.*\b(ASSIGN|CONSTANT|ADDRSV|ADDSYN|MAKES
 #: a debugging line: compiled only on request (GnuCOBOL also ignores >>Dword)
 DEBUG_DIRECTIVE = re.compile(r"D|D(?!EFINE$|ISPLAY$)[A-Z]+")
 CONSTANT = re.compile(r"\s+CONSTANT\s+([\w-]+)\s+(?:AS\s+)?(\"[^\"]*\"|'[^']*'|\d+)\s*\.?\s*$", re.I)
-CONDITIONS = ("IF", "ELIF", "ELSE", "END-IF", "DEFINE")
+CONDITIONS = ("IF", "ELIF", "ELSE-IF", "ELSE", "END-IF", "END", "DEFINE")
+DIRECTIVE = re.compile(r"\s*(>>|\$)\s*([\w-]+)(.*)")
 
 Line = tuple[int, str, bool]  # number, text, continues the literal or the word of the line before
 
@@ -36,17 +37,20 @@ class LineReader:
 
     def find_directive(self, raw: str) -> re.Match[str] | None:
         """The directive of a line, unless it is inside a comment."""
-        d = re.match(r"\s*(>>|\$)\s*([\w-]+)(.*)" if self.free else r"(?:.{0,6})\s*(>>|\$)\s*([\w-]+)(.*)", raw)
+        d = DIRECTIVE.match(raw) if self.free else DIRECTIVE.match(raw, 6) or DIRECTIVE.match(raw)
         if d is None:
             return None
-        before = raw[: d.start(1)]
         if d[1] == ">>" and DEBUG_DIRECTIVE.fullmatch(d[2].upper()):
             return d
-        return None if "*>" in before or before.endswith("*") or not self.free and raw[6:7] in ("*", "/") else d
+        return None if not self.free and raw[6:7] in ("*", "/") else d  # in fixed format, *> in the columns 1 to 6 is no comment
 
     def follow(self, d: re.Match[str], raw: str, n: int) -> bool:
         """Obey a directive. False if the line is an ordinary one after all."""
         word, marked = d[2].upper(), d[1] == ">>"
+        if marked and word == "END" or not marked and word == "DEFINE":
+            raise Unsupported("directive >>", n)
+        if not self.free and d.start(1) < 6 and (marked and word not in ("SET", "SOURCE") or word in CONDITIONS):
+            raise Unsupported("directive >>", n, "before column 7")  # GnuCOBOL does not see it there
         if marked and DEBUG_DIRECTIVE.fullmatch(word):
             if self.debug:
                 raise Unsupported("debugging lines", n)
@@ -54,11 +58,11 @@ class LineReader:
         if marked and word == "DEFINE" and self.conditional.kept() and (m := CONSTANT.match(d[3])):
             self.constants.append((n, m[1].upper(), m[2]))
             return True
-        if not (marked or raw.strip().upper().startswith(("$SET", "$ SET")) or raw[6:7] == "$"):
+        if not (marked or word in CONDITIONS or raw.strip().upper().startswith(("$SET", "$ SET")) or raw[6:7] == "$"):
             return False
         if self.conditional.kept() and SET_OPTIONS.match(raw):
             raise Unsupported("directive $SET", n)
-        if marked and word in CONDITIONS or not self.conditional.kept():
+        if word in CONDITIONS or not self.conditional.kept():
             self.conditional.directive(d[2], d[3], n)
         elif "SOURCE" in raw.upper():
             if not re.search(r"\b(FREE|FIXED)\b", raw.upper()):
@@ -70,7 +74,7 @@ class LineReader:
 
     def read_free(self, text: str, n: int) -> Line | None:
         """A line of free format, or None if it says nothing to the parser."""
-        if text.lstrip().startswith("*>") or text[:1] == "*":
+        if text.lstrip().startswith("*>"):  # for GnuCOBOL, a lone * in column 1 is a multiplication
             return None
         if COMMENT_ENTRY.match(text):
             self.in_comment_entry = True
@@ -109,10 +113,10 @@ class LineReader:
 
     def read(self, raw: str, n: int) -> Line | None:
         """One line of the file."""
-        d = self.find_directive(raw)
+        text = raw.expandtabs(8)
+        d = self.find_directive(text)
         if d and self.follow(d, raw, n) or not self.conditional.kept():
             return None
-        text = raw.expandtabs(8)
         line = self.read_free(text, n) if self.free else self.read_fixed(text, n)
         if line and not self.debug:
             self.look_for_debugging(line)
@@ -123,4 +127,6 @@ def logical_lines(src: str, free: bool) -> tuple[list[Line], list[tuple[int, str
     """The lines without comments, and the constants defined by directives."""
     reader = LineReader(free)
     lines = [reader.read(raw.rstrip("\r"), n) for n, raw in enumerate(src.split("\n"), 1)]
+    if reader.conditional.stack:  # what follows was left out, maybe to the end
+        raise Unsupported("directive >>", len(lines), "IF without END-IF")
     return [x for x in lines if x is not None], reader.constants

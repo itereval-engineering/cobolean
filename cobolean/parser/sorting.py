@@ -129,7 +129,7 @@ class SortParser(ParserState):
                 gs = []
                 while self.peek() is not None and self.token().text in self.p.files:
                     g = self.file()
-                    if g["org"] == "indexed" and self.ibm or g["varying"] or g["depending"]:
+                    if g["org"] == "indexed" and self.ibm or g["varying"] or g["depending"] or g.get("shorter"):
                         raise Unsupported("SORT with such files", ln)
                     gs.append(("str", g["name"]))
                 if not gs:

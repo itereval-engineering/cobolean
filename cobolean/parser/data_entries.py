@@ -84,23 +84,7 @@ class DataEntryParser(ParserState):
                 self.i += 2  # `RECORD IS name` is not the size of the record
                 continue
             if u == "RECORD" and self.up(1) != "KEY":
-                self.i += 1
-                self.opt("IS")
-                self.opt("CONTAINS")
-                var = self.opt("VARYING")
-                self.opt("IN")
-                self.opt("SIZE")
-                self.opt("FROM")
-                a = b = None
-                if self.token().kind == "num":
-                    a = int(self.next().text)
-                if self.opt("TO"):
-                    b = int(self.next().text)
-                self.opt("CHARACTERS")
-                if self.opt("DEPENDING"):
-                    self.opt("ON")
-                    f["depending"] = self.next().text
-                f["cmin"], f["cmax"] = (a, b) if var or b is not None else (0, a)
+                self.record_sizes(f)
                 continue
             if u == "VALUE" and self.up(1) in ("OF", "FILE-ID"):
                 self.i += 1
@@ -117,7 +101,10 @@ class DataEntryParser(ParserState):
                 self.opt("IS")
                 f["recording"] = self.next().text
                 continue
-            if not self.usual_code_set() and not (u == "EXTERNAL" and self.alone()) and u in ("LINAGE", "REPORT", "REPORTS", "CODE-SET", "EXTERNAL", "GLOBAL"):
+            if u == "LINAGE":
+                self.linage(f)
+                continue
+            if not self.usual_code_set() and not (u == "EXTERNAL" and self.alone()) and u in ("REPORT", "REPORTS", "CODE-SET", "EXTERNAL", "GLOBAL"):
                 raise self.bad("FD " + u)
             self.i += 1
         self.next()

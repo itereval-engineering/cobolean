@@ -4,6 +4,7 @@ use crate::dec::Dec;
 use crate::ebcdic::to_ebcdic;
 use crate::files::{Mode, EVERYTHING};
 use crate::num;
+use crate::raw::raw;
 use crate::value::*;
 use crate::ws::Ws;
 use std::cmp::Ordering;
@@ -27,7 +28,10 @@ enum Key {
 impl Ws {
     fn key(&self, i: &Info, b: &[u8]) -> Res<Key> {
         Ok(match i.kind {
-            Kind::Num(k) => Key::Number(num::get(&k, b)?),
+            Kind::Num(k) => Key::Number(match raw(&k, b).filter(|_| !self.ibm) {
+                Some(r) => r.calculated().small().unwrap_or_default(),
+                None => num::get(&k, b)?,
+            }),
             _ if self.ibm => Key::Text(b.iter().map(|c| to_ebcdic(*c)).collect()),
             _ => Key::Text(b.to_vec()),
         })

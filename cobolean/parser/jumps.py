@@ -86,9 +86,8 @@ class JumpParser(ParserState):
                 out.append(("goback",))
             elif self.p.using and all(t.text != "CHAINING" for t in self.t):
                 out.append(("stop",))
-            elif self.at("WHEN", "END-SEARCH") and not self.ibm:
-                # GnuCOBOL forgets to leave the EVALUATE after an EXIT PROGRAM without effect
-                raise self.bad("EXIT PROGRAM at the end of a WHEN")
+            else:
+                self.no_way_out = self.i
         elif u in ("FUNCTION",):
             raise self.bad("EXIT FUNCTION")
         else:

@@ -30,6 +30,7 @@ PROGRAM = """       IDENTIFICATION DIVISION.
        01 Q POINTER.
        LINKAGE SECTION.
        01 DFHCOMMAREA PIC X(8).
+       01 A PIC X(8).
        PROCEDURE DIVISION.
        P.
 {body}
@@ -115,7 +116,23 @@ CASES = [
         ],
         ["same", "no area"],
     ),
+    Case(
+        "STORAGE",
+        [
+            *["MOVE 'A' TO K", "EXEC CICS READ FILE('F') SET(ADDRESS OF A) RIDFLD(K) END-EXEC", "EXEC CICS SEND TEXT FROM(A) END-EXEC"],
+            *["MOVE '*' TO T", "EXEC CICS GETMAIN SET(ADDRESS OF A) INITIMG(T) FLENGTH(8) END-EXEC", "EXEC CICS SEND TEXT FROM(A) END-EXEC"],
+            *["MOVE 'abc' TO R", "EXEC CICS LINK PROGRAM('APART') COMMAREA(R) LENGTH(8) END-EXEC", SHOW_R],
+        ],
+        ["A  one", "********", "abcnew"],
+    ),
+    Case(  # there is no such record, so the area has no address
+        "UNSET",
+        ["MOVE 'Z' TO K", "EXEC CICS READ FILE('F') SET(ADDRESS OF A) RIDFLD(K) NOHANDLE END-EXEC", "EXEC CICS SEND TEXT FROM(A) END-EXEC"],
+        "exit 77",
+    ),
 ]
+#: it changes the COMMAREA, then takes other storage for it: the program that links to it sees the first change only
+APART = Case("APART", ["MOVE 'abcnew' TO DFHCOMMAREA", "EXEC CICS GETMAIN SET(ADDRESS OF DFHCOMMAREA) FLENGTH(8) END-EXEC", "MOVE 'lost' TO DFHCOMMAREA"], [])
 LINKED = Case("LINKED", ["MOVE DFHCOMMAREA TO R", "MOVE 'given' TO V", "MOVE R TO DFHCOMMAREA"], [])
 
 
@@ -174,7 +191,7 @@ def test_commands_answer_as_cics(cobolean: Command, tmp_path: Path, case: Case) 
     """Programs decide on the response of each command, so a wrong one changes their path silently."""
     # GIVEN an EBCDIC file with three records, and the program
     (tmp_path / "f.dat").write_bytes("".join(record.ljust(8) for record in RECORDS).encode("cp037"))
-    for program in (case, LINKED):
+    for program in (case, LINKED, APART):
         translate(cobolean, write_program(tmp_path, program), tmp_path / "py")
     files = {"F": {"path": "f.dat", "length": 8, "key": [0, 3]}}
     # WHEN its transaction runs

@@ -26,7 +26,7 @@ ADDS = """       IDENTIFICATION DIVISION.
        FD  F-IN.
        01  IN-REC.
            05  IN-KEY    PIC X(4).
-           05  IN-AMOUNT PIC 9(5).
+           05  IN-AMOUNT PIC S9(5).
            05  FILLER    PIC X(71).
        FD  F-TOT.
        01  T-REC.

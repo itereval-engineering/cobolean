@@ -71,6 +71,21 @@ def mentions(tree, names: set[str]) -> bool:
     return tree in names if isinstance(tree, str) else isinstance(tree, tuple | list) and any(mentions(x, names) for x in tree)
 
 
+def changes(tree, name: str, own: list[tuple]) -> bool:
+    """The program stores in this field something else than the values `own`, or lends it to a statement that may."""
+    if not isinstance(tree, tuple | list) or not tree:
+        return False
+    if tree[0] in ("assign", "try") and tree[2] == name and tree[4] not in own or tree[:3] == ("load", "ref", name):
+        return True
+    return any(changes(x, name, own) for x in tree)
+
+
+def sets_a_page_counter(p: Program) -> bool:
+    """GnuCOBOL stops at the next WRITE after some values of LINAGE-COUNTER, and counts from the others."""
+    counted = [f for f in p.files.values() if "page" in f]
+    return any(changes(body, f["counter"].name, [("num", 1, 0), ("load", "value", f["next"].name, ())]) for f in counted for _, _, body in p.paras)
+
+
 def idle_record(p: Program) -> str:
     """The first record that the program uses though no statement names its file: GnuCOBOL leaves binary zeros in it."""
     for f in p.files.values():
@@ -86,6 +101,9 @@ def checked(p: Program) -> Program:
         return p
     if record := idle_record(p):
         p.issue(Unsupported("record of a file that is never opened", 0, record))
+        return p
+    if sets_a_page_counter(p):
+        p.issue(Unsupported("LINAGE-COUNTER changed by the program"))
         return p
     indexes = {x.name for x in [*p.items, *p.all] if x.kind[0] == "num" and x.kind[4] == "index"}
     unsigned = {x.name for x in p.all if x.kind[0] == "num" and x.kind[4] == "comp5" and not x.kind[3]}
@@ -105,12 +123,16 @@ def checked(p: Program) -> Program:
     return p
 
 
+#: commands that take an area at its address, for the length that they give
+GIVE_LENGTH = "LINK|XCTL|RETURN|START|READQ|RECEIVE|RETRIEVE|SEND|WRITEQ"
+
+
 def whole(s, names) -> bool:
     """The statement uses the whole of a group whose size depends on an item, otherwise than by `extent`."""
     if s[0] == "try" and s[2] in names:
         return True
-    if s[:2] == ("effif", "exchange") and re.match(r"CICS (TASK|(LINK|XCTL|RETURN|START) .*LENGTH=)", s[2][0][1]):
-        return False  # the area is shared, and its length goes with it
+    if s[:2] == ("effif", "exchange") and re.match(rf"CICS (TASK|({GIVE_LENGTH}) .*\bF?LENGTH=|.*\bAREA=>)", s[2][0][1]):
+        return False  # CICS receives the address, and the length goes with it
     if s[:2] == ("eff", "bind"):
         return False  # the program called receives the address, and the place of every occurrence is reserved
     if s[0] == "eff" and s[1] in ("inspect_replace_part", "inspect_convert_part"):

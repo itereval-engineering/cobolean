@@ -13,7 +13,7 @@ theorem idx_eq (vs : List V) : Java.idx vs = Cobol.toIdx vs := by
   induction vs with
   | nil => rfl
   | cons v vs ih =>
-    rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> simp [Java.idx, Cobol.toIdx, ih]
+    rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;> simp [Java.idx, Cobol.toIdx, ih]
 
 mutual
 theorem eval_comp (env : Env) (st : St) : (e : Cobol.Expr) →
@@ -163,7 +163,7 @@ theorem step_comp {fs env rec prec} (h : Rel fs env rec prec) : (s : Cobol.Stmt)
     cases Cobol.evalE env st n with
     | error e => rfl
     | ok v =>
-      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ <;> simp [bind, Except.bind, h.times]
+      rcases v with ⟨v, _ | s⟩ | _ | _ | _ | _ | _ | _ <;> simp [bind, Except.bind, h.times]
   | .eff f args, st => by
     simp only [compS, block_one, Java.step, Cobol.step, evals_comp]
   | .effIf f args [] [], st => by

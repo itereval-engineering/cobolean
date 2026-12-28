@@ -50,7 +50,16 @@ class Stores(Conditions):
             return [Store(b, a) for a, b in self.pairs()[0]]
         a = self.operand()
         self.c.expect("TO")
-        return [Store(b, a) for b, _ in self.targets()]
+        return [Store(b, self.characters(a, b)) for b, _ in self.targets()]
+
+    def characters(self, a: tuple, b: tuple) -> tuple:
+        """GnuCOBOL copies a literal that is no number into the digits of a whole number: on the right, after zeros."""
+        f = next((x for x in self.names.data.fields if x.place == b[1]), None)
+        if a[0] != "text" or a[1].isdigit() or self.names.ibm or not f or b[3] or f.shape.category != "number":
+            return a
+        if f.shape.storage != "display" or f.shape.decimals or f.shape.sign == "separate":
+            return a
+        return ("text", a[1].rjust(f.size, "0")[-f.size :])
 
     def add(self) -> list[Store]:
         return self.sums("add", "TO")

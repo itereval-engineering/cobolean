@@ -54,7 +54,7 @@ class StringParser(ParserState):
         return not self.ibm or it.kind[0] in ("text", "group") and not it.mask
 
     def string_part(self, out: list[tuple], ln: int) -> tuple:
-        if number := self.trimmed_with_sign(out):
+        if number := self.trimmed_with_sign(out)[0]:
             return ("prim", "trim", (self.as_bytes(number, ln, raw=True),))
         v = self.value()
         return ("str", v[1]) if v[0] == "fill" else self.as_bytes(self.constant_length(v), ln, raw=True)

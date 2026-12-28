@@ -7,11 +7,23 @@ import re
 from cobolean.lexer import tokenize
 from cobolean.source import Unsupported
 
+#: a directive with nothing before it but blank lines and comments; in fixed format, its first six columns do not count
+FIRST = r"(?:[ \t]*(?:\*>.*)?\r?\n)*%s[ \t]*(?:>>|\$SET)\s*SOURCE\s*(?:FORMAT)?\s*(?:IS)?\s*[\"'(]?\s*(FREE|FIXED)"
+
+
+def first_format(src: str, free: bool) -> bool:
+    """The format asked for, unless the source begins with a directive that sets another one: its copybooks have that one too."""
+    m = re.match(FIRST % ("" if free else "(?:.{6})?"), src, re.I)
+    return m[1].upper() == "FREE" if m else free
+
 
 def free_format(src: str) -> bool:
     """Guesses the format of a source: free if its first divisions start before column 8."""
     if m := re.search(r"^.{0,7}(?:>>|\$SET)\s*SOURCE\s*(?:FORMAT)?\s*(?:IS)?\s*[\"'(]?\s*(FREE|FIXED)", src, re.I | re.M):
-        return m[1].upper() == "FREE"
+        before = src[: m.start()]
+        if not re.search(r"\bDIVISION\b", before, re.I):
+            return m[1].upper() == "FREE"
+        src = before  # the directive comes too late to say how the source begins
     headers = [
         len(m[1].expandtabs(8))
         for m in re.finditer(r"^(.*?)\b(?:IDENTIFICATION|ID|ENVIRONMENT|DATA|PROCEDURE)\s+DIVISION\b", src, re.I | re.M)

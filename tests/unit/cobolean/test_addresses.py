@@ -78,7 +78,9 @@ def test_an_address_cannot_leave_the_program(tmp_path: Path, statement: str) -> 
         "SET ADDRESS OF L TO P",
         "SET P TO ADDRESS OF L",
         "EXEC CICS ADDRESS SET(P) USING(Q) END-EXEC",
-        "EXEC CICS READ FILE('F') SET(ADDRESS OF L) RIDFLD(T) END-EXEC",
+        "EXEC CICS ADDRESS CWA(ADDRESS OF L) END-EXEC",
+        "EXEC CICS LOAD PROGRAM('T') SET(ADDRESS OF L) END-EXEC",
+        "EXEC CICS READ FILE('F') SET(ADDRESS OF T) RIDFLD(T) END-EXEC",
     ],
 )
 def test_what_an_address_points_to_is_refused(tmp_path: Path, statement: str) -> None:
@@ -89,6 +91,35 @@ def test_what_an_address_points_to_is_refused(tmp_path: Path, statement: str) ->
     # THEN it is refused
     assert text == ""
     assert refusals
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["READ FILE('F') SET({area}) RIDFLD(T)", "READQ TS QUEUE('Q') SET({area}) LENGTH(N)", "RECEIVE SET({area}) LENGTH(N)", "GETMAIN SET({area}) FLENGTH(8)"],
+)
+def test_storage_given_to_the_program_fills_the_area(tmp_path: Path, command: str) -> None:
+    """Nobody else sees this storage: the area is a field of the program whose first content comes from CICS."""
+    # GIVEN a command that puts an area of the LINKAGE SECTION at the address of new storage
+    program = PROGRAM.replace("01 H PIC X(12).", "01 H PIC X(12).\n       01 N PIC S9(4) COMP.")
+    # WHEN it is translated
+    text, refusals = translate(tmp_path, program.format(statement=f"EXEC CICS {command.format(area='ADDRESS OF L')} END-EXEC"))
+    # THEN the answer fills the storage, and the area has its address only if the command ends well
+    assert refusals == []
+    assert " AREA=>0" in text
+    assert '    if ws.storage_given != 0:\n        bind("l", ws.ref.storage)\n' in text
+
+
+def test_a_length_goes_with_an_area_of_variable_size(tmp_path: Path) -> None:
+    """CICS writes LENGTH(LENGTH OF area) where it is left out, and the size of this one changes."""
+    # GIVEN an area that OCCURS DEPENDING ON, sent whole and then in part
+    program = PROGRAM.replace("01 H PIC X(12).", "01 N PIC 9(4) COMP VALUE 3.\n       01 H.\n          05 C PIC X OCCURS 0 TO 8 DEPENDING ON N.")
+    send = "EXEC CICS WRITEQ TS QUEUE('Q') FROM(H{part}) END-EXEC"
+    # WHEN both are translated
+    whole, _ = translate(tmp_path, program.format(statement=send.format(part="")))
+    part, _ = translate(tmp_path, program.format(statement=send.format(part="(1:2)")))
+    # THEN the size goes with the first one only
+    assert 'FROM=<1 LENGTH=<2 EIB=>0", 3, "Q", ws.ref.h, 0 + ws.n * 1' in whole
+    assert "LENGTH" not in part.split("WRITEQ")[1].split("\n")[0]
 
 
 def test_a_pointer_in_the_shared_area_is_refused(tmp_path: Path) -> None:

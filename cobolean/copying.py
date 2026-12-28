@@ -15,6 +15,11 @@ from cobolean.second_reading.text import confirmed
 from cobolean.source import Tok, Unsupported, read
 
 DEBUGGING_LINE = re.compile(r"^.{6}[dD]", re.M)
+MARK = r"^(?:.{6})?\s*(?:>>|\$)\s*"  # a directive starts there, in one format or the other
+DEFINES = re.compile(MARK + r"DEFINE\b", re.I | re.M)
+TESTS = re.compile(MARK + r"(?:EL|ELSE-)?IF\b", re.I | re.M)
+FORMATS = re.compile(MARK + r"(?:SET\s+)?SOURCE.*?\b(FREE|FIXED)\b", re.I | re.M)
+COPIES = re.compile(r"\b(?:COPY|INCLUDE)\b", re.I)
 INCLUDE = re.compile(r"INCLUDE\s+['\"]?([^\s'\"]+)['\"]?", re.I)
 
 
@@ -38,6 +43,37 @@ def copied(p: Path, text: str, free: bool, comma: bool, line: int) -> list[Tok]:
 
 
 @dataclass
+class Directives:
+    """GnuCOBOL follows the directives from a file into the next one. Here each file is read alone, so that this is refused."""
+
+    free: bool
+    files: int = 0  # read so far
+    defines: int = 0  # those with a >>DEFINE
+    tests: int = 0  # those with an >>IF
+    both: int = 0
+    changes: bool = False  # one with a COPY changes its format
+
+    def add(self, text: str) -> None:
+        """One more file."""
+        if self.free:
+            text = re.sub(r"^\s*\*>.*", "", text, flags=re.M)
+        defines, tests = DEFINES.search(text) is not None, TESTS.search(text) is not None
+        self.files += 1
+        self.defines += defines
+        self.tests += tests
+        self.both += defines and tests
+        self.changes |= any((m[1].upper() == "FREE") != self.free for m in FORMATS.finditer(text)) and COPIES.search(text) is not None
+
+    def check(self, text: str, line: int) -> None:
+        """One more file, that a COPY names."""
+        self.add(text)
+        if self.defines and self.tests and not self.defines == self.tests == self.both == 1:
+            raise Unsupported("directive >>", line, "DEFINE and IF in two files")
+        if self.changes:
+            raise Unsupported("directive SOURCE FORMAT", line, "COPY in a source that changes its format")
+
+
+@dataclass
 class Copier:
     """Where copybooks are looked for, and how they are read."""
 
@@ -46,6 +82,11 @@ class Copier:
     comma: bool = False
     ibm: bool = False
     debugging: bool = False  # the program has WITH DEBUGGING MODE
+    text: str = ""  # of the program
+
+    def __post_init__(self) -> None:
+        self.directives = Directives(self.free)
+        self.directives.add(self.text)
 
     def expand(self, toks: list[Tok], depth: int = 0, up: tuple = ((), ())) -> list[Tok]:
         """`up`: what the COPY statements around this one replace, see `replacing.marks`."""
@@ -81,6 +122,7 @@ class Copier:
         if reps and replace_is_active(before):
             raise Unsupported("COPY REPLACING while REPLACE is active", line)  # GnuCOBOL applies REPLACE first
         file, text = copybook(statement[0].raw or statement[0].text, self.dirs, self.ibm, line)
+        self.directives.check(text, line)
         asked = marks(reps, up)
         sub = copied(file, replace_parts(text, *asked, self.free, line), self.free, self.comma, line)
         self.debugging = self.debugging or any(t.kind == "word" and t.text == "DEBUGGING" for t in before)
@@ -90,6 +132,8 @@ class Copier:
         nested = self.expand(sub, depth + 1, asked)
         if self.ibm and reps and len(nested) != len(sub):
             raise Unsupported("COPY REPLACING of a copybook with COPY (IBM)", line)
+        if reps and any(replaces(nested, k) for k in range(len(nested))):
+            raise Unsupported("COPY REPLACING of a copybook with REPLACE", line)  # GnuCOBOL does not replace in that statement
         return replace_tokens(nested, reps)  # GnuCOBOL: also in the copybooks that this one copies
 
 
@@ -127,6 +171,7 @@ def replace_is_active(toks: list[Tok]) -> bool:
     return last is not None and toks[last + 1].text != "OFF"
 
 
-def expand_copy(toks: list[Tok], dirs: list[Path], free: bool, comma: bool = False, ibm: bool = False) -> list[Tok]:
+def expand_copy(toks: list[Tok], dirs: list[Path], free: bool, comma: bool = False, ibm: bool = False, text: str = "") -> list[Tok]:
     """The program with its copybooks, after its REPLACE statements."""
-    return apply_replace(Copier(dirs, free, comma, ibm).expand(toks))
+    copied = Copier(dirs, free, comma, ibm, text=text).expand(toks)
+    return apply_replace([replace(t, made=False) if t.made else t for t in copied])

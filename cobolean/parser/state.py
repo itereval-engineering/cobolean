@@ -74,9 +74,9 @@ class ParserState(Outside):
         self.next_label: Item | None = None
         self.in_cics = False
         self.exchanges = False  # the program has EXEC SQL or EXEC CICS
-        self.addressed = 0  # line of the first statement that takes an address
-        self.starts = 0  # the START statements read so far
-        self.no_way_out = -1  # the token after the last EXIT alone or GO TO ... DEPENDING ON
+        self.addressed, self.starts = 0, 0  # line of the first statement that takes an address; the START statements read so far
+        self.no_way_out = self.empty_end = -1  # the token after the last EXIT or GO TO DEPENDING; after an EVALUATE that ends with an empty WHEN
+        self.last_verb = ""  # the verb that ends the last list
         self.nulls: list[Item] = []  # the items with VALUE NULL
         self.zeros: list[Item] = []  # the numbers with SIGN SEPARATE that redefine an item
         if self.ibm:

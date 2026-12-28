@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-from cobolean.cics_options import BOTH, FILLED, SENT, command_of, direction, inquired
+from cobolean.cics_options import BOTH, FILLED, PRIVATE, SENT, command_of, direction, inquired
+from cobolean.cics_storage import GivenStorage
 from cobolean.cics_values import declared_values, resp_values, value_fields
 from cobolean.host_variables import HostVariables
 from cobolean.lexer import tokenize
@@ -37,7 +38,7 @@ class Command:
         return ("effif", "exchange", args, [("stop",)], []) if text.startswith("CICS") else ("eff", "exchange", args)
 
 
-class Outside(HostVariables):
+class Outside(HostVariables, GivenStorage):
     """The part of the parser for EXEC ... END-EXEC (mixed into `parser.Parser`)."""
 
     def start_cics(self) -> None:
@@ -189,17 +190,18 @@ class Outside(HostVariables):
         if verb == "INQUIRE" and inquired(names) is None:
             raise Unsupported("EXEC CICS INQUIRE of an unknown resource", ln)
         c, words, given = Command(), [verb], {}
-        self.sent_area = None
+        self.sent_area = self.storage = None
         while not self.opt("END-EXEC"):  # ty: ignore[missing-attribute]
             name = self.next().text  # ty: ignore[missing-attribute]
             if not self.opt("("):  # ty: ignore[missing-attribute]
                 words.append(name)
                 continue
+            address = self.at("ADDRESS")  # ty: ignore[missing-attribute]
             if verb == "HANDLE" and (name == "LABEL" or "ABEND" not in words):
                 words.append(f"{name}={self.handlers.index(self.next().text) + 1}")  # ty: ignore[missing-attribute]
             else:
                 given[name] = self.option(c, command, name, names, ln)
-                words.append(f"{name}={given[name]}")
+                words.append(f"{'AREA' if name == 'SET' and address else name}={given[name]}")
             self.need(")")  # ty: ignore[missing-attribute]
         self.implied(c, verb, words, given, ln)
         self.answered(out, c, words, ln)
@@ -219,6 +221,7 @@ class Outside(HostVariables):
             self.sent_area = self.p.by[self.peek().text][0]  # ty: ignore[missing-attribute]
         area = self.is_data()  # ty: ignore[missing-attribute]
         e = self.sent_value(ln)
+        self.sent_area = self.sent_area if e[:2] == ("load", "ref") or name not in ("COMMAREA", "FROM") else None  # a part has its own length
         if name == "MAP" and e[0] == "str":
             self.map_name = e[1].strip().upper()
         if way == SENT or not area:
@@ -228,7 +231,11 @@ class Outside(HostVariables):
         return c.send(e) + c.fill(e)
 
     def given_address(self, c: Command, command: str, name: str, ln: int) -> str:
-        """An option that gives an address: a pointer keeps it, and what it points to is not modelled."""
+        """An option that gives an address: a pointer keeps it, and what it points to is not modelled. SET(ADDRESS OF X) is
+        another case: the storage is for this program alone."""
+        if name == "SET" and command in PRIVATE and self.at("ADDRESS") and "ADDRESS" not in self.p.by and self.up(1) == "OF":  # ty: ignore[missing-attribute]
+            self.i += 2
+            return self.given_storage(c, f"EXEC CICS {command} SET", ln)
         moves = command == "ADDRESS" and name in ("SET", "USING")  # ADDRESS SET(...) USING(...) is a SET statement: USING is sent
         known = not moves and (name in ("SET", "ENTRY") or command in ("ADDRESS", "ASSIGN", "INQUIRE"))
         if not (known and self.is_data() and getattr(self.p.by[self.up()][0], "pointer", False)):  # ty: ignore[missing-attribute]
@@ -238,7 +245,8 @@ class Outside(HostVariables):
 
     def implied(self, c: Command, verb: str, words: list[str], given: dict[str, str], ln: int):
         """The options that the CICS translator adds: LENGTH, and the area of a map."""
-        if verb in ("LINK", "XCTL", "RETURN", "START") and "LENGTH" not in given and self.sent_area and (size := self.extent(self.sent_area)):  # ty: ignore[missing-attribute]
+        shares = verb in ("LINK", "XCTL", "RETURN", "START", "SEND", "WRITEQ") and "MAP" not in given
+        if shares and not {"LENGTH", "FLENGTH"} & {*given} and self.sent_area and (size := self.extent(self.sent_area)):  # ty: ignore[missing-attribute]
             words.append(f"LENGTH={c.send(size)}")  # the translator writes LENGTH(LENGTH OF area)
         if verb in ("SEND", "RECEIVE") and "MAP" in given and not {"FROM", "INTO", "MAPONLY"} & {*given, *words}:
             i = [a for a in c.sent if a[0] == "str" and a[1].strip().upper() == getattr(self, "map_name", None)]
@@ -255,7 +263,8 @@ class Outside(HostVariables):
         if self.handlers:
             words.append(f"NEXT={c.fill(('load', 'ref', self.next_label.name, ()))}")
             out.append(("assign", "move", self.next_label.name, (), ("num", 0, 0)))
-        out.append(c.effect("CICS " + " ".join(words)))
+        before, after = self.storage_of(c, words)
+        out += [*before, c.effect("CICS " + " ".join(words)), *after]
         jump = []
         for k in range(len(self.handlers), 0, -1):
             jump = [

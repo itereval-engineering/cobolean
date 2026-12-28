@@ -16,7 +16,7 @@ macro_rules! need { ($c:expr, $why:expr, $at:expr) => { if !$c { return bad($why
 
 // -- the names of the library (see INTERFACE.md)
 fn load(m: &str) -> Option<&'static str> {
-    Some(match m { "get" => "value", "text" => "text", "show" => "show", "zoned" => "zoned", "digits" => "digits", "loc" => "ref", _ => return None })
+    Some(match m { "get" => "value", "text" => "text", "show" => "show", "zoned" => "zoned", "digits" => "digits", "filled" => "filled", "calculated" => "calculated", "loc" => "ref", _ => return None })
 }
 fn store(m: &str) -> Option<&'static str> {
     Some(match m { "set" => "move", "set_raw" => "raw", "set_rounded" => "round", "set_checked" => "check", "set_checked_rounded" => "checkround", _ => return None })

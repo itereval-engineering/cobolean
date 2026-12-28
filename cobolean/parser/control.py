@@ -35,21 +35,31 @@ class ControlParser(ParserState):
         while self.opt("ALSO"):
             subjects.append(self.subject())
         arms, other = [], []
+        nothing = False  # the last WHEN has no statement, not even CONTINUE
         while self.at("WHEN"):
             condition = self.when_phrases(subjects)
+            start = self.i
             body = self.stmts({"WHEN"})
-            if self.at("WHEN"):
-                self.left(ln)
+            nothing = self.i == start
+            if self.i == self.empty_end and self.at("WHEN") and not self.ibm:  # GnuCOBOL then runs the wrong WHEN
+                raise Unsupported("EVALUATE that ends with an empty WHEN, inside another one", ln)
+            goes_on = self.goes_on()
             if condition is None:
                 other = body
                 if self.at("WHEN"):
                     raise self.bad("WHEN after OTHER")
                 break
-            arms.append((condition, body))
-        self.opt("END-EVALUATE")
-        for condition, body in reversed(arms):
-            other = [("if", condition, body, other)]
+            arms.append((condition, body, goes_on))
+        if self.opt("END-EVALUATE") and (nothing or self.empty_end == self.i - 1):
+            self.empty_end = self.i
+        for condition, body, goes_on in reversed(arms):
+            other = [("if", condition, body, []), *other] if goes_on else [("if", condition, body, other)]
         out.extend(other)
+
+    def goes_on(self) -> bool:
+        """After a WHEN that ends with one of these statements, GnuCOBOL tries the next WHEN instead of leaving the EVALUATE.
+        Inside an IF without END-IF, the same statement does leave it."""
+        return self.at("WHEN") and self.i == self.no_way_out and not self.ibm and self.last_verb in ("EXIT", "GO")
 
     def left(self, ln: int) -> None:
         """GnuCOBOL forgets to leave the EVALUATE or the SEARCH after a WHEN or an AT END that ends with one of these."""

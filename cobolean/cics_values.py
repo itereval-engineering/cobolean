@@ -39,10 +39,21 @@ def _other_side(toks: list[Tok], i: int) -> Tok | None:
     """The field that a DFHVALUE at `i` is moved to or compared with; None for any other statement."""
     if toks[i - 1].text == "MOVE" and i + 6 < len(toks) and toks[i + 4].text == "TO":
         return toks[i + 5] if toks[i + 6].kind == "dot" or toks[i + 6].text in ("EXEC", "END-IF", "ELSE") else None
+    if toks[i - 1].text == "WHEN":
+        return _evaluated(toks, i)
     if toks[i - 1].text != "=":
         return None
     at = i - 3 if toks[i - 2].text == "NOT" else i - 2
     return toks[at] if toks[at - 1].text in ("IF", "OR", "AND", "UNTIL") else None
+
+
+def _evaluated(toks: list[Tok], i: int) -> Tok | None:
+    """The only subject of the EVALUATE that has the WHEN before `i`, if the DFHVALUE is the whole object."""
+    depth, k = 0, i - 2
+    while k > 0 and toks[k].kind != "dot" and (depth or toks[k].text != "EVALUATE"):
+        depth += {"END-EVALUATE": 1, "EVALUATE": -1}.get(toks[k].text, 0) if toks[k].kind == "word" else 0
+        k -= 1
+    return toks[k + 1] if toks[k].text == "EVALUATE" and toks[k + 2].text == "WHEN" and toks[i + 4].text not in ("THRU", "THROUGH") else None
 
 
 def value_fields(toks: list[Tok]) -> list[str]:

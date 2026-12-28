@@ -10,7 +10,7 @@ from cobolean.python_writer import FIGN, OPS, has_goto, neg, simp
 if TYPE_CHECKING:
     from cobolean.parser.model import Item, Program
 
-LOADS = {"value": "get", "text": "text", "show": "show", "zoned": "zoned", "digits": "digits", "ref": "loc"}
+LOADS = {"value": "get", "text": "text", "show": "show", "zoned": "zoned", "digits": "digits", "filled": "filled", "calculated": "calculated", "ref": "loc"}
 STORES = {"move": "set", "raw": "set_raw", "round": "set_rounded", "check": "set_checked", "checkround": "set_checked_rounded"}
 # Functions that read the program or its machine: methods of `ws`, like all the effects.
 METHODS = set(

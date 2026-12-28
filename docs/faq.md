@@ -32,7 +32,7 @@ Yes, but the proof covers the file as it was written. After a change, it no long
 
 ### My program stops with exit code 77. Why?
 
-It met a case outside the model, such as invalid digits in a number or, in IBM mode, a calculation with a field that never received a value. The message on standard error says which. Check the data first.
+It met a case outside the model, such as invalid digits in a number with a sign or, in IBM mode, a calculation with a field that never received a value. The message on standard error says which. Check the data first.
 
 ### A `COPY` file is not found.
 

@@ -51,6 +51,12 @@ class Leaving:
         code = c.expression()
         return "" if c.c.done and len(found) == 1 and equal(code, found[0]) else "RETURNING"
 
+    def must_leave(self, s: Statement) -> bool:
+        """What the tree must have: NEXT SENTENCE that skips something, and EXIT but for EXIT alone and EXIT PROGRAM in the program that starts."""
+        words = [str(w) for w in s.head]
+        called = bool(self.procedure.using) and "CHAINING" not in self.procedure.using
+        return s.skips or s.verb == "EXIT" and bool(words) and (called if words[0] == "PROGRAM" else words[-1] in ENDS)
+
     def exit_differs(self, s: Statement, theirs: Actions) -> str:
         """EXIT PROGRAM does nothing in the program that starts."""
         how = str(s.head[-1]) if s.head else ""

@@ -7,6 +7,8 @@
 //! holds whatever is typed. Same behaviour as runtimes/python/terminal.py, measured on GnuCOBOL 3.1.2 in a simulated terminal.
 use crate::console::Console;
 use crate::data::{Kind, Usage};
+use crate::dec::Dec;
+use crate::edit::edit;
 use crate::glass::{Glass, Key, Look};
 use crate::outside::{Answer, Area, Passed};
 use crate::value::*;
@@ -107,6 +109,34 @@ impl Shown {
     }
 }
 
+/// How a field of the SCREEN SECTION is put back in its form.
+#[derive(Clone, Copy)]
+enum Form {
+    Plain,
+    /// A number with this many decimals.
+    Scaled(usize),
+    /// A PICTURE of Z, 9, commas and a point; DECIMAL-POINT IS COMMA; where the point is.
+    Edited(&'static str, bool, Option<usize>),
+}
+
+impl Form {
+    fn of(kind: &Kind) -> Form {
+        match kind {
+            Kind::Num(k) if k.scale > 0 => Form::Scaled(k.scale as usize),
+            Kind::Edited { pic, comma, .. } => Form::Edited(pic, *comma, pic.bytes().position(|c| c == point(*comma))),
+            _ => Form::Plain,
+        }
+    }
+}
+
+fn point(comma: bool) -> u8 {
+    if comma {
+        b','
+    } else {
+        b'.'
+    }
+}
+
 /// A field that a person types: its characters, with a zero byte where nothing was typed yet.
 struct Entry {
     field: Shown,
@@ -116,6 +146,9 @@ struct Entry {
     at: usize,
     /// For a field of the SCREEN SECTION, what the screen shows: a space that was typed is not a space to fill.
     cells: Option<Vec<u8>>,
+    form: Form,
+    /// What an edited field holds is a number.
+    right: bool,
 }
 
 fn typed_length(text: &[u8]) -> usize {
@@ -124,12 +157,14 @@ fn typed_length(text: &[u8]) -> usize {
 
 impl Entry {
     fn new(field: &Shown, text: Vec<u8>, number: bool, blank: u8) -> Entry {
-        Entry { field: field.clone(), text, number, blank, at: 0, cells: None }
+        Entry { field: field.clone(), text, number, blank, at: 0, cells: None, form: Form::Plain, right: true }
     }
 
     /// A field of the SCREEN SECTION.
-    fn of_form(field: &Shown, number: bool) -> Entry {
+    fn of_form(field: &Shown, kind: &Kind) -> Entry {
+        let number = matches!(kind, Kind::Num(_));
         let mut e = Entry::new(field, field.text.clone().unwrap_or_default(), number, field.prompt.unwrap_or(b'_'));
+        e.form = Form::of(kind);
         e.redraw();
         e
     }
@@ -217,6 +252,18 @@ impl Entry {
         if form && inserting {
             return bad("a character inserted in a field of the SCREEN SECTION");
         }
+        if let Form::Edited(_, comma, before) = self.form {
+            if let (true, Some(i)) = (c == point(comma), before) {
+                self.leave()?; // what is typed so far is edited, then come the decimals
+                self.at = i + 1;
+            }
+            if Some(self.at) == before || !b"0123456789+-".contains(&c) {
+                return Ok(false);
+            }
+            if !c.is_ascii_digit() {
+                return bad("a sign typed in an edited field");
+            }
+        }
         // in a form, a number takes a sign, until the field is left
         if self.number && !c.is_ascii_digit() && !(form && b"+-".contains(&c)) {
             return Ok(false);
@@ -288,6 +335,11 @@ impl Entry {
 
     /// A number is put back in its form: its digits, on the right.
     fn leave(&mut self) -> Flow {
+        match self.form {
+            Form::Plain => (),
+            Form::Scaled(scale) => return self.leave_scaled(scale),
+            Form::Edited(pic, comma, _) => return self.leave_edited(pic, comma),
+        }
         if !self.signed() {
             return Ok(());
         }
@@ -300,10 +352,42 @@ impl Entry {
         Ok(())
     }
 
+    /// GnuCOBOL takes the digits for a whole number each time the field is put back in its form.
+    fn leave_scaled(&mut self, scale: usize) -> Flow {
+        if self.signed() {
+            return bad("a number with decimals left with a sign");
+        }
+        self.text.extend(vec![b'0'; scale]);
+        self.text.drain(..scale);
+        self.redraw();
+        Ok(())
+    }
+
+    /// What is typed is edited again, unless a space is left between two digits or a comma comes first: then Enter does not leave
+    /// the field.
+    fn leave_edited(&mut self, pic: &str, comma: bool) -> Flow {
+        let text = self.text.trim_ascii();
+        self.right = !text.contains(&b' ') && text.first() != Some(&point(!comma));
+        if !self.right {
+            return Ok(());
+        }
+        let cut = text.iter().position(|c| *c == point(comma)).unwrap_or(text.len());
+        let decimals = text[cut..].iter().filter(|c| c.is_ascii_digit()).count();
+        let n = text.iter().filter(|c| c.is_ascii_digit()).fold(0, |n: i128, c| n.wrapping_mul(10).wrapping_add(i128::from(c - b'0')));
+        self.text = edit(false, pic, false, comma, false, &Dec::new(n, decimals as u32))?;
+        self.redraw();
+        Ok(())
+    }
+
+    /// The key Backspace has no effect.
+    fn stays(&self) -> bool {
+        self.at == 0 || matches!(self.form, Form::Edited(_, comma, _) if self.text[self.at - 1] == point(comma))
+    }
+
     /// REQUIRED: something is typed. FULL: nothing, or the whole field.
     fn complete(&self) -> bool {
         let empty = self.text.iter().all(|c| *c == b' ' || self.number && *c == b'0');
-        !(self.field.has("REQUIRED") && empty || self.field.has("FULL") && !empty && self.text.last() == Some(&b' '))
+        self.right && !(self.field.has("REQUIRED") && empty || self.field.has("FULL") && !empty && self.text.last() == Some(&b' '))
     }
 }
 
@@ -533,7 +617,7 @@ impl Terminal {
     /// A key that changes the field, or moves inside it. True after the last character of the field.
     fn edit(&mut self, e: &mut Entry, k: Key) -> Res<bool> {
         match k {
-            Key::Char(8 | 127) if e.at > 0 => {
+            Key::Char(8 | 127) if !e.stays() => {
                 e.at -= 1;
                 e.delete(e.at)?;
             }
@@ -543,6 +627,7 @@ impl Terminal {
             Key::Left => e.at = e.at.saturating_sub(1),
             Key::Right => e.at = (e.at + 1).min(e.text.len() - 1),
             Key::Insert => self.inserting = !self.inserting,
+            Key::Delete if matches!(e.form, Form::Edited(..)) => return bad("the key Delete in an edited field"),
             Key::Delete => e.delete(e.at)?,
             _ => (),
         }
@@ -621,7 +706,7 @@ impl Terminal {
             if fields[i + 1..].iter().any(|b| f.over(b)) {
                 return bad("fields of a screen one over the other"); // one before is only hidden
             }
-            entries.push(Entry::of_form(f, number));
+            entries.push(Entry::of_form(f, &area.kind));
         }
         entries.sort_by_key(|e| (e.field.line, e.field.col));
         self.key = if entries.is_empty() { 0 } else { self.fill_entries(g, c, &mut entries)? };
@@ -654,9 +739,20 @@ impl Terminal {
             let mut step = 0;
             match k {
                 Key::Enter => {
-                    e.leave()?;
-                    drawn(g, e)?;
-                    if entries.iter().all(Entry::complete) {
+                    if matches!(e.form, Form::Plain) {
+                        e.leave()?;
+                        drawn(g, e)?;
+                    }
+                    let mut all = true;
+                    for e in entries.iter_mut() {
+                        e.leave()?;
+                        drawn(g, e)?;
+                        all = e.complete();
+                        if !all {
+                            break;
+                        }
+                    }
+                    if all {
                         return Ok(0);
                     }
                 }
@@ -669,6 +765,8 @@ impl Terminal {
                 Key::Char(b'\t') => step = 1,
                 Key::Up | Key::Down | Key::Home | Key::End => {
                     e.unsigned()?;
+                    e.leave()?;
+                    drawn(g, e)?;
                     i = jump(entries, i, k);
                     self.enter(&mut entries[i], false, matches!(k, Key::Home | Key::End));
                 }

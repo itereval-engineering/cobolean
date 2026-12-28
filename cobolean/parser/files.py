@@ -75,6 +75,7 @@ class FileParser(ParserState):
                     raise Unsupported("OPEN EXTEND of a RELATIVE file", ln)
                 more = self.at("INPUT", "OUTPUT", "EXTEND", "I-O") or self.peek() is not None and self.token().text in self.p.files
                 out.append(("eff", "open_" + mode, (("str", f["name"]), ("num", self.checked(more, n), 0))))
+                out += self.opens_page(f, mode, ln)
                 n += 1
             else:
                 break
@@ -148,7 +149,7 @@ class FileParser(ParserState):
                 raise Unsupported("INTO a field that is not longer than a record of variable size", ln)  # GnuCOBOL moves the characters left in the record too
             if not f.get("sd"):  # GnuCOBOL: RETURN does not set the size
                 part = (("num", 1, 0), ("load", "value", (f.get("sized") or self.resolve(f["depending"], [], ln)).name, ()))
-        elif f["org"] != "line" and len({r.size for r in f["recs"]}) > 1:
+        elif f["org"] != "line" and len({r.size for r in f["recs"]}) > 1 and not f.get("shorter"):
             raise Unsupported("INTO after records of several sizes", ln)
         elif not self.ibm and (target[2] is not None or target[0].mask or target[0].kind[0] not in ("group", "text")):
             if f["org"] == "line" and target[0].kind[0] == "textj":
@@ -229,14 +230,18 @@ class FileParser(ParserState):
                 if n[0] not in ("num", "load") or n[0] == "num" and n[2]:
                     raise Unsupported("WRITE ADVANCING expression", ln)
                 self.opt("LINE", "LINES")
+            if "page" in f:
+                return self.write_on_page(out, f, args, way, n, ln)
             out.append(("eff", "write_" + way, (*args, n)))
-            k = int(self.at("NOT"))
-            if self.up(k + (self.up(k) == "AT")) in ("EOP", "END-OF-PAGE"):
-                raise Unsupported("WRITE AT END-OF-PAGE", ln)
-            self.opt("END-WRITE")
+            self.no_page(out, f)
             return
+        if "page" in f:
+            return self.write_on_page(out, f, args, "before", ("num", 1, 0), ln)
+        if f["org"] != "indexed" and self.page_phrase_ahead():
+            out.append(("eff", "write", tuple(args)))
+            return self.no_page(out, f)
         k = len(out)
-        on, no = self.handled("END-WRITE", out, f, "write", args, "INVALID", code=False)
+        on, _ = self.handled("END-WRITE", out, f, "write", args, "INVALID", code=False)
         if on is not None:
             if f["org"] != "indexed":
                 raise Unsupported("WRITE INVALID KEY", ln)

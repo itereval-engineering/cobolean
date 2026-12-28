@@ -2,6 +2,7 @@ package cobol;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /** What the files need from the rest of the runtime. The only place to change if it changes. */
 final class FileHost {
@@ -18,7 +19,12 @@ final class FileHost {
     static void putNumber(Item n, long v) { num(n).set(v); }
     static long number(Item n) { return integer(num(n).get()); }
     /** The number that `n` would read at the place `off` of some other bytes. */
-    static Dec number(Num n, byte[] b, int off) { return n.format.load(b, off, n); }
+    static Dec number(Num n, byte[] b, int off) {
+        try { return n.format.load(b, off, n); } catch (CobolError e) {
+            if (Raw.at(n, b, off)) return new Raw(Arrays.copyOfRange(b, off, off + n.size), n.scale).calculated();
+            throw e;
+        }
+    }
 
     private static Num num(Item i) {
         if (i instanceof Num n) return n;

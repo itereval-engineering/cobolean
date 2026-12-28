@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cobolean.parser.model import Item
+from cobolean.parser.raw_numbers import read_as, short
 from cobolean.parser.state import ParserState
 
 
@@ -57,3 +59,9 @@ class ShortAdditionParser(ParserState):
         if old is None or old.size <= 4 and old.kind[4] in ("comp", "comp5"):
             return e
         return (e[0], e[1], ("prim", "within", (by, ("num", 9 - it.kind[2], 0))))
+
+    def with_raw_numbers(self, e: tuple, by: tuple, it: Item, exact: bool) -> tuple:
+        """What `it` receives, with the way the statement reads a number without digits. `by`: the operand of ADD or SUBTRACT."""
+        if by and not exact and it.kind[-1] != "comp":
+            return short(e, by, self.by_name())
+        return read_as("calculated", e, self.by_name())

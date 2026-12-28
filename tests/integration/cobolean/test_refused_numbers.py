@@ -239,3 +239,46 @@ def test_subtraction_of_a_separate_sign_below_zero(cobolean: Command, run_python
     result = run_python(tmp_path / "out" / "t.py")
     # THEN it prints what the compiled COBOL program prints
     assert result.stdout == printed
+
+
+UNSIGNED = """\
+IDENTIFICATION DIVISION.
+PROGRAM-ID. T.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+01 G.
+   05 T PIC 9(3) OCCURS 2.
+   05 B PIC 9(3).
+   05 C PIC 9(3).
+01 GX REDEFINES G PIC X(12).
+01 X PIC X(5).
+01 N PIC 9(5).
+PROCEDURE DIVISION.
+    MOVE "1 2" TO GX.
+    {statement}.
+    DISPLAY GX X N.
+    STOP RUN.
+"""
+
+
+@pytest.mark.parametrize(
+    ("statement", "status"),
+    [
+        ("MOVE 0 TO N MOVE T(1) TO X", 0),
+        ("MOVE T(1) TO B C", 77),  # GnuCOBOL writes 102 in both
+        ("DISPLAY FUNCTION TRIM(T(1))", 77),
+        ("MOVE FUNCTION TRIM(T(1)) TO N", 77),
+        ("MOVE 0 TO N MOVE FUNCTION TRIM(T(1)) TO X", 0),
+    ],
+)
+def test_a_number_that_holds_a_space_is_not_copied_as_it_is(cobolean: Command, run_python: Command, tmp_path: Path, statement: str, status: int) -> None:
+    """In these statements GnuCOBOL makes a number again of the bytes: a copy of them would be a wrong result."""
+    # GIVEN a number without a sign, with a space inside
+    source = tmp_path / "T.cbl"
+    source.write_text(UNSIGNED.format(statement=statement), encoding="utf-8")
+    translation = cobolean(source, "--free", "-o", tmp_path / "out")
+    assert translation.returncode == 0, translation.stdout + translation.stderr
+    # WHEN the statement runs, THEN the program stops unless the bytes only go to a text
+    result = run_python(tmp_path / "out" / "t.py")
+    assert result.returncode == status, result.stdout + result.stderr
+    assert status or "1 2" in result.stdout

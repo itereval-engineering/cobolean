@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 FIGN = {" ": "SPACES", "0": "ZEROS", "\xff": "HIGH_VALUES", "\x9f": "EBCDIC_HIGH_VALUES", "\0": "LOW_VALUES", '"': "QUOTES"}
 CMP = {"eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}
 SETTERS = {"move": "set", "raw": "setRaw", "round": "setRounded", "check": "setChecked", "checkround": "setCheckedRounded"}
-GETTERS = {"value": "get", "text": "text", "show": "show", "zoned": "zoned", "digits": "digits", "ref": "ref"}
+GETTERS = {"value": "get", "text": "text", "show": "show", "zoned": "zoned", "digits": "digits", "filled": "filled", "calculated": "calculated", "ref": "ref"}
 #: usage -> method of Num; an IBM program says the same words for IBM's formats
 USAGES = {
     "disp": "",

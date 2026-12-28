@@ -9,7 +9,7 @@ The library must behave like `runtimes/python/cobolrt.py` and its model, `lean/C
 | Area | Classes |
 |---|---|
 | storage, control, stops | `Item`, `Group`, `Ref`, `Storage`, `Run`, `Control`, `Para`, `Jump`, `Outside`, `Routines`, `CobolError`, `FatalError`, `SizeError` |
-| numbers | `Dec`, `Num`, `NumFormat`, `GnuFormats`, `Edited`, `Numbers`, `CoboleanNumber` |
+| numbers | `Dec`, `Raw`, `Num`, `NumFormat`, `GnuFormats`, `Edited`, `Numbers`, `CoboleanNumber` |
 | texts, dates, screen | `Text`, `Fill`, `Texts`, `Dates`, `Console`, `CoboleanText`, `CoboleanInspect` |
 | files and sorts | `CobolFile`, `Files`, `Sorts`, `IndexedFile`, `DiskFile`, `SortFile`, `FileHost` |
 | IBM | `Ebcdic`, `Ibm`, `IbmFormats`, `IbmEdit` |
@@ -32,6 +32,7 @@ The generator (`cobolean/java_writer.py`) and the reader (`readers/Java2Lean.jav
 | missing argument | `null` |
 
 - Outside a `MOVE` or a comparison, `Fill` stands for its pattern (`toString()`), like `_text` in Python.
+- A `Raw` is the `Dec` of an unsigned `DISPLAY` field whose bytes are not all digits. `Num.filled()` and `Num.calculated()` give the two numbers that GnuCOBOL can read there; the rest is in `lean/Cobol/Raw.lean`.
 - `Dec.isInteger()` is true for a number **declared** without decimals, so not for `3.00`. Python makes the same distinction between `int` and `Decimal`. For any other number, `toIndex()` stops with exit code 77.
 - There are two forms when a calculated argument can be written as a literal: `part(s, 1, 2)` and `part(s, dec, dec)`. The calculated arguments after the first are then all `int` or all `Dec`.
 - A function that succeeds or fails (`read`, `stringInto`...) returns a `boolean`, as in Python.

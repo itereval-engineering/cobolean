@@ -126,11 +126,13 @@ impl Ws {
     pub fn display(&mut self, v: &[&dyn Arg]) -> Bool {
         let mut t = joined(v)?;
         t.push(b'\n');
+        self.room()?;
         self.console.write(&t)?;
         Ok(true)
     }
 
     pub fn display_no_advancing(&mut self, v: &[&dyn Arg]) -> Bool {
+        self.room()?;
         self.console.write(&joined(v)?)?;
         Ok(true)
     }
@@ -139,6 +141,7 @@ impl Ws {
     pub fn display_error(&mut self, v: &[&dyn Arg]) -> Bool {
         let mut t = joined(v)?;
         t.push(b'\n');
+        self.room()?;
         let c = &mut self.console;
         c.uncovered()?;
         c.out.flush().and_then(|()| c.err.write_all(&t)).or_else(|_| bad("cannot write on the screen"))?;

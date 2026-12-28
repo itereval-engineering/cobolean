@@ -248,8 +248,8 @@ theorem textInt_written {t : Text} {n : Int} (h : textInt t = .ok n) : textDigit
   · exact nomatch h
 
 /-- The function for packed digits: `x` is the field, in EBCDIC on IBM, and `r` what `_get_num` gives. -/
-theorem near_packed (d sc : Nat) (sg ibm : Bool) {x : Bytes} (hx : 0 < x.length) {r : R Int}
-    (h : ∀ n, readPacked d sg ibm (halfBytes x) = .ok n → r = .ok n) :
+theorem near_packed (d sc : Nat) (sg : Bool) {x : Bytes} (hx : 0 < x.length) {r : R Int}
+    (h : ∀ n, readPacked d sg (halfBytes x) = .ok n → r = .ok n) :
     Near sc r ((textAt (hex x) (-1)).bind fun s =>
       (if (!textDigits (slice (hex x) none (some (-1)))) = true then .ok true
         else (if decide (((d % 2 : Nat) : Int) = 0) = true then (textAt (slice (hex x) none (some (-1))) 0).bind fun v => .ok (decide (v ≠ ['0'])) else .ok false).bind fun v =>
@@ -376,11 +376,11 @@ theorem value_of_same (f : Nat) {d : Nat} (sc : Nat) (sg : Bool) {u : Usage} (hv
     · rw [ite_eq_left (by rw [Bool.or_eq_true]; exact .inr rfl)]; exact fun h => nomatch h
   case comp3 =>
     refine prepared f d sc sg _ _ _ fun b hb => ?_
-    exact near_packed d sc sg false (by omega) fun n h => get_ok f sc hv hb ((get_comp3 ..).trans h)
+    exact near_packed d sc sg (by omega) fun n h => get_ok f sc hv hb ((get_comp3 ..).trans h)
   case zcomp3 =>
     refine prepared f d sc sg _ _ _ fun b hb => ?_
     simp only [held, translate_to, table_there, ↓reduceIte]
-    exact near_packed d sc sg true (by rw [show (toEbcdic b).length = b.length from List.length_map _]; omega)
+    exact near_packed d sc sg (by rw [show (toEbcdic b).length = b.length from List.length_map _]; omega)
       fun n h => get_ok f sc hv hb ((get_zcomp3 ..).trans h)
 
 /-! ## The last number read -/

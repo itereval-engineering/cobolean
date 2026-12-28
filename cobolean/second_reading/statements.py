@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from cobolean.second_reading.grammar import CLOSED, CONDITIONS, EXITS, INLINE, ONE_KIND, OVERFLOW, SPELLINGS, VERBS
+from cobolean.second_reading.grammar import CLOSED, CONDITIONS, EXITS, INLINE, ONE_KIND, OVERFLOW, SILENT, SPELLINGS, VERBS
 from cobolean.second_reading.words import CannotRead, Cursor, Word
 
 
@@ -31,6 +31,7 @@ class Statement:
     head: list[Word] = field(default_factory=list)
     branches: list[Branch] = field(default_factory=list)
     inline: bool = False
+    skips: bool = False  # NEXT SENTENCE, with something after it in the sentence
 
     def has(self, role: str, condition: str) -> bool:
         return any(b.role == role and b.condition == condition for b in self.branches)
@@ -41,6 +42,15 @@ class Statement:
         for b in self.branches:
             for s in b.body:
                 yield from s.inner()
+
+
+def find_skips(body: list[Statement], after: bool = False) -> None:
+    """Tell the statements NEXT SENTENCE that skip something. `after`: the sentence goes on after `body`, or `body` runs again."""
+    for s in reversed(body):
+        s.skips = after and s.verb == "NEXT"
+        for b in s.branches:
+            find_skips(b.body, after or s.inline)
+        after = after or s.verb not in SILENT
 
 
 class SentenceReader:
@@ -57,12 +67,16 @@ class SentenceReader:
         if any(s.inline for s in self.open):
             raise CannotRead(self.c.line, "PERFORM without END-PERFORM")
         self.c.i += 1
+        find_skips(self.found)
         return self.found
 
     def step(self) -> None:
         """One word that starts something, or an operand of the statement being read."""
         c = self.c
-        if c.see() in VERBS and (c.see() != "NEXT" or c.see(1) == "SENTENCE"):
+        if c.see() in ("DFHRESP", "DFHVALUE") and c.see(1) == "(":  # the name between the parentheses may be that of a verb
+            for _ in range(4):
+                self.operand()
+        elif c.see() in VERBS and (c.see() != "NEXT" or c.see(1) == "SENTENCE"):
             self.start()
         elif c.see() == "ELSE":
             self.close_until(lambda s: s.verb == "IF" and not s.has("ELSE", ""), "ELSE")

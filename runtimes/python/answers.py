@@ -1,8 +1,27 @@
-"""What region.py computes by itself: the SQL that sqlite understands, and FUNCTION RANDOM."""
+"""What region.py knows by itself: the numbers of the conditions of CICS, the SQL that sqlite understands, and FUNCTION RANDOM."""
 
 import random
 import re
 from decimal import Decimal
+
+CONDITIONS = {
+    "NORMAL": 0,
+    "ERROR": 1,
+    "FILENOTFOUND": 12,
+    "NOTFND": 13,
+    "DUPREC": 14,
+    "DUPKEY": 15,
+    "INVREQ": 16,
+    "ENDFILE": 20,
+    "LENGERR": 22,
+    "QZERO": 23,
+    "ITEMERR": 26,
+    "PGMIDERR": 27,
+    "TRANSIDERR": 28,
+    "MAPFAIL": 36,
+    "QIDERR": 44,
+    "CONTAINERERR": 110,
+}
 
 
 def dialect(sql):

@@ -7,9 +7,16 @@ import java.util.HexFormat;
 
 /** Runs the cases written by numbers_vs_python.py and numbers_vs_model.py with the library, one answer per line. */
 public final class NumbersRun {
-    static Dec val(String s) { int i = s.indexOf('e'); return Dec.of(new BigInteger(s.substring(0, i)), Integer.parseInt(s.substring(i + 1))); }
+    static Dec val(String s) {
+        if (s.startsWith("r")) { int c = s.indexOf(':'); return new Raw(HexFormat.of().parseHex(s.substring(c + 1)), Integer.parseInt(s.substring(1, c))); }
+        int i = s.indexOf('e'); return Dec.of(new BigInteger(s.substring(0, i)), Integer.parseInt(s.substring(i + 1)));
+    }
     /** The value without useless zeros, and the decimals that the reference keeps: the next division depends on them. */
-    static String str(Dec d) { Dec t = CoboleanNumber.inArgument(d); return t.coefficient() + "e" + t.scale() + "/" + d.decimals(); }
+    static String str(Dec d) {
+        if (d instanceof Raw r) return "r" + r.decimals + ":" + HexFormat.of().formatHex(r.b);
+        Dec t = CoboleanNumber.inArgument(d); return t.coefficient() + "e" + t.scale() + "/" + d.decimals();
+    }
+    static String content(String s) { return HexFormat.of().formatHex(s.getBytes(StandardCharsets.ISO_8859_1)); }
 
     static Num num(Storage st, String[] f, int i) {
         String usage = f[i + 3];
@@ -27,6 +34,7 @@ public final class NumbersRun {
     static String tried(Get g) {
         try { return g.get(); } catch (SizeError e) { return "size"; } catch (CobolError e) { return "model"; }
     }
+    static String sign(Dec a, Dec b) { return a.gt(b) ? "1" : a.lt(b) ? "-1" : "0"; }
     static String hex(Storage st) { return HexFormat.of().formatHex(st.mem); }
 
     static void store(Num x, String mode, Dec v) {
@@ -67,8 +75,8 @@ public final class NumbersRun {
                 Num x = num(st, f, 2); st.ready();
                 st.mem = HexFormat.of().parseHex(f[6]);
                 Run.ws = st;
-                return tried(() -> str(x.get())) + "|" + tried(x::show) + "|" + tried(x::digits) + "|" + tried(() -> "" + Numbers.isNumericField(x.ref()))
-                    + (st.ibm ? "|" + tried(() -> HexFormat.of().formatHex(x.zoned().getBytes(StandardCharsets.ISO_8859_1))) : "");
+                return tried(() -> str(x.get())) + "|" + tried(() -> content(x.show())) + "|" + tried(() -> content(x.digits())) + "|" + tried(() -> "" + Numbers.isNumericField(x.ref()))
+                    + "|" + (st.ibm ? tried(() -> content(x.zoned())) : tried(() -> str(x.filled())) + "|" + tried(() -> str(x.calculated())));
             }
             case "E": {
                 Edited x = st.edited("x", f[4]);
@@ -97,12 +105,12 @@ public final class NumbersRun {
             }
             case "cmp": {
                 Dec a = val(f[1]), b = val(f[2]);
-                return "" + a.compareTo(b) + a.eq(b) + a.ne(b) + a.lt(b) + a.le(b) + a.gt(b) + a.ge(b);
+                return sign(a, b) + a.eq(b) + a.ne(b) + a.lt(b) + a.le(b) + a.gt(b) + a.ge(b);
             }
             case "cmptree": {
                 int[] at = {1};
                 Dec a = tree(f, at), b = tree(f, at);
-                return "" + a.compareTo(b);
+                return sign(a, b);
             }
             case "draw": {
                 Num x = st.num("x", 18); st.ready();

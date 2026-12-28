@@ -26,6 +26,8 @@ class Tok:
     quote: str = ""  # how a literal is written: its prefix and its quote
     before: str = ""  # "," after a comma or a semicolon; " " for a sign after a space and against its number
     touches: bool = False  # nothing stands between it and the token before
+    glue: str = ""  # what touches its start and counts for COPY and REPLACE, see `lexer.glue`
+    made: bool = False  # COPY REPLACING put it there
 
     def __repr__(self) -> str:
         return f"{self.text}@{self.line}"
@@ -53,6 +55,6 @@ OPTIONS = re.compile(r"^ {0,6}(?:CBL|PROCESS)[ ]+(.*)$", re.I | re.M)
 
 
 def options_in_area(m: re.Match) -> str:
-    """The same options from column 8 on, one per line, each after the word PROCESS."""
-    found = re.findall(r"[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?", m[1][:72])
+    """The same options from column 8 on, one per line, each after the word PROCESS. A number follows column 72."""
+    found = re.findall(r"[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?", m[1][: 72 - m.start(1) + m.start()])
     return "\n".join("       PROCESS " + x for x in found)

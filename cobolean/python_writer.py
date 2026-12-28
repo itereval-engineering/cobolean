@@ -12,7 +12,7 @@ FIGN = {" ": "SPACES", "0": "ZEROS", "\xff": "HIGH_VALUES", "\x9f": "EBCDIC_HIGH
 OPS = {"eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}
 NEG = {"eq": "ne", "ne": "eq", "lt": "ge", "ge": "lt", "gt": "le", "le": "gt"}
 MODES = {"move": "", "raw": "raw.", "round": "rounded.", "check": "checked.", "checkround": "checked_rounded."}
-LOADS = {"value": "", "text": "text.", "show": "show.", "zoned": "zoned.", "digits": "digits.", "ref": "ref."}
+LOADS = {"value": "", "text": "text.", "show": "show.", "zoned": "zoned.", "digits": "digits.", "filled": "filled.", "calculated": "calculated.", "ref": "ref."}
 
 
 def pstr(s: str) -> str:

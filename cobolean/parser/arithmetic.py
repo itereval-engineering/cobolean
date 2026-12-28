@@ -67,7 +67,7 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
         self.opt(end)
         return None if on is None and no is None else (on or [], no or [])
 
-    def store(self, out: list[tuple], ts: list[tuple], mk: Callable, se: tuple | None, ln: int, several: bool = False) -> None:
+    def store(self, out: list[tuple], ts: list[tuple], mk: Callable, se: tuple | None, ln: int, several: bool = False, by: tuple = ()) -> None:
         """`mk(old value)` gives the expression for each target."""
         if not self.ibm and se is not None and not se[0] and any(it.kind[-1] == "comp5" for (it, _, _), _ in ts):
             raise Unsupported("NOT ON SIZE ERROR alone on COMP-5", ln)
@@ -75,7 +75,7 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
             # each target is computed; the phrases run once, after the last one
             flag = self.hidden("SIZE-ERROR", ("num", 9, 0, True, "index"), ("num", 0, 0)).name
             out.append(("assign", "move", flag, (), ("num", 0, 0)))
-            self.store(out, ts, mk, ([("assign", "move", flag, (), ("num", 1, 0))], []), ln, several=True)
+            self.store(out, ts, mk, ([("assign", "move", flag, (), ("num", 1, 0))], []), ln, several=True, by=by)
             out.append(("if", ("cmp", "ne", ("load", "value", flag, ()), ("num", 0, 0)), *se))
             return
         mk = self.first_operands(out, ts, mk)
@@ -85,15 +85,15 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
             given = mk(("num", 0, 0)) if it.kind[0] == "num" else e  # what does not come from the target itself
             check_addition(it, e, e != given and se is None and not rnd, ln)
             self.check_order(ts[:k], it, given, subs, e, ln)
-            if self.ibm and is_floating(e, self.by_name()):
+            if not self.ibm:
+                e = self.with_raw_numbers(e, by, it, bool(rnd) or se is not None)
+            elif is_floating(e, self.by_name()):
                 e, rnd = self.floated(self.ibm.arith, it, e, ln), False
             if it.kind[0] == "edited" and se is not None:
-                e = self.kept_by_ibm(e, scales, ln)
-                out.append(self.checked_edited(it, tuple(subs), e, rnd, se, ln))
+                out.append(self.checked_edited(it, tuple(subs), self.kept_by_ibm(e, scales, ln), rnd, se, ln))
                 continue
             signs = it.kind[0] == "edited" and not self.ibm and re.search("[-+$]", it.kind[1])
-            if signs:
-                digits, decimals = counted_digits(it.kind[1].translate({44: 46, 46: 44}) if it.kind[6] else it.kind[1])
+            digits, decimals = counted_digits(it.kind[1].translate({44: 46, 46: 44}) if it.kind[6] else it.kind[1]) if signs else (0, 0)
             if isinstance(rnd, str):
                 kept = it.kind[2] if it.kind[0] == "num" else decimals if signs else it.kind[4]
                 e, rnd = ("prim", "round_to", (e, ("num", kept, 0), ("str", rnd))), False
@@ -167,7 +167,7 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
     def move_all(self, out: list[tuple], ts: list[tuple], op: str, by: tuple, se: tuple | None, ln: int) -> None:
         """ADD ... TO and SUBTRACT ... FROM."""
         exact = {(r[0].name, tuple(r[1])) for r, rnd in ts if rnd or se is not None}  # not the short way of `moved`
-        self.store(out, ts, lambda old: (op, self.old(old), by) if old is None or old[2:] in exact else self.kept(self.moved(op, old, by), by), se, ln)
+        self.store(out, ts, lambda old: (op, self.old(old), by) if old is None or old[2:] in exact else self.kept(self.moved(op, old, by), by), se, ln, by=by)
 
     def s_add(self, out: list[tuple], ln: int) -> None:
         if self.at("CORRESPONDING", "CORR"):

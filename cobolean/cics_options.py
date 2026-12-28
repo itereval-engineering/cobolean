@@ -34,6 +34,9 @@ _RESOURCES = set(
 TASK TCLASS TCPIPSERVICE TDQUEUE TERMINAL TRANCLASS TRANSACTION TSMODEL TSQNAME TSQUEUE URIMAP WEBSERVICE""".split()
 )
 
+#: commands whose SET option gives storage that no other task and no other program sees; the CWA, the TWA and shared tables are not
+PRIVATE = {"GETMAIN", "READ", "READNEXT", "READPREV", "READQ", "RECEIVE", "RETRIEVE"}
+
 #: DFHRESP(...): the numbers of the conditions, from the description of EIBRESP in
 #: https://www.ibm.com/support/knowledgecenter/SSGMCP_5.5.0/reference/commands-api/dfhp4_eibfields.html
 RESP = {

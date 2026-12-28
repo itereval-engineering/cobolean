@@ -90,12 +90,13 @@ def _write_script(job: Job, args: argparse.Namespace, output: Path) -> str:
     return text
 
 
-def _prove(job: Job, targets: list[Target], output: Path) -> int:
+def _prove(job: Job, targets: list[Target], output: Path, ibm: bool) -> int:
     """The script first, then each program."""
     worst = 0
     lean = output / "job.lean"
+    script = output / "job.py"
     checks = [
-        (lean, "JobProof", "the steps of the job", lambda: lean_writer.statement(job, script_reader.script((output / "job.py").read_text(encoding="utf-8"))))
+        (lean, "JobProof", "the steps of the job", lambda: lean_writer.statement(job, script_reader.script(script.read_text(encoding="utf-8"), job.name, ibm)))
     ]
     for t in targets:
         checks.append((t.lean_file, t.proof, t.source.stem, lambda t=t: proving.statement(t.program, t.read_back(), t.proof, t.side)))
@@ -186,7 +187,7 @@ def _translate(job: Job, ready: list[Ready], args: argparse.Namespace, output: P
         return REFUSED
     for notice in job.notices:
         print(f"Note: {notice}", file=sys.stderr)
-    return _prove(job, targets, output) if args.prove else 0
+    return _prove(job, targets, output, bool(args.ibm)) if args.prove else 0
 
 
 if __name__ == "__main__":

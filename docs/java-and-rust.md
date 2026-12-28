@@ -53,7 +53,7 @@ The result is a Cargo project. Use one output folder for each program. The first
 
 `out/rust` contains the program and the source of its library in `cobol/`. You can move it to another machine that has `cargo`: it no longer needs Cobolean.
 
-What you trust, besides the COBOL side: `lean/Rust/Semantics.lean`, the reader `readers/rust2lean/`, the library in `runtimes/rust/`, and `rustc`. **A program that `rustc` rejects is not covered by the proof.** If `cargo` is not installed, the program is written but not compiled, and it cannot be proved. The library contains no `unsafe` code. [How the Rust target works](internals/RUST.md) gives the details.
+What you trust, besides the COBOL side: `lean/Rust/Semantics.lean`, the reader `readers/rust2lean/`, the library in `runtimes/rust/`, and `rustc`. **A program that `rustc` rejects is not covered by the proof.** If `cargo` is not installed, the program is written but not compiled, and it cannot be proved. A paragraph that performs itself without end stops the program with exit code 77, unless it does nothing else at all: the stack then overflows. The library contains no `unsafe` code. [How the Rust target works](internals/RUST.md) gives the details.
 
 ## SQL and CICS in Java and Rust (experimental)
 

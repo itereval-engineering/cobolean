@@ -12,6 +12,10 @@ from cobolean.source import Tok, Unsupported
 
 _LITERALS = re.compile(r"(\"[^\"]*\"|'[^']*')")
 _FORMAT = re.compile(r">>\s*SOURCE\b|\$\s*SET\b", re.I)
+#: of a word: (1 is neither in (12) nor in (1,2)
+_END = r"(?![\w-]|[.,]\d)"
+#: stands for what LEADING or TRAILING replaces, among the words
+_SOME = "\0"
 #: columns 8 to 72, and the blanks that start area B
 _WIDTH, _AREA_B = 65, " " * 11
 
@@ -30,7 +34,7 @@ class _Parts:
     def __init__(self, parts: list[tuple[list[str], list]], words: list[str], line: int) -> None:
         """`words`: those that the statement also replaces as whole words, which `replace_tokens` does later."""
         self.new = {"".join(old).lower(): _written(tokens) for old, tokens in reversed(parts)}
-        self.old = re.compile("|".join(re.escape("".join(old)) for old, _ in parts), re.I)
+        self.old = re.compile("|".join(re.escape("".join(old)) + _END * (old[-1][-1].isalnum()) for old, _ in parts), re.I)
         self.words, self.line = {w.upper() for w in words}, line
         if any(a != b and a in b for a in self.new for b in self.new):
             self.refuse("with marks that contain each other")
@@ -99,7 +103,7 @@ def replace_parts(source: str, parts: list[tuple[list[str], list]], words: list[
     every, out = _Parts(parts, words, line), []
     for raw in source.split("\n"):
         text = raw.expandtabs(8)
-        if text[6:7] in ("*", "/") or text.lstrip().startswith("*") or not every.old.search(text):
+        if not free and text[6:7] in ("*", "/") or (text if free else text[6:]).lstrip().startswith("*>") or not every.old.search(text):
             out.append(raw)
         else:
             out.append(every.replaced(text) if free else _fixed_line(text, every))
@@ -113,5 +117,8 @@ def marks(reps: list[tuple], enclosing: tuple[list, list]) -> tuple[list, list[s
     others: list[list[Tok]] = [a for a, b in reps if isinstance(a, list) and (a, b) not in parts]
     if parts and any(len(a) > 1 and any(x.text in (":", "(") for x in a) for a in others):
         raise Unsupported("COPY REPLACING of marks and of words that hold one", others[0][0].line)
-    texts = [([x.raw or x.text for x in a], b) for a, b in parts]
-    return [*texts, *enclosing[0]], [*(w for a in others for x in a for _, w in text_words(x)), *enclosing[1]]
+    texts = [*(([x.raw or x.text for x in a], b) for a, b in parts), *enclosing[0]]
+    words = [*(w for a in others for x in a for _, w in text_words(x)), *(_SOME for a, _ in reps if isinstance(a, tuple)), *enclosing[1]]
+    if texts and _SOME in words:  # the marks are replaced first here, and not always by GnuCOBOL
+        raise Unsupported("COPY REPLACING of marks, and LEADING or TRAILING in another COPY", parts[0][0][0].line if parts else 0)
+    return texts, words

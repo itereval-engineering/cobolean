@@ -72,7 +72,7 @@ def check(tmp_path: Path, old: str, new: str) -> None:
     text = script_writer.Writer(job).text("T.jcl", False)
     assert old in text
     file = tmp_path / "job.lean"
-    file.write_text(lean_writer.statement(job, script_reader.script(text.replace(old, new, 1))), encoding="utf-8")
+    file.write_text(lean_writer.statement(job, script_reader.script(text.replace(old, new, 1), job.name, False)), encoding="utf-8")
     proving.check(file, "JobProof")
 
 

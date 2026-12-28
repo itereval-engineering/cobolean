@@ -23,7 +23,14 @@ SHOWS = {
     "UNDERLINE": "UNDERLINE",
     "BLINK": "BLINK",
 }
-CLEARS = {"ERASE-EOS": "ERASE-SCREEN", "ERASE-EOL": "ERASE-LINE", "BLANK-SCREEN": "BLANK-SCREEN", "BLANK-LINE": "BLANK-LINE"}
+CLEARS = {
+    "ERASE-EOS": "ERASE-SCREEN",
+    "ERASE-SCREEN": "ERASE-SCREEN",
+    "ERASE-EOL": "ERASE-LINE",
+    "ERASE-LINE": "ERASE-LINE",
+    "BLANK-SCREEN": "BLANK-SCREEN",
+    "BLANK-LINE": "BLANK-LINE",
+}
 KEYBOARD = {
     "UPDATE": "UPDATE",
     "AUTO": "AUTO",
@@ -184,7 +191,7 @@ class TerminalParser(ParserState):
             if t.kind == "word" and (t.text in VERBS or t.text in ENDS or t.text in ("UPON", "NO", "ON", "NOT", "EXCEPTION") or self.up(1) == "NO"):
                 break
             x = Clauses([], x.clear, dict(x.look))  # GnuCOBOL: the attributes stay for the operands that follow
-            if self.at("ERASE") and "ERASE" not in self.p.by and self.up(1) not in ("EOS", "EOL"):
+            if self.at("ERASE") and "ERASE" not in self.p.by and self.up(1) not in ("EOS", "EOL", "SCREEN", "LINE"):
                 self.next()  # alone, it is a figurative constant
                 v, some = ("str", " "), True
             elif self.is_clause():

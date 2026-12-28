@@ -163,7 +163,9 @@ class DataLayoutParser(ParserState):
             raise Unsupported("RECORD DEPENDING ON for records of one size", f["line"])
         f["varying"] = lo if lo != hi or mode == "V" else 0
         if f["varying"] and f["org"] != "sequential":
-            raise Unsupported("INDEXED with records of several sizes", f["line"])
+            if self.ibm or f["org"] != "indexed" or f["depending"] or not self.only_whole_records(f, hi):
+                raise Unsupported("INDEXED with records of several sizes", f["line"])
+            f["varying"], f["shorter"] = 0, True
 
     def whole_area(self, f: dict[str, Any], size: int) -> Item:
         """The record area of the size that RECORD CONTAINS gives. Its end has no name."""
@@ -172,6 +174,12 @@ class DataLayoutParser(ParserState):
         self.p.items.insert(self.p.items.index(f["recs"][-1]) + 1, area)
         self.p.all.append(area)
         return area
+
+    def only_whole_records(self, f: dict[str, Any], size: int) -> bool:
+        """Every WRITE and REWRITE of this file names a record of the largest size: then the shorter ones only redefine it."""
+        shorter = {r.cob for r in f["recs"] if r.size < size}
+        named = zip(self.t, self.t[1:], strict=False)
+        return not any(t.kind == "word" and t.text in ("WRITE", "REWRITE") and after.text in shorter for t, after in named)
 
     def only_read(self, f: dict[str, Any]) -> bool:
         """Every OPEN of this file is for INPUT, and it is not a file that SORT reads or writes by itself."""

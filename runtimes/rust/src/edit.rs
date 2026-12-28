@@ -19,6 +19,10 @@ fn swapped(s: &[u8]) -> Vec<u8> {
 pub(crate) fn edit(ibm: bool, pic: &str, blank_when_zero: bool, comma: bool, rounded: bool, v: &Dec) -> Res<Vec<u8>> {
     let swapped_pic = if comma { swapped(pic.as_bytes()) } else { pic.as_bytes().to_vec() };
     let Ok(p) = std::str::from_utf8(&swapped_pic) else { return bad("PICTURE") };
+    if let Some(r) = v.raw() {
+        let t = rules::edit_spaces(p, blank_when_zero, &r)?;
+        return Ok(if comma { swapped(&t) } else { t });
+    }
     let kept = if ibm { decimals(p.as_bytes()) } else { rules::edit_scale(p) };
     let v = if rounded {
         let r = v.rounded(kept);

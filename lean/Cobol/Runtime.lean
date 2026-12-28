@@ -12,6 +12,7 @@ import Std.Data.HashMap
 import Cobol.Base
 import Cobol.Numbers
 import Cobol.Text
+import Cobol.Raw
 
 namespace Core
 
@@ -285,16 +286,16 @@ def St.write (st : St) (off : Nat) (b : Bytes) : St :=
 def shift (v : Int) (s t : Nat) : Int :=
   if s ≤ t then v * 10 ^ (t - s) else v.tdiv (10 ^ (s - t))
 
-def add (a b : V) : M V := match a, b with
+def add (a b : V) : M V := match a.augend b, b.amount with
   | .num v s, .num w t => .ok (.num (v * 10 ^ (max s t - s) + w * 10 ^ (max s t - t)) (max s t))
   | _, _ => bad "number expected"
-def sub (a b : V) : M V := match a, b with
+def sub (a b : V) : M V := match a.augend b, b.amount with
   | .num v s, .num w t => .ok (.num (v * 10 ^ (max s t - s) - w * 10 ^ (max s t - t)) (max s t))
   | _, _ => bad "number expected"
-def mul (a b : V) : M V := match a, b with
+def mul (a b : V) : M V := match a.amount, b.amount with
   | .num v s, .num w t => .ok (.num (v * w) (s + t))
   | _, _ => bad "number expected"
-def neg (a : V) : M V := match a with
+def neg (a : V) : M V := match a.amount with
   | .num v s => .ok (.num (-v) s)
   | _ => bad "number expected"
 
@@ -310,11 +311,18 @@ def CmpOp.holds (op : CmpOp) (x y : Int) : Bool := match op with
   | .lt => decide (x < y) | .le => decide (x ≤ y)
   | .gt => decide (y < x) | .ge => decide (y ≤ x)
 
+def CmpOp.equality (op : CmpOp) : Bool := op = .eq ∨ op = .ne
+
+/-- Comparison of numbers one of which at least is raw. -/
+def cmpRaw (op : CmpOp) (a b : V) : M Bool := match agreed op.equality (ordersOf a b) with
+  | some o => .ok (op.holds (if o = .lt then -1 else if o = .gt then 1 else 0) 0)
+  | none => bad "comparison of a number without digits"
+
 /-- Exact comparison of two decimals. -/
 def cmp (op : CmpOp) (a b : V) : M Bool := match a, b with
   | .num v s, .num w t =>
     .ok (op.holds (v * 10 ^ (max s t - s)) (w * 10 ^ (max s t - t)))
-  | _, _ => bad "number expected"
+  | a, b => cmpRaw op a b
 
 def fits (d : Nat) (signed : Bool) (u : Usage) (size : Nat) (n : Int) : Bool :=
   match u with
@@ -390,7 +398,7 @@ def getNum (d : Nat) (signed : Bool) (u : Usage) (size : Nat) (b : Bytes) : M In
     let ds := ns.dropLast
     let sg := ns.getLast?.getD 0
     if ds.any (9 < ·) || sg < 12 || sg == 14 || (d % 2 == 0 && ds.head? != some 0) then bad "invalid packed data"
-    else if sg == 13 && !signed && u = .zcomp3 then bad "negative packed data without S"
+    else if sg == 13 && !signed then bad "negative packed data without S"
     else
       let n := natOf (ds.map (· + 48))
       .ok (if sg == 13 && signed then -(n : Int) else n)
@@ -502,6 +510,11 @@ def editC (ibm : Bool) (pic : String) (bwz comma : Bool) (n : Int) (s : Nat) : M
   let t ← if ibm then editIbm pic bwz n s else edit pic bwz n s
   .ok (if comma then t.map fun c => UInt8.ofNat (swapPoint (Char.ofNat c.toNat)).toNat else t)
 
+/-- `editSpaces`; with DECIMAL-POINT IS COMMA (`comma`), `.` and `,` swap roles. -/
+def editRaw (pic : String) (bwz comma : Bool) (s : Nat) (b : Bytes) : M Bytes := do
+  let t ← editSpaces (if comma then String.ofList (pic.toList.map swapPoint) else pic) bwz s b
+  .ok (if comma then t.map fun c => UInt8.ofNat (swapPoint (Char.ofNat c.toNat)).toNat else t)
+
 /-! ## Storage -/
 
 def fit (v : V) (size : Nat) (right : Bool := false) : M Bytes := match v with
@@ -517,6 +530,10 @@ def fit (v : V) (size : Nat) (right : Bool := false) : M Bytes := match v with
 
 inductive Load where
   | value | text | show | digits | ref | zoned
+  /-- a number where each byte that is not a digit counts as 0: the operand of `ADD A TO B` -/
+  | filled
+  /-- the number that a calculation reads: the lone operand of COMPUTE -/
+  | calculated
   deriving Repr, Inhabited, DecidableEq
 
 inductive Store where
@@ -531,6 +548,7 @@ def putKind (st : St) (k : Kind) (off : Nat) (m : Store) (v : V) : M St := match
       let (w, s) := if m = .round ∨ m = .checkround then round n s sc else (n, s)
       if st.ibm ∧ n < 0 ∧ w = 0 ∧ p.toList.any (['+', '-', 'C', 'D'].contains ·) then bad "negative number edited as zero" else
       .ok (st.write off (← editC st.ibm p bwz comma w s))
+    | .raw s b => do if m = .move then .ok (st.write off (← editRaw p bwz comma s b)) else bad "invalid digits"
     | _ => bad "number expected"
   | .num d sc sg u => match v with
     | .num n s =>
@@ -542,12 +560,21 @@ def putKind (st : St) (k : Kind) (off : Nat) (m : Store) (v : V) : M St := match
           ∧ w.natAbs % 10 ^ d = 0 ∧ (m = .move ∨ m = .round ∧ w ≠ 0) then bad "negative zero"
       else if u = .comp ∧ m = .move ∧ 2 ^ 64 ≤ w.natAbs then bad "binary overflow"
       else .ok (st.write off (putNum d sg u size w))
+    | .raw s b => do
+      if m ≠ .move then bad "invalid digits" else
+      match ← rawMoved s b d sc sg u with
+      | .bytes b => .ok (st.write off b)
+      | .whole n => .ok (st.write off (putNum d sg u k.size n))
     | _ => bad "number expected"
   | .group => bad "elementary field expected"
 
 def getKind (st : St) (k : Kind) (off : Nat) : M Int := match k with
   | .num d _ sg u => getNum d sg u k.size (st.read off k.size)
   | _ => bad "number expected"
+
+/-- Is it a number of GnuCOBOL that can be raw, with a byte that is not a digit? -/
+def rawBytes (ibm sg : Bool) (u : Usage) (s : Nat) (b : Bytes) : Bool :=
+  !ibm && !sg && u = .disp && s ≤ b.length && b.length ≤ 18 && !b.all isDigit
 
 def Env.addr (env : Env) (st : St) (x : String) (ix : List Int) : M (Info × Nat) :=
   match env.info[x]? with
@@ -578,10 +605,19 @@ def load (env : Env) (st : St) (m : Load) (x : String) (ix : List Int) : M V := 
         let t := if m = .digits then b else
           dress s sg u (b.take (d - s) ++ (b.drop (d - s)).map fun c => if s ≠ 0 ∧ c = 32 then 48 else c) false
         .ok (.text (if env.comma ∧ m = .show then t.map fun c => if c == 46 then 44 else c else t))
+      else if rawBytes env.ibm sg u s b then match m with
+        | .value => .ok (.raw s b)
+        | .digits => .ok (.text b)
+        | .filled => .ok (.num (rawFilled b) s)
+        | .calculated => .ok (.num (rawCalculated b) s)
+        | .show =>
+          if env.comma ∧ (b.contains 44 ∨ b.contains 46) then bad "point or comma in a number"
+          else .ok (.text (if env.comma then (rawShown s b).map fun c => if c == 46 then 44 else c else rawShown s b))
+        | _ => bad "invalid digits"
       else
       let v ← getKind st i.kind off
       match m with
-      | .value => .ok (.num v s)
+      | .value | .filled | .calculated => .ok (.num v s)
       | .zoned => .ok (.text (zonedNum d sg u i.size v (st.read off i.size)))
       | .digits => if u = .comp5 ∨ u = .index ∨ u = .zcomp5 then bad "COMP-5 as text" else if u = .comp ∧ 10 ^ d ≤ v.natAbs then bad "binary field over its PICTURE" else .ok (.text (digitsOf v.natAbs d))
       | _ => do
@@ -814,7 +850,9 @@ def text1 (f : Bytes → M V) : List V → M V
   | [.fill s] => f s
   | _ => bad "text expected"
 
+/-- FUNCTION MAX and MIN. GnuCOBOL has other rules there for a number without digits: the model stops. -/
 def pick (gt : Bool) : V → List V → M V
+  | .raw _ _, _ | _, .raw _ _ :: _ => bad "number without digits"
   | r, [] => .ok r
   | r, x :: xs => do if ← cmp (if gt then .gt else .lt) x r then pick gt x xs else pick gt r xs
 
@@ -1555,9 +1593,10 @@ def sortCmp (e : Bool) : List (Bool × Info × Nat) → Bytes → Bytes → M Or
     let x := (a.drop o).take i.size
     let y := (b.drop o).take i.size
     let c ← match i.kind with
-      | .num d _ sg u => do
-        let p ← getNum d sg u i.size x
-        let q ← getNum d sg u i.size y
+      | .num d s sg u => do
+        let read (x : Bytes) : M Int := if rawBytes e sg u s x then .ok (rawCalculated x) else getNum d sg u i.size x
+        let p ← read x
+        let q ← read y
         .ok (if p < q then .lt else if q < p then .gt else .eq)
       | _ =>
         let x := if e then toEbcdic x else x

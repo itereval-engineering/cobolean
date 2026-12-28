@@ -1,5 +1,7 @@
 package cobol;
 
+import java.util.Arrays;
+
 /** PIC 9: a number of fixed size, in one of the storage formats (NumFormat). In an IBM program, the same words give IBM's formats. */
 public final class Num extends Item {
     final int digits, scale;
@@ -41,7 +43,22 @@ public final class Num extends Item {
 
     Dec load(int o) { return format.load(st.mem, o, this); }
 
-    public Dec get(Dec... ix) { return load(at(ix)); }
+    public Dec get(Dec... ix) {
+        int o = at(ix);
+        try { return load(o); } catch (CobolError e) { return raw(o, e); }
+    }
+
+    /** What GnuCOBOL reads in bytes that are not digits; the program stops where that is not known. */
+    private Raw raw(int o, CobolError e) {
+        if (Raw.at(this, st.mem, o)) return new Raw(Arrays.copyOfRange(st.mem, o, o + size), scale);
+        throw e;
+    }
+
+    /** The number, where each byte that is not a digit counts as 0: the operand of ADD A TO B. */
+    public Dec filled(Dec... ix) { Dec v = get(ix); return v instanceof Raw r ? r.filled() : v; }
+
+    /** The number that a calculation reads: the lone operand of COMPUTE. */
+    public Dec calculated(Dec... ix) { Dec v = get(ix); return v instanceof Raw r ? r.calculated() : v; }
 
     /** The number as DISPLAY shows it. */
     public String show(Dec... ix) {
@@ -50,7 +67,7 @@ public final class Num extends Item {
             String s = st.chars(o, size);
             return dress(s.substring(0, size - scale) + s.substring(size - scale).replace(' ', '0'), false);
         }
-        return pointed(CoboleanNumber.show(this, load(o)));
+        try { return pointed(CoboleanNumber.show(this, load(o))); } catch (CobolError e) { return pointed(raw(o, e).shown(st.comma)); }
     }
 
     private String dress(String digits, boolean neg) { return pointed(CoboleanNumber.dress(this, digits, neg)); }
@@ -74,7 +91,7 @@ public final class Num extends Item {
     /** The digits, without sign or decimal point. */
     public String digits(Dec... ix) {
         int o = at(ix);
-        if (!signed && spaces(o)) return st.chars(o, size);
+        if (Raw.at(this, st.mem, o) || !signed && spaces(o)) return st.chars(o, size);
         Dec v = load(o);
         if (format.wholeBytes()) throw new CobolError("COMP-5 as text");
         if (format == GnuFormats.COMP && !v.digitsAtMost(digits)) throw new CobolError("binary field over its PICTURE");
@@ -98,6 +115,11 @@ public final class Num extends Item {
     public void setCheckedRounded(long v, Dec... ix) { setCheckedRounded(Dec.of(v, 0), ix); }
 
     void store(Dec v, boolean rounded, boolean checked, int o, boolean move) {
+        if (v instanceof Raw r) {
+            if (rounded || checked) throw new CobolError("invalid digits");
+            r.store(this, o);
+            return;
+        }
         Dec d = v.toScale(scale, rounded);
         if (checked && !format.fits(this, d)) throw new SizeError();
         // GnuCOBOL keeps the sign of a negative number whose digits are all lost; the model stops

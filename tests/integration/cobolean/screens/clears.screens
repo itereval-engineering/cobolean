@@ -1,0 +1,29 @@
+--- start
+ 1|first line of the page
+ 2|second line of the page
+ 3|third line of the page
+ 4|fourth line of the page
+cursor 10,1
+--- ENTER
+ 1|first line of the page
+ 2|second
+ 3|third cut
+ 4|fourth line of the page
+cursor 10,1
+--- ENTER
+ 1|  new
+ 2|second
+ 3|third cut
+ 4|fourth line of the page
+cursor 10,1
+--- ENTER
+ 1|  new
+ 2|sec
+ 6|last
+cursor 10,1
+--- ENTER
+ 1|  new
+ 2|sec
+ 6|last
+cursor 24,1
+--- exit 0
