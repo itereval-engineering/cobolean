@@ -40,8 +40,8 @@ EXPLANATIONS = [
         ),
         (
             r"^name of an environment variable",
-            "DISPLAY UPON ENVIRONMENT-NAME and ACCEPT FROM ENVIRONMENT-VALUE are only supported one right after the other",
-            "Put the two statements together, or write ACCEPT ... FROM ENVIRONMENT with the name.",
+            "DISPLAY UPON ENVIRONMENT-NAME and the ACCEPT FROM or DISPLAY UPON ENVIRONMENT-VALUE are only supported one right after the other",
+            "Put the two statements together, or write ACCEPT ... FROM ENVIRONMENT or SET ENVIRONMENT with the name.",
         ),
         (
             r"^READ AT END without NEXT",
@@ -126,9 +126,19 @@ EXPLANATIONS = [
         (r"^VALUE NULL of", "NULL is the value of a pointer only", "Check that the program compiles."),
         (r"POINTER|ADDRESS|BASED|ALLOCATE|statement FREE", "pointers are not modelled", "Convert this part by hand."),
         (
-            r"^COMP-1/COMP-2|^USAGE FLOAT",
-            "floating-point numbers are not modelled",
+            r"^COMP-1/COMP-2 in IBM mode",
+            "floating-point numbers are not modelled in the IBM mode",
             "A COMP-3 decimal number gives the same calculation without binary rounding.",
+        ),
+        (
+            r"^COMP-1/COMP-2|^USAGE FLOAT",
+            "this use of a floating-point number was not compared with GnuCOBOL ({whole})",
+            "docs/supported-cobol.md lists what COMP-1 and COMP-2 can do. A COMP-3 decimal number has no such limit.",
+        ),
+        (
+            r"^digits of a quotient$",
+            "the last digits of this quotient depend on what ran before, because GnuCOBOL keeps in a constant the decimals of the numbers it was added to",
+            "Put the constant in a field.",
         ),
         (r"^report: ", "the report is not one that was compared with GnuCOBOL ({whole})", "docs/supported-cobol.md lists what a report can have."),
         (r"^(FD REPORT|statement (INITIATE|GENERATE|TERMINATE))|USE FOR DEBUGGING, REPORTING", "a report is used without its REPORT SECTION", ""),

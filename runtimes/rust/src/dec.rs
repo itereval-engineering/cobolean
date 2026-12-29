@@ -104,9 +104,9 @@ impl Dec {
         }
     }
 
-    /// The decimals and the bytes of a field that holds no number.
-    pub fn without_digits(&self) -> Option<(u32, Vec<u8>)> {
-        self.raw().map(|r| (r.scale.into(), r.bytes().to_vec()))
+    /// The sign, the decimals and the bytes of a field that holds no number.
+    pub fn without_digits(&self) -> Option<(bool, u32, Vec<u8>)> {
+        self.raw().map(|r| (r.signed, r.scale.into(), r.bytes().to_vec()))
     }
 
     /// The number to which `o` is added. ADD of 0 leaves the bytes as they are, COMPUTE does not.
@@ -115,6 +115,14 @@ impl Dec {
             stop("0 added to a number without digits");
         }
         self.amount()
+    }
+
+    /// A COMP-3 field without a sign as the number that it is for everything but ADD.
+    pub(crate) fn settled(self) -> Dec {
+        match self.coef {
+            Bytes(ref r) if r.packed() => self.amount(),
+            _ => self,
+        }
     }
 
     /// The number that a calculation reads.
@@ -277,12 +285,17 @@ impl From<i64> for Dec {
 impl Add for Dec {
     type Output = Dec;
     fn add(self, o: Dec) -> Dec {
+        let o = o.settled();
+        if self.raw().is_some_and(|r| r.unsure_with(&o.clone().amount())) {
+            stop("a whole number added to packed data without a sign");
+        }
         self.augend(&o).combine(&o.amount(), i128::checked_add, |a, b| a + b)
     }
 }
 impl Sub for Dec {
     type Output = Dec;
     fn sub(self, o: Dec) -> Dec {
+        let o = o.settled();
         self.augend(&o).combine(&o.amount(), i128::checked_sub, |a, b| a - b)
     }
 }

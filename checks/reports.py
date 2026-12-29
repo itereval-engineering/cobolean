@@ -55,7 +55,10 @@ procedure division.
 class RandomReport:
     """A program that prints one report."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, form: str = "") -> None:
+        self.endless, self.short = form == "endless", form == "short"  # without a PAGE clause; without FIRST DETAIL
+        self.joined = form == "joined"  # LINE and COLUMN in one entry
+        self.unknown = ("page-counter",) if self.endless else ()
         self.draw = random.Random(seed)
         self.groups: list[str] = []
         self.totals: list[tuple[str, int]] = []  # name of a total, and the level of its control
@@ -81,12 +84,18 @@ class RandomReport:
         self.footings()
         names = (["final"] if self.final else []) + self.controls
         clauses = f"controls are {' '.join(names)} " if names else ""
-        clauses += f"page limit {self.limit}{self.draw.choice(['', ' lines'])}"
-        clauses += f" heading {self.heading}" if self.heading > 1 or self.chance(0.6) else ""
-        clauses += f" first detail {self.first} last detail {self.last}" + (f" footing {self.foot}" if self.foot else "")
+        clauses += self.page_clause()
         organization = self.draw.choice(["", " organization line sequential", " organization is sequential access mode is sequential"])
         statements = "\n".join(self.statements(details))
         return PROGRAM.format(organization=organization, clauses=clauses, groups="\n".join(self.groups), statements=statements)
+
+    def page_clause(self) -> str:
+        if self.endless:
+            return ""
+        clause = f"page limit {self.limit}{self.draw.choice(['', ' lines'])}"
+        clause += f" heading {self.heading}" if self.heading > 1 or self.chance(0.6) else ""
+        clause += "" if self.short else f" first detail {self.first}"
+        return clause + f" last detail {self.last}" + (f" footing {self.foot}" if self.foot else "")
 
     # -- the groups ------------------------------------------------------------------------
     def headings(self) -> None:
@@ -94,14 +103,14 @@ class RandomReport:
         if self.chance(0.35) and self.first > at + 1:
             self.group("rh1", "report heading", 1, self.fixed(at))
             at += 1
-        if self.chance(0.75) and self.first > at:
+        if self.chance(0.75) and self.first > at and not self.endless:
             self.group("", "page heading", 2 if self.first > at + 1 and self.chance(0.4) else 1, self.fixed(at))
         self.headed = self.draw.randint(1, len(self.controls)) if self.controls and self.chance(0.5) else 0
         if self.headed:
             self.group("ch1", f"control heading {self.controls[self.headed - 1]}", self.draw.randint(1, 2))
 
     def fixed(self, at: int) -> str:
-        return "plus 1" if self.chance(0.15) else str(at)
+        return f"plus {self.draw.randint(1, 3) if self.endless else 1}" if self.chance(0.15) else str(at)
 
     def footings(self) -> None:
         for level in range(len(self.controls), 0, -1):
@@ -110,7 +119,7 @@ class RandomReport:
                 self.group(f"c{level}", f"control footing {self.controls[level - 1]}{after}", self.draw.choice([1, 1, 2]), level=level)
         if self.final and self.chance(0.8):
             self.group("", "control footing final", self.draw.choice([1, 2]), level=0)
-        if self.last < self.limit and self.chance(0.45):
+        if self.last < self.limit and self.chance(0.45) and not self.endless:
             self.group("", "page footing", 1, str(self.draw.randint(min(max(self.last, self.foot) + 1, self.limit), self.limit)))
         if self.chance(0.25):
             self.group("", "report footing", self.draw.choice([1, 2]))
@@ -119,6 +128,9 @@ class RandomReport:
         entries, named = [f"01 {name} type {kind}."], []
         for line in range(lines):
             number = start if start and not line else f"plus {1 if start else self.plus()}"
+            if self.joined and self.chance(0.3):
+                entries.append(f"  02 line {number} column 2 pic x(6) value '{(name or kind)[:2]}+{line}'.")
+                continue
             entries.append(f"  02 line {number}.\n    03 column 1 pic x(6) value '{(name or kind)[:2]}.{line}'.")
             column = 8
             for item, end in self.items(kind):
@@ -133,13 +145,15 @@ class RandomReport:
         self.groups.append("\n".join(entries))
 
     def plus(self) -> int:
+        if self.short:
+            return 1
         return self.draw.randint(3, 14) if self.chance(0.02) else self.draw.choice([1, 1, 1, 2, 3])
 
     def items(self, kind: str) -> Iterator[tuple[str, int]]:
         """Some items, each with the column where it ends."""
         column = 8
         for _ in range(self.draw.randint(1, 4)):
-            what = self.draw.choice([w for w in WIDTHS if w != "line-counter" or kind != "report footing"])
+            what = self.draw.choice([w for w in WIDTHS if w not in self.unknown and (w != "line-counter" or kind != "report footing")])
             gap = self.draw.randint(0, 3)
             place = f"column {column + gap}" if self.chance(0.7) else f"column plus {gap + 1}"
             picture = self.draw.choice(AMOUNTS) if what == "amt" else PICTURES[what]
@@ -162,7 +176,7 @@ class RandomReport:
                 yield from self.changes()
                 yield f"    generate d{self.draw.randrange(details)}"
                 if self.chance(0.5):
-                    yield "    display line-counter ' ' page-counter"
+                    yield f"    display line-counter ' ' {'n' if self.endless else 'page-counter'}"
             if self.chance(0.3):
                 yield "    move 77 to kn move 'zz' to kt move 9 to ks"
             yield "    terminate rep"
@@ -187,13 +201,13 @@ def outcome(command: list[str], folder: Path) -> tuple[int, bytes, bytes]:
     return done.returncode, done.stdout, report.read_bytes() if report.exists() else b""
 
 
-def compare(job: tuple[int, str, Path | None]) -> tuple[int, str]:
+def compare(job: tuple[int, str, Path | None, str]) -> tuple[int, str]:
     """The verdict on a program."""
-    seed, target, keep = job
+    seed, target, keep, form = job
     with tempfile.TemporaryDirectory() as work:
         here = keep or Path(work)
         source = here / "REPORT.cob"
-        source.write_text(RandomReport(seed).text())
+        source.write_text(RandomReport(seed, form).text())
         subprocess.run(["cobc", "-x", "-w", "-free", "-o", str(here / "reference"), str(source)], check=True, capture_output=True)
         command = [sys.executable, "-m", "cobolean", "--free", str(source), "-o", str(here / "out"), "--target", target]
         written = subprocess.run(command, capture_output=True, text=True)
@@ -211,10 +225,13 @@ def main() -> int:
     a.add_argument("numbers", help="FIRST:END")
     a.add_argument("--target", choices=("python", "java", "rust"), default="python")
     a.add_argument("--keep", type=Path)
+    a.add_argument(
+        "--form", choices=("", "endless", "short", "joined"), default="", help="without a PAGE clause; without FIRST DETAIL; LINE and COLUMN in one entry"
+    )
     args = a.parse_args()
     if args.keep:
         args.keep.mkdir(parents=True)
-    jobs = [(seed, args.target, args.keep) for seed in range(*map(int, args.numbers.split(":")))]
+    jobs = [(seed, args.target, args.keep, args.form) for seed in range(*map(int, args.numbers.split(":")))]
     found: dict[str, list[int]] = collections.defaultdict(list)
     with multiprocessing.Pool() as pool:
         for seed, verdict in pool.imap_unordered(compare, jobs):

@@ -7,6 +7,7 @@ not prove the libraries of Java and Rust: these checks are their only guarantee.
 ```sh
 uv run python checks/numbers_vs_model.py --random 1000000    # Python, Java and Rust against the model
 uv run python checks/numbers_vs_python.py 60000 1 --lean     # cases, seed; --lean adds the model
+uv run python checks/real_functions.py --cases 100000        # EXP, LOG, SIN and the like of cobolrt.py against GnuCOBOL
 uv run python checks/numbers_vs_cobol.py 60 150 1            # programs, cases in each, seed
 uv run python checks/semantics_vs_python.py 100000           # cases of each operation of Python
 ```

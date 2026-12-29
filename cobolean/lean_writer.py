@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
+from cobolean.parser.model import FLOATS
+
 if TYPE_CHECKING:
     from cobolean.dialect import Ibm
     from cobolean.parser.model import Item, Program
@@ -92,7 +94,7 @@ class Emit:
         k = it.kind
         kd = {
             "group": lambda: ".group",
-            "num": lambda: f"(.num {k[1]} {k[2]} {b(k[3])} .{k[4]})",
+            "num": lambda: f"(.float {b(k[4] == 'double')})" if k[4] in FLOATS else f"(.num {k[1]} {k[2]} {b(k[3])} .{k[4]})",
             "text": lambda: f"(.text {k[1]} false)",
             "textj": lambda: f"(.text {k[1]} true)",
             "edited": lambda: f"(.edited {ls(k[1])} {b(k[5])} {b(k[6])})",

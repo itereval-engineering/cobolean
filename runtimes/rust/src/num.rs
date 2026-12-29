@@ -105,7 +105,7 @@ pub(crate) fn get(k: &Num, b: &[u8]) -> Res<i128> {
     let last = b.len() - 1;
     match k.usage {
         Comp5 | Index => Ok(from_binary(k, b.iter().rev().copied())),
-        Comp => Ok(from_binary(k, b.iter().copied())),
+        Comp | Compx => Ok(from_binary(k, b.iter().copied())),
         Zcomp5 => Ok(from_binary(k, b.iter().map(|c| to_ebcdic(*c)))),
         Zcomp => {
             // TRUNC(STD) does not say what is read when the field exceeds its PICTURE
@@ -167,7 +167,7 @@ pub(crate) fn is_numeric(k: &Num, b: &[u8]) -> bool {
 
 /// Does the value of a COMP field exceed its PICTURE?
 pub(crate) fn over_picture(k: &Num, v: i128) -> bool {
-    k.usage == Usage::Comp && v.unsigned_abs() >= 10u128.pow(k.digits)
+    matches!(k.usage, Usage::Comp | Usage::Compx) && v.unsigned_abs() >= 10u128.pow(k.digits)
 }
 
 /// `fits` of the model, for ON SIZE ERROR. `v` is at the scale of the field.
@@ -213,7 +213,7 @@ pub(crate) fn put(k: &Num, v: &Dec, to: &mut [u8]) -> Res<()> {
         }
         match k.usage {
             Comp5 | Index => to.reverse(),
-            Comp => (),
+            Comp | Compx => (),
             _ => to.iter_mut().for_each(|c| *c = of_ebcdic(*c)),
         }
         return Ok(());

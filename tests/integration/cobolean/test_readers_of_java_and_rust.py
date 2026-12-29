@@ -1,4 +1,4 @@
-"""The readers of Java and Rust refuse a text that Cobolean does not write."""
+"""The readers of Java and Rust know every form that is translated, and refuse a text that Cobolean does not write."""
 
 from functools import cache
 from pathlib import Path
@@ -15,9 +15,10 @@ SOURCE = """\
        PROGRAM-ID. T.
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       01  A PIC 999 COMP-3.
+       01  A PIC X COMP-X.
        PROCEDURE DIVISION.
        P.
+           SET ENVIRONMENT "NAME" TO "VALUE".
            MOVE 5 TO A.
            DISPLAY A.
            STOP RUN.
@@ -43,6 +44,16 @@ def translated(tmp_path_factory: pytest.TempPathFactory):
         return translation, file, file.read_text(encoding="utf-8")
 
     return translate
+
+
+@pytest.mark.parametrize("target", ["java", "rust"])
+def test_the_two_forms_that_only_python_had(translated, target: str) -> None:
+    """COMP-X and SET ENVIRONMENT were translated in three languages, and read back in Python only: --prove refused the others."""
+    translation, file, text = translated(target)
+    file.write_text(text, encoding="utf-8")
+    term = translation.read_back()
+    assert " 0 false .compx)" in term
+    assert '.eff "set_environment" [(.str "NAME"), (.str "VALUE")]' in term
 
 
 @pytest.mark.parametrize(

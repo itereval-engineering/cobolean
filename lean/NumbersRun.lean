@@ -9,20 +9,20 @@ def unhex : List Char → List UInt8
   | a :: b :: r => UInt8.ofNat (unhexd a * 16 + unhexd b) :: unhex r
   | _ => []
 def val (s : String) : V := match s.splitOn ":", s.splitOn "e" with
-  | [a, b], _ => .raw (a.drop 1).toNat! (unhex b.toList)
+  | [a, b], _ => .raw (a.drop 1).toNat! (unhex b.toList) (a.startsWith "R")
   | _, [a, b] => .num a.toInt! b.toNat!
   | _, _ => .none
 def str (v : V) : String := match v with
   | .num n s => let (m, t) := Core.Numbers.tidy n s; s!"{m}e{t}/{s}"
   | .text b => hexOf ⟨b.toArray⟩
-  | .raw s b => s!"r{s}:{hexOf ⟨b.toArray⟩}"
+  | .raw s b sg => s!"{if sg then "R" else "r"}{s}:{hexOf ⟨b.toArray⟩}"
   | .bool b => toString b
   | _ => "?"
 def tried (m : M String) : String := match m with
   | .ok s => s | .error .size => "size" | .error _ => "model"
 def usage : String → Usage
   | "lead" => .lead | "sepT" => .sepT | "sepL" => .sepL | "comp3" => .comp3 | "comp" => .comp | "comp5" => .comp5
-  | "index" => .index | "zdisp" => .zdisp | "zlead" => .zlead | "zcomp3" => .zcomp3 | "zcomp" => .zcomp | "zcomp5" => .zcomp5
+  | "index" => .index | "compx" => .compx | "zdisp" => .zdisp | "zlead" => .zlead | "zcomp3" => .zcomp3 | "zcomp" => .zcomp | "zcomp5" => .zcomp5
   | _ => .disp
 def ofIbm : Kind → Bool
   | .num _ _ _ u => [Usage.zdisp, .zlead, .zcomp3, .zcomp, .zcomp5].contains u
@@ -46,6 +46,8 @@ partial def tree : List String → M (V × List String)
       | _ => bad "number expected"
     let (b, r) ← tree r
     return (← (match t with | "+" => add a b | "-" => sub a b | "*" => mul a b | _ => div a b), r)
+
+def reals := ["EXP", "EXP10", "LOG", "LOG10", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"]
 
 def run (f : List String) : M String := match f with
   | ["S", m, d, s, g, u, v] => do
@@ -117,6 +119,8 @@ def run (f : List String) : M String := match f with
       let sg := if g then "1" else if l then "-1" else "0"
       let bs ← [CmpOp.eq, .ne, .lt, .le, .gt, .ge].mapM fun o => cmp o x y
       .ok (sg ++ String.join (bs.map toString))
+    | f, [x] => do
+      if reals.contains f then .ok (str (← prim env st "real_function" [x, .text (bytes f)])) else .ok (str (← prim env st f [x]))
     | f, a => do .ok (str (← prim env st f a))
   | [] => bad "empty"
 

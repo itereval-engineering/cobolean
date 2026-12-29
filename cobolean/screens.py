@@ -58,12 +58,13 @@ def statements(text: str) -> list[tuple]:
 
 def operands(text: str, line: int) -> dict[str, str]:
     """KEY=value of a macro; the text after the first blank outside quotes is a remark."""
-    parts, now, depth, quoted = [], "", 0, False
-    for c in text:
+    parts, now, depth, quoted, remark = [], "", 0, False, ""
+    for k, c in enumerate(text):
         if c == "'":
             quoted = not quoted
         elif not quoted:
             if c == " ":
+                remark = text[k:].strip()
                 break
             depth += {"(": 1, ")": -1}.get(c, 0)
             if c == "," and not depth:
@@ -71,7 +72,8 @@ def operands(text: str, line: int) -> dict[str, str]:
                 now = ""
                 continue
         now += c
-    if quoted or depth or text and not now:  # after a comma, the operands go on with a line that is not marked as such
+    # after a last comma, the operands go on with a line that is not marked as such, unless a remark ends this one
+    if quoted or depth or text and not now and not remark:
         raise Unsupported("BMS operands", line)
     return {k.upper(): v if "'" in v else v.upper() for k, _, v in (p.partition("=") for p in [*parts, now] if p)}
 

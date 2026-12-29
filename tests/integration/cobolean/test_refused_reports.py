@@ -52,6 +52,8 @@ def translate(cobolean: Command, folder: Path, old: str, new: str, *options: str
     ("old", "new", "message"),
     [
         ("PAGE LIMIT 20 HEADING 1 FIRST DETAIL 4 LAST DETAIL 15", "", "line 14: the report is not one that was compared with GnuCOBOL"),
+        ("PAGE LIMIT 20 HEADING 1 FIRST DETAIL 4 LAST DETAIL 15", "", "PAGE HEADING or PAGE FOOTING without a PAGE clause"),
+        ("FIRST DETAIL 4 ", "", "LINE PLUS 2 or more without FIRST DETAIL"),
         ("K LINE PLUS 2.", "K LINE PLUS 2 COLUMN 1.", "COLUMN in a 01 entry"),
         ("DETAIL LINE PLUS 1", "DETAIL LINE 6", "body group at a line number"),
         ("DETAIL LINE PLUS 1", "DETAIL LINE NEXT PAGE", "clause: NEXT"),
@@ -74,6 +76,28 @@ def test_a_report_outside_what_was_compared(cobolean: Command, tmp_path: Path, o
     assert result.returncode == 2
     assert message in result.stderr
     assert len(result.stderr.strip().splitlines()) <= 3, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("SOURCE A", "SOURCE PAGE-COUNTER", "PAGE-COUNTER without a PAGE clause"),
+        ("GENERATE D", "DISPLAY PAGE-COUNTER", "PAGE-COUNTER without a PAGE clause"),
+        ("FOOTING K LINE PLUS 2", "FOOTING K NEXT GROUP PLUS 2 LINE PLUS 2", "NEXT GROUP without a PAGE clause"),
+        ("DETAIL LINE PLUS 1", "DETAIL LINE 6", "body group at a line number"),
+        ("LINE PLUS 2.\n    05  TOTAL", ".\n    05  TOTAL LINE PLUS 2", "LINE and COLUMN in one entry without a PAGE clause"),
+    ],
+)
+def test_a_report_without_pages(cobolean: Command, tmp_path: Path, monkeypatch, old: str, new: str, message: str) -> None:
+    """GnuCOBOL starts a new page before each line, or fails at INITIATE."""
+    # GIVEN a report without a PAGE clause, and one form that is not followed there
+    start, end = PROGRAM.index(" PAGE LIMIT"), PROGRAM.index("01  D TYPE")
+    monkeypatch.setitem(globals(), "PROGRAM", PROGRAM[:start] + ".\n" + PROGRAM[end:])
+    # WHEN the program is translated
+    result = translate(cobolean, tmp_path, old, new)
+    # THEN the refusal names this form
+    assert result.returncode == 2
+    assert message in result.stderr
 
 
 def test_a_report_in_ibm_mode(cobolean: Command, tmp_path: Path) -> None:

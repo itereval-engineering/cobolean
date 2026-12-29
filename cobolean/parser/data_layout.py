@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from cobolean.parser.model import VERBS, Item, descendants, ksize
+from cobolean.parser.model import FLOATS, VERBS, Item, descendants, ksize
 from cobolean.parser.sign_over import start_with_zero
 from cobolean.parser.state import ParserState
 from cobolean.source import Unsupported
 
-BINARY = ("comp", "comp5", "index", "zcomp", "zcomp5")
+BINARY = ("comp", "comp5", "compx", "index", "zcomp", "zcomp5")
 
 
 class DataLayoutParser(ParserState):
@@ -50,11 +50,13 @@ class DataLayoutParser(ParserState):
 
     def slack(self, it: Item, at: int, inside: bool) -> int:
         """The bytes that SYNCHRONIZED puts before a binary field."""
-        n = ksize(it.kind) if it.sync and it.kind[0] == "num" and it.kind[4] in BINARY else 1
-        if self.ibm:
-            n = min(n, 4)
+        if it.sync and it.kind[-1] in FLOATS:
+            raise Unsupported("COMP-1/COMP-2", it.line, "SYNCHRONIZED")
+        n = boundary(it)
         pad = -at % n
-        if n > 1 and inside or pad and self.ibm:
+        if pad and self.ibm:  # how many bytes IBM adds, and where, is not established
+            raise Unsupported("SYNCHRONIZED with slack bytes (IBM)", it.line)
+        if inside and pad:
             raise Unsupported("SYNCHRONIZED in a table", it.line)
         return pad
 
@@ -75,7 +77,10 @@ class DataLayoutParser(ParserState):
     def group_size(self, it: Item, at: int, inside: bool) -> int:
         if not it.children:
             raise Unsupported("item without PIC", it.line, it.cob)
-        if it.sync and any(getattr(x, "gusage", "") not in ("", "display", "comp3") for x in (it, *descendants(it))):  # aligned, it or its fields
+        if self.ibm and it.sync and it.level == 1:  # the clause holds for each field
+            for x in descendants(it):
+                x.sync = True
+        elif it.sync and any(getattr(x, "gusage", "") not in ("", "display", "comp3") for x in (it, *descendants(it))):  # aligned, it or its fields
             raise Unsupported("SYNCHRONIZED on a group", it.line)
         total, starts, sizes, longer = 0, {}, {}, []
         for c in list(it.children):
@@ -83,6 +88,8 @@ class DataLayoutParser(ParserState):
                 self.filler_before(it, c, n)
                 total += n
             starts[c.name] = starts.get(c.redefines, 0) if c.redefines else total
+            if c.redefines and self.ibm:  # refused when its place, that of the field it redefines, is not on its boundary
+                self.slack(c, at + starts[c.name], inside)
             sizes[c.name] = self.size(c, at + starts[c.name], inside) * max(1, c.occurs)
             if not c.redefines:
                 total += sizes[c.name]
@@ -90,6 +97,9 @@ class DataLayoutParser(ParserState):
                 if not self.ibm or it.section == "FILE":
                     raise Unsupported("REDEFINES larger than its target", c.line)
                 longer.append((redefined(c, it.children), sizes[c.name]))
+        widest = max(map(boundary, descendants(it)))
+        if it.occurs > 1 and total % widest:  # GnuCOBOL makes each occurrence longer, to align the next one
+            raise Unsupported("SYNCHRONIZED in a table", it.line)
         for first in {id(f): f for f, _ in longer}.values():
             total += self.enlarge(it, first, max(s for f, s in longer if f is first))
         return total
@@ -192,6 +202,13 @@ class DataLayoutParser(ParserState):
             elif t.text == f["cob"] and mode not in ("", "INPUT"):
                 return False
         return f["org"] == "sequential"
+
+
+def boundary(it: Item) -> int:
+    """The place of a SYNCHRONIZED binary field is a multiple of its size."""
+    if not it.sync or it.children:
+        return 1
+    return 4 if getattr(it, "pointer", False) else ksize(it.kind) if it.kind[0] == "num" and it.kind[4] in BINARY else 1
 
 
 def redefined(it: Item, among: list[Item]) -> Item:

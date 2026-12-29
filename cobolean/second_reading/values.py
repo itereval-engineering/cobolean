@@ -16,7 +16,7 @@ LITERALS = {"str": "text", "fill": "fill"}
 
 def value_differs(f: Field, it: Item) -> bool:
     """`declared` is the VALUE as the first reading found it, before it looks for the characters that the field holds."""
-    mine = Operands(Cursor(f.value), Names(Data())).operand() if f.value else None
+    mine = Operands(Cursor(f.value), Names(Data())).operand(moved=True) if f.value else None
     theirs = it.declared
     if mine is None or theirs is None:
         return mine is not theirs

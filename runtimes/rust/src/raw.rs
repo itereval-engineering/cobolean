@@ -1,7 +1,10 @@
-//! Unsigned DISPLAY numbers whose bytes are not all digits, such as spaces.
+//! DISPLAY numbers whose bytes are not all digits, such as spaces. With a sign, only digits and spaces.
 //!
 //! GnuCOBOL goes on, and the number that it reads depends on the statement (lean/Cobol/Raw.lean). A `Dec` that holds such bytes gives a
 //! calculation the number that it reads. The comparisons and MOVE have rules of their own, and whatever else reads the number stops.
+//!
+//! If the bytes are digits, it is a COMP-3 field whose sign is 0, as in a field full of bytes 00 or of spaces: a MOVE can copy that
+//! sign, and ADD leave it. Everything else reads the number (`settled`).
 use crate::data::{Num, Usage};
 use crate::dec::Dec;
 use crate::num;
@@ -14,6 +17,7 @@ pub(crate) const LONGEST: usize = 18;
 pub(crate) struct Raw {
     bytes: [u8; LONGEST],
     size: u8,
+    pub(crate) signed: bool,
     pub(crate) scale: u8,
 }
 
@@ -24,17 +28,45 @@ pub(crate) fn stop(why: &'static str) -> ! {
 
 /// The bytes of this field, if GnuCOBOL goes on with them though they are not digits.
 pub(crate) fn raw(k: &Num, b: &[u8]) -> Option<Raw> {
-    if k.signed || k.usage != Usage::Disp || k.scale > k.digits || b.len() > LONGEST || b.iter().all(u8::is_ascii_digit) {
+    if k.usage != Usage::Disp || k.scale > k.digits || b.len() > LONGEST || b.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    if k.signed && b.iter().any(|c| *c != b' ' && !c.is_ascii_digit()) {
         return None;
     }
     let mut bytes = [b'0'; LONGEST];
     bytes[..b.len()].copy_from_slice(b);
-    Some(Raw { bytes, size: b.len() as u8, scale: k.scale as u8 })
+    Some(Raw { bytes, size: b.len() as u8, signed: k.signed, scale: k.scale as u8 })
+}
+
+/// The digits of a COMP-3 field whose sign is 0.
+pub(crate) fn unsigned_packed(k: &Num, b: &[u8]) -> Option<Raw> {
+    let size = k.digits as usize;
+    if k.usage != Usage::Comp3 || k.scale > k.digits || size > LONGEST || b.last().is_none_or(|c| c & 15 != 0) {
+        return None;
+    }
+    let mut halves = b.iter().flat_map(|c| [c >> 4, c & 15]).take(2 * b.len() - 1);
+    if size.is_multiple_of(2) && halves.next() != Some(0) {
+        return None;
+    }
+    let mut bytes = [b'0'; LONGEST];
+    for (to, half) in bytes.iter_mut().zip(halves) {
+        if half > 9 {
+            return None;
+        }
+        *to = b'0' + half;
+    }
+    Some(Raw { bytes, size: size as u8, signed: k.signed, scale: k.scale as u8 })
 }
 
 /// `v * 10 + c - 48` for each byte, in 64 bits.
 fn fold(b: &[u8]) -> u64 {
     b.iter().fold(0u64, |v, c| v.wrapping_mul(10).wrapping_add((*c).into()).wrapping_sub(48))
+}
+
+/// The same as a signed number.
+fn sum(b: &[u8]) -> i128 {
+    (fold(b) as i64).into()
 }
 
 fn digit(c: u8) -> u8 {
@@ -48,6 +80,21 @@ fn digit(c: u8) -> u8 {
 impl Raw {
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes[..self.size.into()]
+    }
+
+    /// Is it a COMP-3 field without a sign?
+    pub(crate) fn packed(&self) -> bool {
+        self.bytes().iter().all(u8::is_ascii_digit)
+    }
+
+    /// Is it a COMP-3 field without a sign, and of the same PICTURE? MOVE copies the bytes, and COMPUTE writes a sign.
+    pub(crate) fn same_packed(&self, k: &Num) -> bool {
+        self.packed() && (k.usage, k.digits, k.scale, k.signed) == (Usage::Comp3, self.size.into(), self.scale(), self.signed)
+    }
+
+    /// ADD of a whole number to a COMP-3 field without a sign and without decimals can leave the sign as it is.
+    pub(crate) fn unsure_with(&self, added: &Dec) -> bool {
+        self.scale == 0 && self.packed() && added.to_scale(0) == *added
     }
 
     fn scale(&self) -> u32 {
@@ -70,14 +117,25 @@ impl Raw {
         Dec::new(v, self.scale())
     }
 
-    /// What `ADD A TO B` reads: a byte that is not a digit counts as 0.
+    /// What `ADD A TO B` reads: a byte that is not a digit counts as 0, but not with a sign.
     pub(crate) fn filled(&self) -> Dec {
+        if self.signed {
+            return Dec::new(sum(self.bytes()), self.scale());
+        }
         Dec::new(self.bytes().iter().fold(0, |v, c| v * 10 + i128::from(digit(*c) - b'0')), self.scale())
     }
 
     /// What the comparison with a whole number reads: a signed number of 64 bits.
     fn sum(&self) -> Dec {
-        Dec::new((fold(self.bytes()) as i64).into(), 0)
+        Dec::new(sum(self.bytes()), 0)
+    }
+
+    /// The same on the left of the comparison: with a sign, a space in the last place counts as 0.
+    fn sum_on_the_left(&self) -> Dec {
+        match self.bytes() {
+            [b @ .., b' '] if self.signed => Dec::new(sum(&[b, b"0"].concat()), 0),
+            b => Dec::new(sum(b), 0),
+        }
     }
 
     /// DISPLAY: before the point the bytes, without the 00 and with a space for `B`; after it 0 for what is neither a digit nor one of `B+-,/`.
@@ -108,6 +166,17 @@ impl Raw {
         if self.scale > 0 || o.scale() > 0 {
             found.push(self.calculated().cmp(o));
         }
+        if self.signed {
+            if self.scale == 0 {
+                found.push(self.sum_on_the_left().cmp(o));
+            }
+            if *o >= top {
+                found.push(Ordering::Less);
+            } else if *o <= Dec::new(-self.top(), self.scale()) {
+                found.push(Ordering::Greater);
+            }
+            return found;
+        }
         if o.sign() < 0 {
             found.push(Ordering::Greater);
         } else if *o >= top {
@@ -118,8 +187,23 @@ impl Raw {
         found
     }
 
+    /// The order when one of the two has a sign.
+    fn order_signed(&self, o: &Raw) -> Ordering {
+        if o.scale > 0 {
+            return self.calculated().cmp(&o.calculated());
+        }
+        let (x, y) = (if self.scale > 0 { self.calculated() } else { self.sum_on_the_left() }, o.sum());
+        if !self.signed && x.sign() < 0 && y.sign() < 0 {
+            Ordering::Greater
+        } else {
+            x.cmp(&y)
+        }
+    }
+
     fn orders_raw(&self, o: &Raw) -> Vec<Ordering> {
-        if (self.scale, self.size) == (o.scale, o.size) {
+        if self.signed || o.signed {
+            vec![self.order_signed(o)]
+        } else if (self.scale, self.size) == (o.scale, o.size) {
             vec![self.bytes().cmp(o.bytes())]
         } else if self.scale == 0 && o.scale == 0 {
             let (x, y) = (self.sum(), o.sum());
@@ -134,6 +218,10 @@ impl Raw {
 
     /// The order of the two numbers, if all the ways to compare them agree. `equal`: only whether they are equal.
     pub(crate) fn order(&self, o: &Dec, equal: bool) -> Ordering {
+        let o = &o.clone().settled();
+        if self.packed() {
+            return o.raw().map_or_else(|| self.calculated().cmp(o), |r| r.order(&self.calculated(), equal).reverse());
+        }
         let found = o.raw().map_or_else(|| self.orders(o), |r| self.orders_raw(&r));
         match found.first() {
             Some(f) if found.iter().all(|x| x == f || equal && x.is_ne() && f.is_ne()) => *f,
@@ -160,7 +248,7 @@ impl Raw {
     /// MOVE to a number.
     pub(crate) fn put(&self, k: &Num, to: &mut [u8]) -> Res<()> {
         let copied = k.usage == Usage::Disp && !k.signed;
-        if copied && k.digits == self.size.into() && k.scale == self.scale() {
+        if copied && !self.signed && k.digits == self.size.into() && k.scale == self.scale() {
             to.copy_from_slice(self.bytes());
             return Ok(());
         }

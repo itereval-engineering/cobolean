@@ -5,10 +5,12 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
-from cobolean.ibm_functions import check_mod
+from cobolean.ibm_functions import whole_arguments
 from cobolean.parser.constants import FUNCTION_SCALE, computed_like_fields, past_64_bits
+from cobolean.parser.dates import day_of_integer
+from cobolean.parser.floats import as_written
 from cobolean.parser.model import FIG, ZONED
-from cobolean.parser.quotients import divided, may_be_by_zero
+from cobolean.parser.quotients import OPERATIONS, REAL_FUNCTIONS, completed, divided, may_be_by_zero
 from cobolean.parser.state import ParserState, like_compute, outside_compute
 from cobolean.parser.trees import above_zero, largest, literal, made_of, numlit, subterms
 from cobolean.source import Unsupported
@@ -124,7 +126,7 @@ class ExpressionParser(ParserState):
         if k == "num":
             if v[2] or v[1] < 0 or v[3][:1] == "+":
                 raise Unsupported("decimal literal as text", line)
-            return ("str", v[3])
+            return ("str", as_written(v, line))
         if k == "ref":
             it, subs, rm = v[1]
             if self.is_num(v[1]):
@@ -161,6 +163,7 @@ class ExpressionParser(ParserState):
         "INTEGER-OF-DAY": ("integer_of_day", 1, "num"),
         "SQRT": ("sqrt", 1, "num"),
         "DATE-OF-INTEGER": ("date_of_integer", 1, "num"),
+        "DAY-OF-INTEGER": ("day_of_integer", 1, "num"),
         "TEST-DATE-YYYYMMDD": ("test_date", 1, "num"),
         "TEST-NUMVAL": ("test_numval", 1, "num"),
         "CONCATENATE": ("concatenate", 0, "text"),
@@ -171,6 +174,7 @@ class ExpressionParser(ParserState):
         "ORD": ("ord_", 1, "num"),
         "CURRENT-DATE": ("current_date", 0, "text"),
         "WHEN-COMPILED": ("", 0, "text"),
+        **dict.fromkeys(REAL_FUNCTIONS, ("real_function", 1, "num")),
     }
     CONSTANTS = {"PI": 3141592653589793238462643383279502884, "E": 2718281828459045235360287471352662497}
 
@@ -221,6 +225,12 @@ class ExpressionParser(ParserState):
         return self.as_text(v, ln)
 
     def function(self) -> tuple[tuple, str]:
+        e, ty = self.function_called()
+        if e[0] in OPERATIONS:
+            self.p.from_functions.add(e)
+        return e, ty
+
+    def function_called(self) -> tuple[tuple, str]:
         ln = self.line
         before = self.t[self.i - 1].text
         self.opt("FUNCTION")  # left out after FUNCTION ALL INTRINSIC
@@ -242,7 +252,7 @@ class ExpressionParser(ParserState):
             return self.sum_function(ln), "num"
         if name == "RANDOM":
             return self.random(ln), "num"
-        if name not in self.FUNCS:
+        if name not in self.FUNCS or name in ("DAY-OF-INTEGER", *REAL_FUNCTIONS) and self.ibm:
             raise Unsupported("FUNCTION " + name, ln)
         fn, n, ty = self.FUNCS[name] if name != "SQRT" or not self.ibm else ("positive_root", 1, "num")
         args = []
@@ -259,17 +269,16 @@ class ExpressionParser(ParserState):
             self.next()
             if n and len(args) != n:
                 raise Unsupported("FUNCTION " + name + " arguments", ln)
-        if name == "MOD" and self.ibm:
-            check_mod(args, self.by_name(), ln)
-        if name == "STORED-CHAR-LENGTH":
-            args = [("prim", "trim_right", tuple(args))]
+        if name in ("MOD", "REM") and self.ibm:
+            args = whole_arguments(name, args, self.by_name(), ln)
+        args = completed(name, args)
         if name == "TEST-NUMVAL-C" or self.ibm and name == "TEST-NUMVAL":  # the position of the error is not modelled
             save = self.i
             zero = self.relop() in ("eq", "ne") and self.next().text in ("0", "ZERO", "ZEROS", "ZEROES")
             if not zero or before not in ("IF", "AND", "OR", "NOT", "(", "WHEN", "UNTIL") or self.at("+", "-", "*", "/", "**"):
                 raise Unsupported("FUNCTION " + name, ln)
             self.i = save
-        e = ("str", translation_time()) if name == "WHEN-COMPILED" else ("prim", fn, tuple(args))
+        e = ("str", translation_time()) if name == "WHEN-COMPILED" else day_of_integer(args[0]) if name == "DAY-OF-INTEGER" else ("prim", fn, tuple(args))
         if self.at("(") and ty == "text":
             if made_of(e, "digits"):
                 raise Unsupported("part of a FUNCTION of a number", ln)

@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from cobolean.embedded import Command
+from cobolean.parser.dates import is_day
+from cobolean.parser.environment_variables import EnvironmentVariableParser
+from cobolean.parser.floats import as_written
 from cobolean.parser.model import ENDS, VERBS, Item
-from cobolean.parser.state import ParserState
-from cobolean.parser.trees import marked, subterms
+from cobolean.parser.trees import subterms
 from cobolean.source import Unsupported
 
 
@@ -16,13 +18,13 @@ def environment(name: tuple) -> tuple:
     return ("text", ("prim", "environment", (name,)))
 
 
-class ConsoleParser(ParserState):
+class ConsoleParser(EnvironmentVariableParser):
     """DISPLAY, ACCEPT and system statements."""
 
     # display / accept -------------------------------------------------------------------------------
     def shown(self, v: tuple, ln: int) -> tuple:
         if v[0] == "num":
-            return ("str", v[3])
+            return ("str", as_written(v, ln))
         if v[0] == "fill":
             return ("str", v[1])
         if v[0] == "ref":
@@ -41,7 +43,7 @@ class ConsoleParser(ParserState):
             out.append(("assign", "move", copy.name, (), e))
             return ("load", "show", copy.name, ())
         name = e[1] if e[0] == "prim" else e[0]
-        digits = {"date_of_integer": 8, "integer_of_date": 0, "integer_of_day": 0, "floor": 0, "intpart": 0, "ord_": 0}.get(name)
+        digits = {"date_of_integer": 8, "integer_of_date": 0, "integer_of_day": 0, "floor": 0, "intpart": 0, "ord_": 0}.get(name, 7 if is_day(e) else None)
         if digits is None and not (name in ("fmod", "frem", "add") and self.whole_number(e)):
             raise Unsupported("DISPLAY of a numeric function", ln)
         kind = ("num", digits, 0, False, "disp") if digits else ("num", 9, 0, True, "sepL")
@@ -166,7 +168,7 @@ class ConsoleParser(ParserState):
                 return
             if u in ("COMMAND-LINE", "ENVIRONMENT", "ARGUMENT-NUMBER"):
                 if u == "ENVIRONMENT":
-                    out += self.accept_environment((self.as_bytes(self.value(), ln),), r, ln)
+                    out += self.accept_environment((self.text_given(ln),), r, ln)
                     return
                 if u == "COMMAND-LINE":
                     e = ("text", ("prim", "command_line", ()))
@@ -246,23 +248,6 @@ class ConsoleParser(ParserState):
         else:
             return False
         return True
-
-    def named_variable(self, out: list[tuple], name: tuple, ln: int) -> None:
-        """DISPLAY name UPON ENVIRONMENT-NAME, then ACCEPT x FROM ENVIRONMENT-VALUE. GnuCOBOL keeps the name for the statements
-        that follow and for the other programs, so it is refused when these two do not follow each other. A period may be
-        between them if DISPLAY begins its sentence: it then ends no IF."""
-        self.opt("END-DISPLAY")
-        start = next(i for i in range(self.i - 1, 0, -1) if self.t[i].text == "DISPLAY")
-        if self.at(".") and self.t[start - 1].kind == "dot" and self.up(1) == "ACCEPT":
-            self.next()
-        accept = self.t[self.i]
-        if not self.opt("ACCEPT"):
-            raise Unsupported("name of an environment variable", ln)
-        r = self.ref()
-        if not self.opt("FROM") or self.mnem.get(self.up(), self.up()) != "ENVIRONMENT-VALUE":
-            raise Unsupported("name of an environment variable", ln)
-        self.next()
-        out += [marked(s, accept) for s in self.accept_environment((name,), r, ln)]
 
     def no_exception(self, ln: int) -> None:
         if self.at("ON", "EXCEPTION") or self.at("NOT") and self.up(1) in ("ON", "EXCEPTION"):

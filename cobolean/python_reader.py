@@ -14,7 +14,7 @@ from cobolean.python_syntax import NAME, Bad, alone, need, parsed, several
 FIG = {"SPACES": " ", "ZEROS": "0", "HIGH_VALUES": "\xff", "EBCDIC_HIGH_VALUES": "\x9f", "LOW_VALUES": "\0", "QUOTES": '"'}
 LOADS = {"text", "show", "zoned", "digits", "filled", "calculated", "ref"}
 STORES = {"raw": "raw", "rounded": "round", "checked": "check", "checked_rounded": "checkround"}
-USAGES = set("disp lead sepT sepL comp3 comp comp5 index zdisp zlead zcomp3 zcomp zcomp5".split())
+USAGES = set("disp lead sepT sepL comp3 comp comp5 index compx zdisp zlead zcomp3 zcomp zcomp5".split())
 CMP = {ast.Eq: "eq", ast.NotEq: "ne", ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge"}
 BIN = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul"}
 #: functions of cobolrt whose call is a statement (the others are expressions)
@@ -23,7 +23,7 @@ EFFECTS = set(
 display_no_advancing accept accept_raw initialize string_into unstring inspect_tally inspect_replace inspect_convert open_input
 open_output open_extend close read read_at_end write open_io read_key read_previous start rewrite delete write_or write_after
 write_before display_error accept_argument bind accept_omitted inspect_replace_part inspect_convert_part sort_table sleep
-run_command system_routine has_environment draw argument_position call_external reset sort_begin sort_end sort_using sort_file
+run_command system_routine has_environment set_environment draw argument_position call_external reset sort_begin sort_end sort_using sort_file
 sort_ordered sort_giving release return_""".split()
 )
 
@@ -237,6 +237,9 @@ class Reader:
     def kind(self, e: ast.Call) -> str:
         need(isinstance(e, ast.Call) and isinstance(e.func, ast.Name), e)
         f = e.func.id  # ty: ignore[missing-attribute]
+        if f == "Float":
+            _, k = self.call(e, f, (0, 0), {"long"})
+            return f"(.float {b(const(k['long'], bool))})"
         if f == "Num":
             a, k = self.call(e, f, (1, 2), {"signed", "usage"})
             usage = const(k["usage"], str) if "usage" in k else "disp"

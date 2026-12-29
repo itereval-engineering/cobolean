@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from cobolean.parser.addresses import AddressParser
-from cobolean.parser.model import FIG
+from cobolean.parser.model import FIG, NATIVE
 from cobolean.parser.raw_numbers import short
 from cobolean.parser.trees import lit_as_value, loads
 from cobolean.source import Unsupported
@@ -13,6 +13,9 @@ class SetParser(AddressParser):
     """SET of indexes, counters, condition names and addresses."""
 
     def s_set(self, out: list[tuple], ln: int) -> None:
+        if self.at("ENVIRONMENT") and not self.ibm:
+            self.set_environment(out, ln)
+            return
         if self.at("ADDRESS", "ENVIRONMENT"):
             raise self.bad("SET " + self.up())
         if self.token().text in self.p.conds:
@@ -62,7 +65,7 @@ class SetParser(AddressParser):
         e = self.expr()
         self.apart([x for x in map(self.load, rs) if x != e], loads(e), self.line)
         for r in rs:
-            wraps = r[0].kind[4] == "comp5" and not r[0].kind[3] and not (op == "add" and e[0] == "num" and e[1] >= 0)
+            wraps = r[0].kind[4] in NATIVE and not r[0].kind[3] and not (op == "add" and e[0] == "num" and e[1] >= 0)
             if op and wraps and not self.ibm:
                 raise self.bad("SET DOWN of an unsigned COMP-5 field")  # below zero, GnuCOBOL does not truncate it
             out.append(("assign", "move", r[0].name, tuple(r[1]), self.added(op, r, e) if op else e))

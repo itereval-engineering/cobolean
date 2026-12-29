@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 
-from cobolean.parser.model import FIG, ZONED, Item, has_marks, ksize
+from cobolean.lexer import only_moved
+from cobolean.parser.floats import with_exponent
+from cobolean.parser.model import FIG, FLOATS, ZONED, Item, has_marks, ksize
 from cobolean.parser.sign_over import refusal
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import numlit, shifted
@@ -30,6 +32,10 @@ class ValueParser(ParserState):
         signed = len(toks) == 2 and toks[0].text in "+-" and toks[1].kind == "num"
         new = toks if literal or signed else [Tok(str(calculated(toks, line)), line, "num")]
         self.next()
+        if any(map(with_exponent, toks)):  # GnuCOBOL takes 1.0E3 for 10 outside MOVE and VALUE
+            for k, x in enumerate(self.t[self.i :], self.i):
+                if new is not toks or x.kind == "pic" and f"({name})" in x.text or x.text == name and x.kind == "word" and not only_moved(self.t[:k]):
+                    raise Unsupported("COMP-1/COMP-2", x.line, "constant like 1.0E3 outside MOVE and VALUE")
         self.t[self.i :] = [y for x in self.t[self.i :] for y in put_constant(x, name, new)]
 
     def init_value(self, it: Item, ln: int) -> tuple | None:
@@ -89,7 +95,7 @@ class ValueParser(ParserState):
             raise Unsupported("VALUE text on numeric", ln)
         if not self.ibm and v[1] < 0 and not signed:
             raise Unsupported("VALUE does not fit", ln)
-        if not self.ibm and usage in ("comp5", "index"):
+        if not self.ibm and usage in ("comp5", "compx", "index"):
             bits = 8 * ksize(it.kind) - signed
             if v[2] == scale and -(2**bits) <= v[1] < 2**bits:
                 return v  # a binary field without truncation
@@ -97,6 +103,8 @@ class ValueParser(ParserState):
             whole = shifted(v[1], v[2], scale)
             n = (abs(whole) % 10**digits) * (-1 if whole < 0 else 1)
             return ("num", n, scale) if n != whole or v[2] > scale else v
+        if usage in FLOATS and len(str(abs(v[1]))) <= 18:
+            return v
         if v[2] > scale or (v[1] < 0 and not signed) or abs(v[1]) >= 10 ** (digits - scale + v[2]):
             raise Unsupported("VALUE does not fit", ln)
         return v

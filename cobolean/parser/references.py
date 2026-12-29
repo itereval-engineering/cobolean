@@ -43,6 +43,8 @@ class ReferenceParser(ParserState):
             self.rc()
         if t is not None and t.text == "SORT-RETURN" and t.kind == "word":
             self.sort_return()
+        if t is not None and t.text == "TALLY" and t.kind == "word":
+            self.tally(t.line)
         return t is not None and t.kind == "word" and t.text in self.p.by
 
     def ref(self) -> tuple:
@@ -54,7 +56,9 @@ class ReferenceParser(ParserState):
             self.rc()
         if t.text == "SORT-RETURN":
             self.sort_return()
-        if t.text in ("TALLY", "SORT-RETURN", "NUMBER-OF-CALL-PARAMETERS", "WHEN-COMPILED", "CRT-STATUS", "COB-CRT-STATUS") and t.text not in self.p.by:
+        if t.text == "TALLY":
+            self.tally(t.line)
+        if t.text in ("SORT-RETURN", "NUMBER-OF-CALL-PARAMETERS", "WHEN-COMPILED", "CRT-STATUS", "COB-CRT-STATUS") and t.text not in self.p.by:
             raise Unsupported("special register " + t.text, t.line)
         if t.text not in self.p.by and t.text not in self.p.conds and t.text in ("ADDRESS", "LENGTH"):
             raise Unsupported(t.text + " OF", t.line)
@@ -220,10 +224,7 @@ class ReferenceParser(ParserState):
                     raise Unsupported("LENGTH OF a number", t.line)
                 return ("prim", "length", (e,))
             it, subs, rm = self.ref_nosub()  # ty: ignore[not-iterable]
-            size = self.present_size(it, t.line)
-            if self.ibm and size[0] != "num":
-                raise Unsupported("LENGTH OF a group OCCURS DEPENDING ON (IBM)", t.line)
-            return size
+            return self.present_size(it, t.line)
         r = self.ref()
         if not self.is_num(r):
             if r[2] is not None or r[0].kind[0] in ("text", "textj", "group"):

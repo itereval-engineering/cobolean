@@ -1,4 +1,4 @@
-"""Unsigned DISPLAY numbers whose bytes may not be digits, such as spaces: GnuCOBOL goes on with them, and the number that it reads
+"""DISPLAY numbers whose bytes may not be digits, such as spaces: GnuCOBOL goes on with them, and the number that it reads
 depends on the statement (lean/Cobol/Raw.lean). The tree says so where the operation alone does not tell."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ def raw_field(e: tuple, items: Mapping[str, Item]) -> Item | None:
     if it is None or it.kind[0] != "num":
         return None
     _, digits, scale, signed, usage = it.kind
-    return it if usage == "disp" and not signed and scale <= digits <= LONGEST else None
+    return it if usage == "disp" and scale <= digits <= LONGEST else None
 
 
 def read_as(mode: str, e: tuple, items: Mapping[str, Item], longest: int = LONGEST, whole: bool = False) -> tuple:

@@ -102,6 +102,8 @@ class Leaving:
         keys = self.sort_keys(c)
         if table is not None and not keys and len(ways) == 1:  # the elements themselves
             keys = [(ways[0], table)]
+        elif table is not None and not ways and not self.names.ibm:
+            keys = self.own_key(table)
         by = {name: given for name, given in theirs.runs}
         given = by.get("sort_file", ())[1:] or by.get("sort_table", ())[2:]
         found = list(zip([x[1] for x in given[::2]], given[1::2], strict=True))
@@ -110,6 +112,15 @@ class Leaving:
         if table is not None:
             return "" if "sort_table" in by and by["sort_table"][0][1] == table[1] else "the table"
         return self.sorted_files(c.c, theirs, by)
+
+    def own_key(self, table: tuple) -> list[tuple[str, tuple]]:
+        """SORT of a table without KEY: GnuCOBOL takes the first key of OCCURS only."""
+        f = next(x for x in self.names.data.fields if x.place == table[1])
+        for order, name in f.keys[:1]:
+            found = [x for x in self.names.data.named(name, []) if x is f or f in x.above()]
+            if len(found) == 1:
+                return [("asc" if order == "ASCENDING" else "desc", ("field", found[0].place, (), None))]
+        return []
 
     @staticmethod
     def sort_keys(c: Conditions) -> list[tuple[str, tuple]]:

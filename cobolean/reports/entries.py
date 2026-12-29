@@ -90,6 +90,7 @@ class Entries:
             self.report_clauses(r)
             while self.i < len(self.toks) and not self.at("RD"):
                 r.groups.append(self.group(r))
+            r.start_of_the_body()
             found.append(r)
         return found
 
@@ -107,8 +108,6 @@ class Entries:
             else:
                 raise self.bad()
         self.end()
-        if not r.limit or not r.first:
-            raise refused("no PAGE LIMIT, or no FIRST DETAIL", r.line)
 
     def page(self, r: Report) -> None:
         """PAGE LIMIT, HEADING, FIRST DETAIL, LAST DETAIL and FOOTING."""
@@ -138,7 +137,7 @@ class Entries:
                 break
         r.heading = heading
         r.last = r.last or footing or r.limit
-        if not 1 <= heading <= r.first <= r.last <= (footing or r.last) <= r.limit:
+        if not 1 <= heading <= (r.first or heading) <= r.last <= (footing or r.last) <= r.limit:
             raise refused("numbers of the PAGE clause", r.line)
 
     # -- the groups ------------------------------------------------------------------------
@@ -235,6 +234,7 @@ class Entries:
         if line and (own or below and level != below):  # GnuCOBOL forgets these lines
             raise refused("LINE under an entry that has one", source)
         if line:
+            line.joined = bool(item.column)
             g.lines.append(line)
         elif not item.column or below and level <= below:
             raise refused("item without COLUMN, or not under its line", source)

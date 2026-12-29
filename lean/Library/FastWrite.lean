@@ -231,7 +231,7 @@ theorem quantized (g : Bool) (c : Nat) (s : Int) (sc : Nat) (m : Store) :
 /-- The conditions for `_kept` to keep the number as it is. -/
 theorem kept_ok (f : Nat) {d : Nat} (sc : Nat) {sg : Bool} {u : Usage} {m : Store} (hm : m ≠ .raw) {n w : Int} {s : Nat}
     (ha : aligned m n s sc = w) (hf : fits d sg u (Kind.num d sc sg u).size w = true)
-    (hn : n < 0 → w.natAbs % 10 ^ d ≠ 0) (hc : u = .comp → w.natAbs < 2 ^ 64) :
+    (hn : n < 0 → w.natAbs % 10 ^ d ≠ 0) (hc : u = .comp ∨ u = .compx → w.natAbs < 2 ^ 64) :
     py_kept f (format d sc sg u) n s (modeName m) = .ok w := by
   rw [kept_eq f d sc sg u hm, checks_eq f d sc sg u hm, ha]
   rw [ite_eq_right (by simp [hf]), ite_eq_right (fun h => hn h.1 h.2.2.2.1), ite_eq_right (fun h => absurd h.2.2 (by have := hc h.1; omega))]
@@ -248,7 +248,7 @@ theorem setMemory_eq {m : Memory} {off z : Nat} {b : Bytes} (h : off + z ≤ m.m
 /-- The general way when `_kept` keeps the number `w`: the bytes of the model, in which the general way reads `w` again. -/
 theorem one_store (f : Nat) {d : Nat} (sc : Nat) {sg : Bool} {u : Usage} (hv : Valid d u) {m : Store} (hm : m ≠ .raw) {v : Value} {n w : Int} {s : Nat}
     (hp : parts v = .ok (n, (s : Int))) (ha : aligned m n s sc = w) (hf : fits d sg u (Kind.num d sc sg u).size w = true)
-    (hn : n < 0 → w.natAbs % 10 ^ d ≠ 0) (hc : u = .comp → w.natAbs < 2 ^ 64) (hs : sg = false → 0 ≤ w)
+    (hn : n < 0 → w.natAbs % 10 ^ d ≠ 0) (hc : u = .comp ∨ u = .compx → w.natAbs < 2 ^ 64) (hs : sg = false → 0 ≤ w)
     {off : Nat} {x : Memory} (ho : off + (Kind.num d sc sg u).size ≤ x.mem.length) :
     let b := putNum d sg u (Kind.num d sc sg u).size w
     slowWrite f (format d sc sg u) (modeName m) v off x = (.ok (), { x with mem := splice x.mem off b }) ∧
@@ -299,7 +299,7 @@ theorem keep_eq {z off : Nat} {b : Bytes} {v : Value} {x : Memory} (ho : off + z
 /-- When a fast way keeps the bytes and the value of `one_store`, it ends as the general one. -/
 theorem alike_keep (f : Nat) {d : Nat} (sc : Nat) {sg : Bool} {u : Usage} (hv : Valid d u) {m : Store} (hm : m ≠ .raw) {v : Value} {n w : Int} {s : Nat}
     (hp : parts v = .ok (n, (s : Int))) (ha : aligned m n s sc = w) (hf : fits d sg u (Kind.num d sc sg u).size w = true)
-    (hn : n < 0 → w.natAbs % 10 ^ d ≠ 0) (hc : u = .comp → w.natAbs < 2 ^ 64) (hs : sg = false → 0 ≤ w)
+    (hn : n < 0 → w.natAbs % 10 ^ d ≠ 0) (hc : u = .comp ∨ u = .compx → w.natAbs < 2 ^ 64) (hs : sg = false → 0 ≤ w)
     {off : Nat} {x : Memory} (ho : off + (Kind.num d sc sg u).size ≤ x.mem.length) :
     Alike f (format d sc sg u) (Kind.num d sc sg u).size
       (keep (Kind.num d sc sg u).size (putNum d sg u (Kind.num d sc sg u).size w) (valueAt sc w) off x)
@@ -312,7 +312,7 @@ theorem aligned_whole (m : Store) (n : Int) : aligned m n 0 0 = n := by
   unfold aligned; simp [Numbers.round, shift]
 
 /-- **The numbers stored through `_binary_writer`** leave the bytes that `_put` leaves, or stop as it does. -/
-theorem binary_writer_same (f : Nat) {d : Nat} {sg : Bool} {u : Usage} (hu : u = .comp ∨ u = .comp5 ∨ u = .index) (hv : Valid d u)
+theorem binary_writer_same (f : Nat) {d : Nat} {sg : Bool} {u : Usage} (hu : u = .comp ∨ u = .comp5 ∨ u = .compx ∨ u = .index) (hv : Valid d u)
     {m : Store} (hm : m ≠ .raw) :
     let k := format d 0 sg u
     let z := (Kind.num d 0 sg u).size
@@ -320,9 +320,9 @@ theorem binary_writer_same (f : Nat) {d : Nat} {sg : Bool} {u : Usage} (hu : u =
       off + z ≤ x.mem.length → Good f k z x.last → Alike f k z (store v off x) (slowWrite f k (modeName m) v off x) := by
   intro k z
   have hz : 0 < z := bytes_pos d 0 sg u hv.1
-  have hd : d ≤ 18 := hv.2 (by rcases hu with rfl | rfl | rfl <;> rfl)
+  have hd : d ≤ 18 := hv.2 (by rcases hu with rfl | rfl | rfl | rfl <;> rfl)
   have key : ∀ (order : String) (room : Int),
-      (∀ n : Int, 0 ≤ n → n < room → toBytes n z order false = .ok (putNum d sg u z n) ∧ fits d sg u z n = true ∧ (u = .comp → n.natAbs < 2 ^ 64)) →
+      (∀ n : Int, 0 ≤ n → n < room → toBytes n z order false = .ok (putNum d sg u z n) ∧ fits d sg u z n = true ∧ (u = .comp ∨ u = .compx → n.natAbs < 2 ^ 64)) →
       ∀ (v : Value) (off : Nat) (x : Memory), off + z ≤ x.mem.length → Good f k z x.last →
       Alike f k z ((do
         let t ← lift (if isInt v = true then (do let t ← asInt v; pure (decide (0 ≤ t) && decide (t < room))) else pure false : R Bool)
@@ -359,19 +359,20 @@ theorem binary_writer_same (f : Nat) {d : Nat} {sg : Bool} {u : Usage} (hu : u =
       toBytes n z "little" false = .ok (leBytes z (n % (256 ^ z : Nat)).toNat) := fun n a b =>
     toBytes_eq hz (sg := false) ⟨a, by rw [c2, h2]; simpa using b⟩
   have c3 : ((256 : Int) ^ z) = ((256 ^ z : Nat) : Int) := by simp
-  have native_room : (u = .comp5 ∨ u = .index) → ∀ n : Int, 0 ≤ n → n < ((2 ^ (8 * z - (if sg then 1 else 0)) : Nat) : Int) →
-      toBytes n z "little" false = .ok (putNum d sg u z n) ∧ fits d sg u z n = true ∧ (u = .comp → n.natAbs < 2 ^ 64) := by
+  have native_room : (u = .comp5 ∨ u = .compx ∨ u = .index) → ∀ n : Int, 0 ≤ n → n < ((2 ^ (8 * z - (if sg then 1 else 0)) : Nat) : Int) →
+      toBytes n z (if u = .compx then "big" else "little") false = .ok (putNum d sg u z n) ∧ fits d sg u z n = true ∧ (u = .comp ∨ u = .compx → n.natAbs < 2 ^ 64) := by
     intro hu n a b
     have l : (2 : Nat) ^ (8 * z - (if sg then 1 else 0)) ≤ 256 ^ z := by rw [← h2]; exact Nat.pow_le_pow_right (by decide) (by omega)
     have e : (if sg = true then n else (n.natAbs : Int)) = n := by cases sg <;> simp <;> omega
-    refine ⟨?_, ?_, by intro h; subst h; simp at hu⟩
-    · rw [(small n a (by rw [c3]; omega)).2]
-      rcases hu with rfl | rfl <;> simp only [putNum, e]
-    · rcases hu with rfl | rfl <;> simp only [fits, decide_eq_true_eq, Nat.mul_comm z 8] <;> omega
+    have w : (2 : Nat) ^ (8 * z - (if sg then 1 else 0)) ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) (by have : z ≤ 8 := size_le d sg (by rcases hu with rfl | rfl | rfl <;> rfl); omega)
+    refine ⟨?_, ?_, fun _ => by omega⟩
+    · have ⟨big, little⟩ := small n a (by rw [c3]; omega)
+      rcases hu with rfl | rfl | rfl <;> simp only [reduceCtorEq, ↓reduceIte, big, little, putNum, e]
+    · rcases hu with rfl | rfl | rfl <;> simp only [fits, decide_eq_true_eq, Nat.mul_comm z 8] <;> omega
   unfold py_binary_writer
   simp only [show k.digits = (d : Int) from rfl, show k.usage = usageName u from rfl, show k.signed = sg from rfl, show k.size = (z : Int) from rfl]
-  rcases hu with rfl | rfl | rfl
-  all_goals simp only [usageName, String.reduceEq, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte, pow_nat]
+  rcases hu with rfl | rfl | rfl | rfl
+  all_goals simp only [usageName, String.reduceEq, String.reduceBEq, Bool.or_false, Bool.or_true, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte, pow_nat]
   · refine ⟨_, rfl, fun store e => ?_⟩
     injection e with e
     subst e
@@ -392,7 +393,8 @@ theorem binary_writer_same (f : Nat) {d : Nat} {sg : Bool} {u : Usage} (hu : u =
     injection e with e
     subst e
   · exact key "little" _ (native_room (.inl rfl))
-  · exact key "little" _ (native_room (.inr rfl))
+  · exact key "big" _ (native_room (.inr (.inl rfl)))
+  · exact key "little" _ (native_room (.inr (.inr rfl)))
 
 /-! ## Characters and packed digits -/
 
@@ -447,7 +449,7 @@ theorem tail_alike (f : Nat) {d : Nat} (sc : Nat) {sg : Bool} {u : Usage} (hv : 
     · intro hn
       have : g = true := by cases g; exact absurd (hg rfl) (by omega); rfl
       rw [ab, Nat.mod_eq_of_lt lt]; exact (h.2 this).2
-    · rintro rfl; simp at hu
+    · rintro (rfl | rfl) <;> simp at hu
     · intro hh
       cases g
       · simp
@@ -669,7 +671,7 @@ theorem writer_same (f : Nat) {d : Nat} (sc : Nat) (sg : Bool) {u : Usage} (hv :
   all_goals simp only [usageName, String.reduceEq, String.reduceBEq, decide_true, decide_false, Bool.or_false, Bool.or_true, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.true_and, Bool.true_or, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
   case lead | sepT | sepL | zlead | zcomp3 | zcomp | zcomp5 => exact ⟨_, rfl, fun _ h => nomatch h⟩
-  case comp | comp5 | index =>
+  case comp | comp5 | compx | index =>
     by_cases h0 : sc = 0
     · subst h0
       have ⟨g, a, b⟩ := binary_writer_same f (sg := sg) (by simp) hv hm

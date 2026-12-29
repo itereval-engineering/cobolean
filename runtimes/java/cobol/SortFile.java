@@ -48,30 +48,34 @@ final class SortFile {
 
     /** The keys of every record are read first, so invalid digits always stop the program. */
     private static void sort(Storage st, List<byte[]> recs, int base, Sorts.SortKey... keys) {
-        record Row(byte[] data, Object[] keys) { }
+        record Row(byte[] data, Dec[] numbers) { }
         boolean ebcdic = FileHost.ibm(st);
         List<Row> rows = new ArrayList<>(recs.size());
         for (byte[] r : recs) {
-            Object[] v = new Object[keys.length];
-            for (int k = 0; k < v.length; k++) {
-                Ref f = keys[k].field();
-                int o = f.off() - base;
-                if (f.item() instanceof Num n) v[k] = FileHost.number(n, r, o);
-                else {
-                    byte[] b = Arrays.copyOfRange(r, o, o + f.item().size);
-                    v[k] = ebcdic ? FileHost.toEbcdic(b) : b;
-                }
-            }
+            Dec[] v = new Dec[keys.length];
+            for (int k = 0; k < v.length; k++)
+                if (keys[k].field().item() instanceof Num n) v[k] = FileHost.number(n, r, keys[k].field().off() - base);
             rows.add(new Row(r, v));
         }
         rows.sort((a, b) -> {
             for (int k = 0; k < keys.length; k++) {
-                int c = a.keys[k] instanceof Dec x ? x.compareTo((Dec) b.keys[k]) : Arrays.compareUnsigned((byte[]) a.keys[k], (byte[]) b.keys[k]);
+                int c;
+                if (a.numbers[k] != null) c = a.numbers[k].compareTo(b.numbers[k]);
+                else {
+                    int from = keys[k].field().off() - base, to = from + keys[k].field().size();
+                    c = !ebcdic && to <= a.data.length && to <= b.data.length ? Arrays.compareUnsigned(a.data, from, to, b.data, from, to)
+                        : Arrays.compareUnsigned(text(a.data, from, to, ebcdic), text(b.data, from, to, ebcdic));
+                }
                 if (c != 0) return keys[k].descending() ? -c : c;
             }
             return 0;
         });
         for (int i = 0; i < rows.size(); i++) recs.set(i, rows.get(i).data);
+    }
+
+    private static byte[] text(byte[] data, int from, int to, boolean ebcdic) {
+        byte[] b = Arrays.copyOfRange(data, from, to);
+        return ebcdic ? FileHost.toEbcdic(b) : b;
     }
 
     /** SORT of a table of n elements; `first`: its first element. */

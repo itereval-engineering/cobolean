@@ -257,7 +257,7 @@ macro "packed_case " x:term : tactic => `(tactic| (
     · exact True.intro
   · exact True.intro))
 
-/-- **What `_get_num` reads is what the model reads**, in each of the thirteen formats and for all bytes, valid or not. -/
+/-- **What `_get_num` reads is what the model reads**, in each of the fourteen formats and for all bytes, valid or not. -/
 theorem get_num_same (f : Nat) {d : Nat} (sc : Nat) (sg : Bool) {u : Usage} (hv : Valid d u) (b : Bytes) (hb : b.length = (Kind.num d sc sg u).size) :
     SameInt (py_get_num f (format d sc sg u) b) (getNum d sg u (Kind.num d sc sg u).size b) := by
   have hz := bytes_pos d sc sg u hv.1
@@ -273,6 +273,7 @@ theorem get_num_same (f : Nat) {d : Nat} (sc : Nat) (sg : Bool) {u : Usage} (hv 
   all_goals simp only [usageName, String.reduceEq, String.reduceBEq, decide_true, decide_false, Bool.or_false, Bool.or_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, pow_nat]
   all_goals simp only [bind, Except.bind, pure, Except.pure, ite_ok, absolute_eq, translate_to, throw, throwThe, MonadExceptOf.throw]
   case comp => rw [fromBytes_eq b (by omega) sg _ _ (.inl ⟨rfl, rfl⟩)]; exact rfl
+  case compx => rw [fromBytes_eq b (by omega) sg _ _ (.inl ⟨rfl, rfl⟩)]; exact rfl
   case comp5 => rw [fromBytes_eq b (by omega) sg _ _ (.inr ⟨rfl, rfl⟩)]; exact rfl
   case index => rw [fromBytes_eq b (by omega) sg _ _ (.inr ⟨rfl, rfl⟩)]; exact rfl
   case zcomp5 =>

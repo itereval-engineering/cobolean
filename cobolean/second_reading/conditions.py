@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from cobolean.second_reading.nearness import between, related
 from cobolean.second_reading.operands import Names, Operands
 from cobolean.second_reading.records import FIGURATIVE
 from cobolean.second_reading.words import CannotRead, Cursor, Word
@@ -110,7 +111,7 @@ class Conditions(Operands):
             found = self.alternatives()
             self.c.expect(")")
             return found
-        return ("relation", op, a, self.expression())
+        return related(self.names, op, a, self.expression())
 
     def after(self, a: tuple) -> tuple:
         """A class or a sign condition; else `a` is the object of the relation before."""
@@ -119,13 +120,14 @@ class Conditions(Operands):
         k += said
         negative = c.see(k) == "NOT"
         k += negative
+        k += negative and not self.names.ibm and c.see(k) == "IS"
         u = c.see(k)
         if u in CLASSES or u in self.classes:
             found: tuple = ("class", u, a)
         elif u in SIGNS and (u not in FIGURATIVE or said or negative):
-            found = ("relation", SIGNS[u], a, ("number", 0))
+            found = related(self.names, SIGNS[u], a, ("number", Fraction(0)))
         elif self.subject is not None and not said:
-            return ("relation", self.operator, self.subject, a)
+            return related(self.names, self.operator, self.subject, a)
         else:
             raise CannotRead(c.line, "an operand without a relation")
         c.i += k + 1
@@ -155,8 +157,8 @@ class Conditions(Operands):
     def within(self, a: tuple, low: list[Word], high: list[Word]) -> tuple:
         x = literal(low, self.names)
         if not high:
-            return ("relation", "eq", a, x)
-        return ("and", [("relation", "ge", a, x), ("relation", "le", a, literal(high, self.names))])
+            return related(self.names, "eq", a, x)
+        return ("and", [related(self.names, "ge", a, x), related(self.names, "le", a, literal(high, self.names))])
 
 
 def condition_name(names: Names, name: str, around: list[str], line: int) -> tuple:
@@ -237,9 +239,9 @@ def selected(subject: list[Word], chosen: list[Word], names: Names, classes: set
         return c.after(a)
     c.c.i += k
     low = c.expression()
-    found: tuple = ("relation", "eq", a, low)
+    found: tuple = related(names, "eq", a, low)
     if c.c.skip("THRU", "THROUGH"):
-        found = ("and", [("relation", "ge", a, low), ("relation", "le", a, c.expression())])
+        found = between(names, a, low, c.expression())
     if not c.c.done:
         raise CannotRead(chosen[0].line, "an object of WHEN")
     return ("not", found) if k else found

@@ -5,6 +5,9 @@ from __future__ import annotations
 from cobolean.cics_options import RESP
 from cobolean.source import Tok, Unsupported
 
+#: after these, a DFHVALUE is the subject of a new relation
+_RELATIONS = {"=", ">", "<", ">=", "<=", "<>", "IS", "NOT", "EQUAL", "EQUALS", "GREATER", "LESS"}
+
 
 def resp_values(toks: list[Tok]) -> list[Tok]:
     """DFHRESP(NOTFND) is the number 13."""
@@ -41,6 +44,8 @@ def _other_side(toks: list[Tok], i: int) -> Tok | None:
         return toks[i + 5] if toks[i + 6].kind == "dot" or toks[i + 6].text in ("EXEC", "END-IF", "ELSE") else None
     if toks[i - 1].text == "WHEN":
         return _evaluated(toks, i)
+    if toks[i - 1].text in ("OR", "AND") and toks[i - 2].text.startswith("DFHVALUE-") and toks[i + 4].text not in _RELATIONS:
+        return _other_side(toks, i - 2)  # the subject and the operator of the relation before
     if toks[i - 1].text != "=":
         return None
     at = i - 3 if toks[i - 2].text == "NOT" else i - 2

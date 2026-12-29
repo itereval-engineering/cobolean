@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 
 from cobolean.ibm_floating import Floating, is_floating
-from cobolean.parser.model import ZONED, Item
+from cobolean.parser.floats import check_binary_move, text_moved
+from cobolean.parser.model import FLOATS, ZONED, Item
 from cobolean.parser.raw_numbers import digits_only
 from cobolean.parser.scaled import digits_or_stop, same_digits
 from cobolean.parser.state import ParserState
@@ -203,6 +204,8 @@ class MoveParser(ParserState):
 
     def move_a_number(self, v: tuple, it: Item, subs: tuple, ln: int) -> tuple:
         """MOVE of a numeric field to a number or to an edited number."""
+        if it.kind[-1] in FLOATS and v[1][0].kind == it.kind:  # the bytes, as they are
+            return ("assign", "raw", it.name, subs, ("load", "text", v[1][0].name, tuple(v[1][1])))
         k = it.kind[0]
         kind = v[1][0].kind
         if same_digits(v[1][0], it, ln) and not self.ibm and k == "num" and kind[4] in ("disp", "lead", "sepT", "sepL") and (it.parent or v[1][0].parent):
@@ -243,9 +246,7 @@ class MoveParser(ParserState):
                 return ("assign", "raw", it.name, subs, v)
             raise Unsupported("MOVE figurative to numeric", ln)
         if v[0] == "str":
-            if re.fullmatch(r"\d+", v[1]) and k == "num":
-                return ("assign", "move", it.name, subs, ("num", int(v[1]), 0))
-            if re.fullmatch(r"\d{1,18}", v[1]):
+            if re.fullmatch(r"\d+" if k == "num" else r"\d{1,18}", v[1]):
                 return ("assign", "move", it.name, subs, ("num", int(v[1]), 0))
             if k == "num":
                 self.check_literal(v[1], it, ln)
@@ -255,6 +256,7 @@ class MoveParser(ParserState):
             elif self.ibm or it.kind[6] or not re.fullmatch(r" *\d{1,18}\.\d{1,9}", v[1]):
                 raise Unsupported("MOVE text literal to numeric", ln)
         if v[0] == "num":
+            check_binary_move(v, it, ln)
             return ("assign", "move", it.name, subs, ("num", v[1], v[2]))
         if v[0] == "expr":
             if self.ibm and is_floating(v[1], self.by_name()):
@@ -266,5 +268,6 @@ class MoveParser(ParserState):
             return ("assign", "move", it.name, subs, self.unedited(v[1]))
         decimals = it.kind[4] if k == "edited" else it.kind[2]
         whole = max(it.kind[1] - it.kind[2] + it.tens, 0) if k == "num" and it.kind[4] in ZONED else 38 - decimals  # none in P(2)9(3)
+        whole, decimals = text_moved(v, ln) if it.kind[-1] in FLOATS else (whole, decimals)
         read = ("prim", "text_to_num", (self.as_text(v, ln), ("num", whole, 0), ("num", decimals, 0)))
         return digits_or_stop(it, ("assign", "move", it.name, subs, read))

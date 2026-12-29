@@ -48,7 +48,7 @@ class Stores(Conditions):
     def move(self) -> list[Store]:
         if self.c.skip(*CORRESPONDING):
             return [Store(b, a) for a, b in self.pairs()[0]]
-        a = self.operand()
+        a = self.operand(moved=True)
         self.c.expect("TO")
         return [Store(b, self.characters(a, b)) for b, _ in self.targets()]
 

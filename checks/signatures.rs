@@ -91,6 +91,7 @@ pub fn settled(a0: impl Into<Dec>, a1: impl Into<Dec>, a2: impl Into<Dec>) -> R<
 pub fn certain(a0: impl Into<Dec>, a1: impl Into<Dec>) -> R<Dec> { todo!() }
 pub fn positive_root(a0: impl Into<Dec>) -> R<Dec> { todo!() }
 pub fn within(a0: impl Into<Dec>, a1: impl Into<Dec>) -> R<Dec> { todo!() }
+pub fn real_function(a0: impl Into<Dec>, a1: impl Into<V>) -> R<Dec> { todo!() }
 pub fn round_to(a0: impl Into<Dec>, a1: impl Into<Dec>, a2: impl Into<V>) -> R<Dec> { todo!() }
 pub fn is_class(a0: impl Into<V>, a1: impl Into<V>) -> R<bool> { todo!() }
 pub fn edit_text(a0: impl Into<V>, a1: impl Into<V>) -> R<Text> { todo!() }

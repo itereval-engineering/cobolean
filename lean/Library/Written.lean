@@ -145,7 +145,7 @@ theorem picture_bytes {d sc : Nat} (hd : d ≤ 18) (sg : Bool) {u : Usage} (hu :
   rw [c2, c3]
   cases sg <;> cases decide (n < 0) <;> simp <;> omega
 
-/-- **The bytes that `_put_num` gives are those of the model**, in each of the thirteen formats and for every number. -/
+/-- **The bytes that `_put_num` gives are those of the model**, in each of the fourteen formats and for every number. -/
 theorem put_num_same (f : Nat) {d : Nat} (sc : Nat) (sg : Bool) {u : Usage} (hv : Valid d u) (n : Int) :
     py_put_num f (format d sc sg u) n = .ok (putNum d sg u (Kind.num d sc sg u).size n) := by
   have hz := bytes_pos d sc sg u hv.1
@@ -174,6 +174,7 @@ theorem put_num_same (f : Nat) {d : Nat} (sc : Nat) (sg : Bool) {u : Usage} (hv 
   all_goals simp only [low, nat, nz, putNum]
   all_goals generalize n.natAbs % 10 ^ d = m at *
   all_goals generalize hneg : (decide (n < 0) && sg && m != 0) = neg
+  case compx => rw [(toBytes_eq hz (sg := false) fit).1, Int.emod_emod_of_dvd _ (Int.dvd_refl _)]
   case comp5 => rw [(toBytes_eq hz (sg := false) fit).2, Int.emod_emod_of_dvd _ (Int.dvd_refl _)]
   case index => rw [(toBytes_eq hz (sg := false) fit).2, Int.emod_emod_of_dvd _ (Int.dvd_refl _)]
   case zcomp5 => rw [(toBytes_eq hz (sg := false) fit).1, Int.emod_emod_of_dvd _ (Int.dvd_refl _)]; simp only [translate_of, reversed]

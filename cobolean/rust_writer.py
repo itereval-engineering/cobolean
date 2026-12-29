@@ -38,6 +38,7 @@ USAGES = {
     "comp3": "Comp3",
     "comp": "Comp",
     "comp5": "Comp5",
+    "compx": "Compx",
     "index": "Index",
     "zdisp": "Zdisp",
     "zlead": "Zlead",
@@ -52,9 +53,9 @@ priv typeof unsized virtual yield try gen union""".split()
 )
 # Names of the library that a paragraph or a field must not hide.
 OURS = set(
-    """program main run times data file group num text text_right edited div argument_quotient power compare compare_ebcdic quotient cut
+    """program main run times data float double float_max float_min float_order file group num text text_right edited div argument_quotient power compare compare_ebcdic quotient cut
 ord_ebcdic char_ebcdic part overlay remainder upper lower reverse trim trim_left trim_right length ord_ fmax fmin floor intpart
-fabs fmod frem is_alpha is_upper is_lower concatenate char integer_of_date integer_of_day date_of_integer test_date drawn sqrt
+fabs fmod frem is_alpha is_upper is_lower concatenate char integer_of_date integer_of_day date_of_integer test_date drawn sqrt real_function
 as_picture as_picture_rounded round_to is_class edit_text within whole_within float_error settled certain positive_root
 para ws run_with parse_small outside""".split()
 )
@@ -234,9 +235,10 @@ class Gen:
 
     # ---- data
     def item(self, it: Item, ind: int) -> list[str]:
-        pad, k, v = "    " * ind, it.kind, it.value
-        o = ""
-        if k[0] == "num":
+        pad, k, v, o = "    " * ind, it.kind, it.value, ""
+        if k[-1] in ("float", "double"):
+            mk = f'{k[-1]}("{it.name}")'
+        elif k[0] == "num":
             mk = f'num("{it.name}", {k[1]}, {k[2]})'
             o = ".signed()" * bool(k[3]) + (f".usage(Usage::{USAGES[k[4]]})" if k[4] != "disp" else "")
         elif k[0] in ("text", "textj"):
@@ -251,10 +253,8 @@ class Gen:
             o += {"num": lambda: f'.number("{digits(v[1], v[2])}")', "str": lambda: f".chars({bstr(v[1])})", "fill": lambda: f".all({bstr(v[1])})"}[v[0]]()
         if mk:
             return [f"{pad}{mk}{o},"]
-        r = [f'{pad}group("{it.name}", &[']
-        for c in it.children:
-            r += self.item(c, ind + 1)
-        return r + [f"{pad}]){o},"]
+        inside = [x for c in it.children for x in self.item(c, ind + 1)]
+        return [f'{pad}group("{it.name}", &[', *inside, f"{pad}]){o},"]
 
     def file(self, f: dict[str, Any]) -> str:
         t = f'file("{f["name"]}", {bstr(f["assign"][1] if f["assign"] else "", text=True)[1:]}, "{f["rec"].name}")'

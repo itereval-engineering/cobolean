@@ -12,6 +12,7 @@ from cobolean.second_reading.values import edition_differs, value_differs
 STORAGES = {
     "disp": "display", "zdisp": "display", "lead": "display", "zlead": "display", "sepT": "display", "sepL": "display",
     "comp": "binary", "zcomp": "binary", "comp3": "packed", "zcomp3": "packed", "comp5": "native", "zcomp5": "native", "index": "index",
+    "compx": "exact", "float": "float", "double": "double",
 }  # fmt: skip
 
 

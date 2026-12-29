@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from cobolean import python_writer
 from cobolean.loading import ReadOptions, load
 
 PROGRAM = """\
@@ -48,3 +49,37 @@ def test_the_number_of_a_line_is_not_an_option(tmp_path: Path, before: str) -> N
     # WHEN the program is read
     # THEN the number is left out
     assert refusals(tmp_path, options + PROGRAM.format(name="1")) == []
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        ("S = DFHVALUE(OPEN) OR DFHVALUE(CLOSED)", "S = DFHVALUE(OPEN) OR S = DFHVALUE(CLOSED)"),
+        ("S = DFHVALUE(OPEN) OR DFHVALUE(CLOSED) OR DFHVALUE(CLOSING)", "S = DFHVALUE(OPEN) OR S = DFHVALUE(CLOSED) OR S = DFHVALUE(CLOSING)"),
+        ("S NOT = DFHVALUE(OPEN) AND DFHVALUE(CLOSED)", "S NOT = DFHVALUE(OPEN) AND S NOT = DFHVALUE(CLOSED)"),
+    ],
+)
+def test_a_relation_without_its_subject_takes_the_one_before(tmp_path: Path, condition: str, expected: str) -> None:
+    """COBOL lets a condition leave out what it repeats, also before the numbers of CICS."""
+    texts = []
+    for name, x in (("short", condition), ("long", expected)):
+        # GIVEN a status compared with several values
+        source = tmp_path / name / "X.cbl"
+        source.parent.mkdir()
+        lines = x.replace(" OR ", "\n               OR ").replace(" AND ", "\n               AND ")
+        source.write_text(PROGRAM.replace("IF S = {name}", f"IF {lines}").format(name="1"), encoding="utf-8")
+        # WHEN it is translated
+        program, issues = load(source, ReadOptions(copybooks=[], ibm="EXTEND", quote="double"))
+        assert not issues and program is not None
+        texts.append(python_writer.generate(program, "X"))
+    # THEN it does the same as the condition written in full
+    assert texts[0].splitlines()[5:] == texts[1].splitlines()[5:]
+
+
+def test_a_value_of_cics_beside_another_type_stays_refused(tmp_path: Path) -> None:
+    """Only a fullword treats the literal of CICS and a field alike, whichever form the condition has."""
+    # GIVEN a text compared with two values
+    text = PROGRAM.replace("IF S = {name}", "IF D = DFHVALUE(OPEN) OR DFHVALUE(CLOSED)").format(name="1")
+    # WHEN the program is read
+    # THEN it is refused
+    assert any("DFHVALUE" in x for x in refusals(tmp_path, text))

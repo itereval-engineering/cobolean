@@ -15,6 +15,8 @@ from cobolean.source import Tok, Unsupported
 
 QUOTES = "\"'"
 SIGNS = ("**", ">=", "<=", "<>", "==", "(", ")", "=", "<", ">", "+", "-", "*", "/", ":", "&")
+#: of a literal in floating point
+EXPONENT = re.compile(r"[Ee]([+-]?\d+)")
 #: paragraphs of the IDENTIFICATION DIVISION that hold comments
 ENTRIES = {"AUTHOR", "INSTALLATION", "DATE-WRITTEN", "DATE-COMPILED", "DATE-MODIFIED", "SECURITY", "REMARKS"}
 AFTER_ENTRIES = {"ENVIRONMENT", "DATA", "PROCEDURE", "CONFIGURATION", "INPUT-OUTPUT", "PROGRAM-ID"}
@@ -176,9 +178,25 @@ class Characters:
         if text.isdigit() and self.rest()[:1] == self.point and after.isdigit():
             self.i += 1
             text = f"{text}.{self.digits()}"
+            text = self.with_exponent(text)
         self.give(text.upper(), "num" if text.replace(".", "").isdigit() else "word")
         if self.last() == "SQL" and len(self.found) > 1 and self.found[-2][0] in ("EXEC", "EXECUTE"):
             self.statement_of_sql()
+
+    def with_exponent(self, text: str) -> str:
+        """1.5E-3: the point moves by as many digits as the exponent says."""
+        if not (m := EXPONENT.match(self.line, self.i)):
+            return text
+        self.i = m.end()
+        whole, _, decimals = text.partition(".")
+        n = int(m[1])
+        if n < 0:
+            whole = whole.zfill(1 - n)
+            whole, decimals = whole[:n], whole[n:] + decimals
+        else:
+            decimals = decimals.ljust(n, "0")
+            whole, decimals = whole + decimals[:n], decimals[n:]
+        return f"{whole}.{decimals}" if decimals else whole
 
     def statement_of_sql(self) -> None:
         """Up to END-EXEC, that the first reading keeps as one word."""

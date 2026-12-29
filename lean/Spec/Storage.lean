@@ -101,6 +101,7 @@ theorem holds_length {d : Nat} {sg : Bool} {u : Usage} (hv : Valid d u) {b : Byt
   · exact h.1
   · have := h.1; rwa [List.length_reverse] at this
   · have := h.1; rwa [List.length_reverse] at this
+  · exact h.1
   · have := Z h; rwa [E] at this
   · have := Z h; rwa [E] at this
   · have := P h; rwa [E] at this
@@ -155,9 +156,9 @@ theorem fits_iff (d sc : Nat) (sg : Bool) (u : Usage) (n : Int) :
 theorem put_kind (st : St) (d sc : Nat) (sg : Bool) (u : Usage) (off : Nat) {m : Store} (n : Int) (s : Nat) :
     putKind st (.num d sc sg u) off m (.num n s) =
       if Checked m ∧ fits d sg u (Kind.num d sc sg u).size (aim m n s sc) = false then .error .size
-      else if n < 0 ∧ sg ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
+      else if n < 0 ∧ sg ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .compx ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
           ∧ (aim m n s sc).natAbs % 10 ^ d = 0 ∧ (m = .move ∨ m = .round ∧ aim m n s sc ≠ 0) then bad "negative zero"
-      else if u = .comp ∧ m = .move ∧ 2 ^ 64 ≤ (aim m n s sc).natAbs then bad "binary overflow"
+      else if (u = .comp ∨ u = .compx) ∧ m = .move ∧ 2 ^ 64 ≤ (aim m n s sc).natAbs then bad "binary overflow"
       else .ok (st.write off (putNum d sg u (Kind.num d sc sg u).size (aim m n s sc))) := by
   cases m <;> simp [putKind, aim, Checked]
 

@@ -16,6 +16,7 @@ class Verbs(Pages):
         super().__init__(r, names)
         self.pictures = pictures  # the clauses that declare each control
         self.started = self.flag("STARTED")
+        self.back, self.forth = (f" SUBTRACT 1 FROM {self.at}", f" ADD 1 TO {self.at}") if r.limit else ("", "")
         self.broken = self.counter("CONTROL-BREAK") if r.controls else ""
         self.old = [names.new(f"{r.name}-OLD-{c[0].text}") for c in r.controls]
         self.new = [names.new(f"{r.name}-NEW-{c[0].text}") for c in r.controls]
@@ -127,13 +128,13 @@ class Verbs(Pages):
         r = self.r
         parts: list[str | list[Tok]] = [f" IF {self.started} = 1 MOVE 0 TO {self.started}"]
         if r.of("CF"):
-            parts.append(f" SUBTRACT 1 FROM {self.at} MOVE {self.top} TO {self.ending}")
+            parts.append(f"{self.back} MOVE {self.top} TO {self.ending}")
             for n in [*range(len(r.controls), 0, -1), 0]:  # with the present controls
                 if g := r.footing(n):
                     parts += self.footing(g, False)
-            parts.append(f" ADD 1 TO {self.at}")
+            parts.append(self.forth)
         if pf := r.one("PF"):
-            parts.append(f" SUBTRACT 1 FROM {self.at} PERFORM {self.groups[id(pf)]} ADD 1 TO {self.at}")
+            parts.append(f"{self.back} PERFORM {self.groups[id(pf)]}{self.forth}")
         parts.append(self.up_to(r.limit))
         if rf := r.one("RF"):
             parts.append(f" PERFORM {self.groups[id(rf)]}")

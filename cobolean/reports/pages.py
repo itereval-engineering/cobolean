@@ -90,9 +90,16 @@ class Pages:
         over = f"IF {self.fresh} = 0 AND {self.at} + {self.plus} > {r.last} PERFORM {self.overflow} END-IF"
         if self.skipped:
             text += f" IF {self.skipped} > 0 ADD {self.skipped} TO {self.plus} MOVE 0 TO {self.skipped} END-IF"
-        text += f" {over} IF {self.fresh} = 1 MOVE {r.first - 1} TO {self.until} MOVE 1 TO {self.top}"
+        text += f" {over} IF {self.fresh} = 1 {self.first_line()} MOVE 1 TO {self.top}"
         text += f" ELSE COMPUTE {self.until} = {self.at} + {self.plus} - 1 MOVE 0 TO {self.top} END-IF"
         return text + f" PERFORM {self.blank_lines} ADD 1 TO {self.at} MOVE 0 TO {self.fresh} MOVE SPACES TO {self.record}"
+
+    def first_line(self) -> str:
+        """The body of a page starts."""
+        start = f"MOVE {self.r.first - 1} TO {self.until}"
+        if not self.r.follows:
+            return start
+        return f"IF {self.page} = 1 AND {self.at} > 0 COMPUTE {self.until} = {self.at} + {self.plus} - 1 ELSE {start} END-IF"
 
     def before_detail(self, needed: int) -> str:
         """A new page when the DETAIL that comes would start too low. This page is one line shorter than the others."""
@@ -103,7 +110,6 @@ class Pages:
     # -- the groups ------------------------------------------------------------------------
     def print_group(self, g: Group, sums: dict[int, str]) -> None:
         """The paragraph that prints a group; `sums`: the counters of its totals."""
-        body = g.kind in ("CH", "DE", "CF")
         parts: list[str | list[Tok]] = []
         at = 0
         low = g.kind == "RF" and (pf := self.r.one("PF")) and pf.last >= self.r.limit - 1
@@ -112,19 +118,19 @@ class Pages:
         for x in g.lines:
             number = 1 if low and at == self.r.first - 1 else x.number
             at += number
-            if body:
-                parts.append(f" MOVE {x.number} TO {self.plus} PERFORM {self.advance}")
-            else:
-                if x.relative:
-                    parts.append(f" COMPUTE {self.until} = {self.at} + {number - 1} PERFORM {self.blank_lines}")
-                else:
-                    parts.append(self.up_to(x.number - 1))
-                parts.append(f" ADD 1 TO {self.at} MOVE SPACES TO {self.record}")
+            parts.append(self.place(g, x, number))
             parts += self.items(x, sums)
             parts.append(f" WRITE {self.record}")
             if id(x) in self.once:
                 parts.append(f" MOVE 0 TO {self.once[id(x)]}")
         self.paragraph(self.groups[id(g)], *parts)
+
+    def place(self, g: Group, x: Line, number: int) -> str:
+        """Go to a line, `number` lines after the last one if it is relative."""
+        if g.kind in ("CH", "DE", "CF"):
+            return f" MOVE {x.number} TO {self.plus} PERFORM {self.advance}"
+        before = f" COMPUTE {self.until} = {self.at} + {number - 1} PERFORM {self.blank_lines}" if x.relative else self.up_to(x.number - 1)
+        return f"{before} ADD 1 TO {self.at} MOVE SPACES TO {self.record}"
 
     def items(self, x: Line, sums: dict[int, str]) -> list[str | list[Tok]]:
         """Fill a line."""

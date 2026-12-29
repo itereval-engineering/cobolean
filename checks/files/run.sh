@@ -11,7 +11,7 @@ build)
   rm -rf "$work/classes" "$work/lean"; mkdir -p "$work/classes" "$work/lean"
   javac -Xlint:all -d "$work/classes" "$root"/runtimes/java/cobol/*.java "$here/FilesDriver.java"
   cp "$root/lean/lean-toolchain" "$here/FilesLean.lean" "$work/lean/"; cp -r "$root/lean/Cobol" "$work/lean/"
-  printf 'name = "files"\n[[lean_lib]]\nname = "Cobol"\nroots = ["Cobol.Runtime", "Cobol.Base", "Cobol.Numbers", "Cobol.Text"]\n[[lean_exe]]\nname = "fileslean"\nroot = "FilesLean"\n' > "$work/lean/lakefile.toml"
+  printf 'name = "files"\n[[lean_lib]]\nname = "Cobol"\n[[lean_exe]]\nname = "fileslean"\nroot = "FilesLean"\n' > "$work/lean/lakefile.toml"
   cd "$work/lean" && lake build fileslean ;;
 model)
   w="$work/model-$3-$5"; rm -rf "$w"; mkdir -p "$w/p" "$w/j"; cd "$w"

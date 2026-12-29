@@ -23,11 +23,11 @@ fn store(m: &str) -> Option<&'static str> {
 }
 /// Functions that give a value: free functions, and methods of `ws`.
 const FREE: &str = "div argument_quotient power compare compare_ebcdic quotient cut ord_ebcdic char_ebcdic part overlay remainder upper lower reverse trim \
-    trim_left trim_right length ord_ fmax fmin floor intpart fabs fmod frem is_alpha is_upper is_lower concatenate char integer_of_date \
-    integer_of_day date_of_integer test_date drawn sqrt as_picture as_picture_rounded round_to is_class edit_text within whole_within float_error settled certain positive_root";
+    trim_left trim_right length ord_ fmax fmin float_max float_min float_order floor intpart fabs fmod frem is_alpha is_upper is_lower concatenate char integer_of_date \
+    integer_of_day date_of_integer test_date drawn sqrt real_function as_picture as_picture_rounded round_to is_class edit_text within whole_within float_error settled certain positive_root";
 const METHODS: &str = "text_to_num unedit unedit_as numval numval_c numval_c_error test_numval is_numeric is_numeric_field moved clock environment command_line \
     argument_count current_date at_end invalid_key failed opened_as";
-const EFFECTS: &str = "display display_no_advancing display_error accept has_environment accept_raw accept_omitted accept_argument call_external past_end \
+const EFFECTS: &str = "display display_no_advancing display_error accept has_environment set_environment accept_raw accept_omitted accept_argument call_external past_end \
     call_unknown several_files file_error reset initialize string_into string_into_part unstring inspect_tally inspect_replace \
     inspect_replace_part inspect_convert inspect_convert_part sort_table sleep run_command system_routine argument_position exchange draw bind unbind open_input open_output \
     open_extend open_io close close_lock close_no_rewind close_unit read read_at_end read_previous read_key start write write_or write_after \
@@ -371,7 +371,7 @@ impl Reader {
         let name = text(a[0])?;
         need!(!names.contains(&name), "duplicate item", e);
         names.push(name.clone());
-        let want = match &*mk { "num" => 3, "group" | "text" | "text_right" | "edited" => 2, _ => return bad("declaration", e) };
+        let want = match &*mk { "num" => 3, "group" | "text" | "text_right" | "edited" => 2, "float" | "double" => 1, _ => return bad("declaration", e) };
         need!(a.len() == want, "arguments", e);
         let (mut signed, mut usage, mut bwz, mut comma) = (false, "disp", false, false);
         let (mut occurs, mut redefines, mut value) = ("0".to_string(), String::new(), ".none".to_string());
@@ -379,7 +379,7 @@ impl Reader {
             match (&**o, &x[..], &*mk) {
                 ("signed", [], "num") => signed = true,
                 ("usage", [u], "num") => usage = match &*u.to_token_stream().to_string().replace(' ', "") {
-                    "Usage::Lead" => "lead", "Usage::SepT" => "sepT", "Usage::SepL" => "sepL", "Usage::Comp3" => "comp3", "Usage::Comp" => "comp", "Usage::Comp5" => "comp5",
+                    "Usage::Lead" => "lead", "Usage::SepT" => "sepT", "Usage::SepL" => "sepL", "Usage::Comp3" => "comp3", "Usage::Comp" => "comp", "Usage::Comp5" => "comp5", "Usage::Compx" => "compx",
                     "Usage::Index" => "index", "Usage::Zdisp" => "zdisp", "Usage::Zlead" => "zlead", "Usage::Zcomp3" => "zcomp3", "Usage::Zcomp" => "zcomp", "Usage::Zcomp5" => "zcomp5",
                     _ => return bad("usage", *u) },
                 ("blank_when_zero", [], "edited") => bwz = true,
@@ -400,6 +400,7 @@ impl Reader {
         let kind = match &*mk {
             "group" => { for k in array(a[1])? { kids.push(self.item(k, names)?) } ".group".to_string() }
             "num" => format!("(.num {} {} {signed} .{usage})", natural(a[1])?, natural(a[2])?),
+            "float" | "double" => format!("(.float {})", mk == "double"),
             "edited" => format!("(.edited {} {bwz} {comma})", ls(text(a[1])?.as_bytes())),
             _ => format!("(.text {} {})", natural(a[1])?, mk == "text_right"),
         };

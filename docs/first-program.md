@@ -73,19 +73,17 @@ If you edit the Python by hand afterwards, the proof no longer covers it.
 
 ## When a program is refused
 
-[`docs/examples/REFUSED.cbl`](examples/REFUSED.cbl) uses a floating-point number, which is not modelled:
+[`docs/examples/REFUSED.cbl`](examples/REFUSED.cbl) uses a pointer, which is not modelled:
 
 ```sh
 cobolean docs/examples/REFUSED.cbl -o out/refused; echo "exit code $?"
 ```
 ```text
 Refused, nothing is written:
-  line 5: floating-point numbers are not modelled. A COMP-3 decimal number gives the same calculation without binary rounding.
+  line 5: pointers are not modelled. Convert this part by hand.
   1 other line could not be read, probably because of the above.
 exit code 2
 ```
-
-Take the advice with care: a `COMP-3` field has a fixed number of decimals, so changing the type can change results.
 
 You never get a partial translation.
 
@@ -98,7 +96,7 @@ cobolean docs/examples --survey out/survey.csv
 ```
 ```text
 4 programs out of 5 can be translated. Details: out/survey.csv
-     1 program: floating-point numbers are not modelled
+     1 program: pointers are not modelled
 ```
 
 Only files ending in `.cbl`, `.cob` or `.cobol` are read, so rename mainframe sources that have no extension. The CSV file gives the line and the cause for each refused program. Nothing else is written.

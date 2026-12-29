@@ -1,7 +1,6 @@
 package cobol;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -13,16 +12,42 @@ import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Map;
 
 /** The outside of a program: DISPLAY, ACCEPT, the clock, the environment, the command line. TRUSTED, tested. */
 public final class Console {
     private Console() { }
 
-    static final OutputStream OUT = new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16);
+    static final OutputStream OUT = new Buffer(new FileOutputStream(FileDescriptor.out));
     static final OutputStream ERR = new FileOutputStream(FileDescriptor.err);
     static final InputStream IN = new BufferedInputStream(new FileInputStream(FileDescriptor.in), 1 << 16);
     /** The arguments of `main`. */
     static String[] args = {};
+
+    /** BufferedOutputStream, without its lock and its growth: one thread writes. */
+    private static final class Buffer extends OutputStream {
+        private final OutputStream to;
+        private final byte[] buf = new byte[1 << 16];
+        private int count;
+
+        Buffer(OutputStream to) { this.to = to; }
+
+        private void send() throws IOException {
+            if (count > 0) { to.write(buf, 0, count); count = 0; }
+        }
+        @Override public void write(int b) throws IOException {
+            if (count == buf.length) send();
+            buf[count++] = (byte) b;
+        }
+        @Override public void write(byte[] b, int off, int n) throws IOException {
+            if (n > buf.length - count) send();
+            if (n > buf.length) { to.write(b, off, n); return; }
+            System.arraycopy(b, off, buf, count, n);
+            count += n;
+        }
+        @Override public void flush() throws IOException { send(); to.flush(); }
+    }
 
     /** The next line of the standard input without its line feed, null at the end. Shared by ACCEPT and by the files on <stdin>. */
     static String readLine() { return readLine(false); }
@@ -85,7 +110,16 @@ public final class Console {
         try { screen(String.join("", v).getBytes(StandardCharsets.ISO_8859_1)); }
         catch (IOException e) { throw new CobolError("cannot write"); }
     }
-    public static void display(CharSequence... v) { screen(String.join("", v) + "\n"); }
+    /** The line is finished: all of it goes out. */
+    public static void display(CharSequence... v) {
+        noTerminal();
+        try {
+            if (LINE.size() > 0) { LINE.writeTo(OUT); LINE.reset(); }
+            for (CharSequence s : v) OUT.write(s.toString().getBytes(StandardCharsets.ISO_8859_1));
+            OUT.write('\n');
+        } catch (IOException e) { throw new CobolError("cannot write"); }
+        whole = true;
+    }
     public static void displayNoAdvancing(CharSequence... v) { screen(v); }
     public static void displayError(CharSequence... v) {
         noTerminal();
@@ -112,9 +146,22 @@ public final class Console {
 
     private static int argument;          // the last argument that ACCEPT ... FROM ARGUMENT-VALUE gave
 
-    public static String environment(CharSequence name) { return outside(System.getenv(Texts.trimRight(name))); }
+    /** What SET ENVIRONMENT gave: Java cannot change its own environment. */
+    private static final Map<String, String> CHANGED = new HashMap<>();
 
-    public static boolean hasEnvironment(CharSequence name) { return System.getenv(Texts.trimRight(name)) != null; }
+    static String variable(String name) { return CHANGED.getOrDefault(name, System.getenv(name)); }
+
+    public static String environment(CharSequence name) { return outside(variable(Texts.trimRight(name))); }
+
+    public static boolean hasEnvironment(CharSequence name) { return variable(Texts.trimRight(name)) != null; }
+
+    /** SET ENVIRONMENT. The names that begin with COB set how GnuCOBOL runs, and TZ its clock. */
+    public static void setEnvironment(CharSequence name, CharSequence value) {
+        String n = Texts.trimRight(name), v = Texts.trimRight(value);
+        if (n.isEmpty() || !(n + v).chars().allMatch(c -> ' ' <= c && c <= '~') || n.contains("=") || n.startsWith("COB") || n.equals("TZ"))
+            throw new CobolError("value of an environment variable");
+        CHANGED.put(n, v);
+    }
 
     /** A text given by the system: only ASCII is sure to be the same bytes in COBOL. A space if it is empty. */
     private static String outside(String s) {
@@ -194,7 +241,9 @@ public final class Console {
         flushLines();
         Run.terminal.leave();
         int code;
-        try { code = new ProcessBuilder("/bin/sh", "-c", c).inheritIO().start().waitFor(); }
+        ProcessBuilder shell = new ProcessBuilder("/bin/sh", "-c", c).inheritIO();
+        shell.environment().putAll(CHANGED);
+        try { code = shell.start().waitFor(); }
         catch (IOException | InterruptedException e) { throw new CobolError("shell command: " + e.getMessage()); }
         Run.terminal.back();
         if (code > 128) throw new CobolError("shell command that a signal may have stopped");    // Java does not tell it from exit code 128 + n

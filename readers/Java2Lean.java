@@ -22,19 +22,19 @@ public final class Java2Lean {
     /** The methods of Num that choose a format: usage in the model, for GnuCOBOL and for IBM. */
     static final Map<String, List<String>> USAGE = Map.of("", List.of("disp", "zdisp"), "leading", List.of("lead", "zlead"),
         "separateTrailing", List.of("sepT", "sepT"), "separateLeading", List.of("sepL", "sepL"), "comp", List.of("comp", "zcomp"),
-        "comp3", List.of("comp3", "zcomp3"), "comp5", List.of("comp5", "zcomp5"), "index", List.of("index", "index"));
+        "comp3", List.of("comp3", "zcomp3"), "comp5", List.of("comp5", "zcomp5"), "compx", List.of("compx", "compx"), "index", List.of("index", "index"));
     static final Set<String> LIBRARY = Set.of("Control", "Numbers", "Texts", "Dates", "Console", "Files", "Sorts", "Ibm", "Outside", "Routines");
     /** The functions that change something, and those that only give a value. */
     static final Set<String> EFFECTS = names("""
         bind unbind initialize reset callExternal callUnknown draw stringInto stringIntoPart unstring inspectTally
         inspectReplace inspectReplacePart inspectConvert inspectConvertPart display displayNoAdvancing
-        displayError accept hasEnvironment acceptOmitted acceptArgument argumentPosition sleep runCommand systemRoutine openInput openOutput openExtend
+        displayError accept hasEnvironment setEnvironment acceptOmitted acceptArgument argumentPosition sleep runCommand systemRoutine openInput openOutput openExtend
         openIo close closeLock closeNoRewind closeUnit read readAtEnd readPrevious readKey start write writeOr
         writeAfter writeBefore rewrite delete fileError severalFiles sortBegin release sortFile sortOrdered returnRecord
         sortUsing sortGiving sortEnd sortTable acceptRaw pastEnd exchange
         """);
     static final Set<String> PURE = names("""
-        div argumentQuotient power remainder fmax fmin floor intpart fabs fmod frem sqrt drawn asPicture asPictureRounded roundTo within wholeWithin isNumericField moved compare part overlay
+        div argumentQuotient power remainder fmax fmin floatMax floatMin floatOrder floor intpart fabs fmod frem sqrt realFunction drawn asPicture asPictureRounded roundTo within wholeWithin isNumericField moved compare part overlay
         upper lower reverse trim trimLeft trimRight length ord char_ concatenate isNumeric isAlpha isUpper
         isLower isClass editText textToNum unedit uneditAs numval numvalC numvalCError testNumval testDate integerOfDate integerOfDay
         dateOfInteger clock currentDate environment commandLine argumentCount atEnd invalidKey failed openedAs
@@ -63,12 +63,13 @@ public final class Java2Lean {
     static String snake(String s) { return RENAMED.containsKey(s) ? RENAMED.get(s) : s.replaceAll("([A-Z])", "_$1").toLowerCase(); }
 
     static final class Node {
-        String name, kind, redefines = "", value = ".none", usage = "", picture = ""; long d, s, occurs; boolean signed, right, blank, comma;
+        String name, kind, redefines = "", value = ".none", usage = "", picture = ""; long d, s, occurs; boolean signed, right, blank, comma, comp1;
         final List<Node> kids = new ArrayList<>();
         String lean() {
             String k = switch (kind) {
                 case "group" -> ".group";
                 case "num" -> "(.num " + d + " " + s + " " + signed + " ." + usage + ")";
+                case "floating" -> "(.float " + !comp1 + ")";
                 case "edited" -> "(.edited " + ls(picture) + " " + blank + " " + comma + ")";
                 default -> "(.text " + d + " " + right + ")";
             };
@@ -322,9 +323,10 @@ public final class Java2Lean {
         need(items.values().stream().noneMatch(y -> y.name.equals(x.name)), "duplicate item", v);
         boolean link = mk.startsWith("linkage");
         x.kind = (link ? mk.substring(7) : mk).toLowerCase();
-        need(Set.of("Group", "Num", "Text", "Edited").contains(type) && x.kind.equals(type.toLowerCase()), "item", v);
-        need(a.size() == (x.kind.equals("group") ? 1 : 2) || x.kind.equals("num") && a.size() == 3, "item", v);
-        if (x.kind.equals("edited")) x.picture = str(a.get(1)); else if (!x.kind.equals("group")) x.d = num(a.get(1));
+        need(Set.of("Group", "Num", "Text", "Edited", "Floating").contains(type) && x.kind.equals(type.toLowerCase()), "item", v);
+        boolean named = Set.of("group", "floating").contains(x.kind);
+        need(a.size() == (named ? 1 : 2) || x.kind.equals("num") && a.size() == 3, "item", v);
+        if (x.kind.equals("edited")) x.picture = str(a.get(1)); else if (!named) x.d = num(a.get(1));
         if (a.size() == 3) x.s = num(a.get(2));
         Set<String> seen = new HashSet<>();
         for (MethodInvocationTree o : chain) {
@@ -334,6 +336,7 @@ public final class Java2Lean {
             switch (k) {
                 case "signed" -> x.signed = true;
                 case "right" -> x.right = true;
+                case "comp1" -> { need(x.kind.equals("floating"), "option", o); x.comp1 = true; }
                 case "blankWhenZero" -> x.blank = true;
                 case "comma" -> x.comma = true;
                 case "occurs" -> x.occurs = num(o.getArguments().get(0));

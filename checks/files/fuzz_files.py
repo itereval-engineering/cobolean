@@ -126,7 +126,7 @@ def content(f):
                     r += b"q" * f.size
                 out += (len(r) + 4 * IBM).to_bytes(2, "big") + b"\0\0"
             out += cp037(r)
-        return out[: -R.randint(1, 5)] if R.random() < 0.04 else out
+        return out[: -R.randint(1, f.size)] if R.random() < 0.15 else out
     # indexed: sorted, distinct keys, sometimes with ranks
     off = [sum(size(*x) for x in f.fields[:j]) for j in range(len(f.fields))]
     k = f.keys[0]

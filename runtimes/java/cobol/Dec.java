@@ -108,7 +108,8 @@ public sealed class Dec permits Raw {
             long q = a.c / b.c, r = a.c % b.c;
             int s = a.scale - b.scale;
             while (r != 0 && s < 18 && Math.abs(q) < P[17] && Math.abs(r) < P[17]) { r *= 10; q = q * 10 + r / b.c; r %= b.c; s++; }
-            if (r == 0 && s >= 0) return new Dec(q, null, s, CoboleanNumber.quotientDecimals(a, b));
+            int kept = CoboleanNumber.quotientDecimals(a, b);
+            if (r == 0 && s >= 0 && s <= kept) return new Dec(q, null, s, kept);
         }
         return CoboleanNumber.div(a, b);
     }

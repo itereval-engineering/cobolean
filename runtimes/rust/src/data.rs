@@ -15,6 +15,8 @@ pub enum Usage {
     Comp3,
     Comp,
     Comp5,
+    /// COMP-X: as COMP-5, the bytes in the order of COMP.
+    Compx,
     Index,
     /// The same formats of IBM Enterprise COBOL: EBCDIC sign zones, big-endian binary of 2, 4 or 8 bytes.
     Zdisp,
@@ -32,13 +34,13 @@ impl Usage {
 
     pub(crate) fn binary(self) -> bool {
         use Usage::*;
-        matches!(self, Comp | Comp5 | Index | Zcomp | Zcomp5)
+        matches!(self, Comp | Comp5 | Compx | Index | Zcomp | Zcomp5)
     }
 
     /// Binary fields that hold more than their PICTURE says.
     pub(crate) fn native(self) -> bool {
         use Usage::*;
-        matches!(self, Comp5 | Index | Zcomp5)
+        matches!(self, Comp5 | Compx | Index | Zcomp5)
     }
 }
 
@@ -59,7 +61,7 @@ impl Num {
             Disp | Lead | Zdisp | Zlead => d,
             SepT | SepL => d + 1,
             Comp3 | Zcomp3 => d / 2 + 1,
-            Comp | Comp5 | Index if d <= 2 => 1,
+            Comp | Comp5 | Compx | Index if d <= 2 => 1,
             _ if d <= 4 => 2,
             _ if d <= 9 => 4,
             _ => 8,
@@ -71,6 +73,10 @@ impl Num {
 pub enum Kind {
     Group,
     Num(Num),
+    /// COMP-2 (`long`) or COMP-1 of GnuCOBOL
+    Float {
+        long: bool,
+    },
     /// `right`: JUSTIFIED RIGHT
     Text {
         size: usize,
@@ -115,6 +121,16 @@ pub const fn group(name: &'static str, children: &'static [Item]) -> Item {
 /// An unsigned DISPLAY number, unless an option says otherwise.
 pub const fn num(name: &'static str, digits: u32, scale: u32) -> Item {
     item(name, Kind::Num(Num { digits, scale, signed: false, usage: Usage::Disp }), &[])
+}
+
+/// COMP-1 of GnuCOBOL
+pub const fn float(name: &'static str) -> Item {
+    item(name, Kind::Float { long: false }, &[])
+}
+
+/// COMP-2 of GnuCOBOL
+pub const fn double(name: &'static str) -> Item {
+    item(name, Kind::Float { long: true }, &[])
 }
 
 pub const fn text(name: &'static str, size: usize) -> Item {
@@ -190,6 +206,7 @@ impl Item {
         match &self.kind {
             Kind::Group => self.children.iter().filter(|c| c.redefines.is_none()).map(Item::total).sum(),
             Kind::Num(n) => n.size(),
+            Kind::Float { long } => 4 << *long as usize,
             Kind::Text { size, .. } => *size,
             Kind::Edited { pic, .. } => pic.bytes().filter(|c| *c != b'V').count(),
         }

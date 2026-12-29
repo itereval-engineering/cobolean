@@ -1,0 +1,39 @@
+--- start
+ 2|  one
+ 3|  two
+ 4|  three
+  |  ^^^^^ bold
+cursor 10,1
+--- ENTER
+ 2|  one
+ 3|  two
+ 4|  three
+  |  ^^^^^ bold
+ 6|  one
+ 7|  _
+cursor 7,3
+--- X
+ 2|  one
+ 3|  two
+ 4|  three
+  |  ^^^^^ bold
+ 6|  one
+ 7|  X
+cursor 7,3
+--- ENTER
+ 2|  one
+ 3|  two
+ 4|  three
+  |  ^^^^^ bold
+ 6|  one
+ 7|  X
+cursor 10,1
+--- ENTER
+ 2|  one
+ 3|  two
+ 4|  three
+  |  ^^^^^ bold
+ 6|  one
+ 7|  X
+cursor 24,1
+--- exit 0

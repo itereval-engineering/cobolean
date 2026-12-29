@@ -80,28 +80,30 @@ The full documentation is in [docs/](docs/README.md).
 
 ### On programs that we had never opened
 
-On 27 December 2026, once the code was frozen, we measured it once on 958 programs from 407 public GitHub repositories that had never been used to develop Cobolean. The rules were written down before, and the scripts that make the inputs and run the proofs are those of [our first measure](checks/blind/README.md). The reference is GnuCOBOL 3.1.2. Some programs give nothing to compare, for example because GnuCOBOL does not compile them. The input was made in two ways: random lines, then lines that follow the `PICTURE` of the fields. The second way favours Cobolean, because its input is cleaner.
+On 29 December 2026, once the code was frozen, we measured it once on 765 programs from 281 public GitHub repositories. Nobody had read them or used them to develop Cobolean before the measure. The rules were written down before, and the scripts that make the inputs and run the proofs are those of [our first measure](checks/blind/README.md). The reference is GnuCOBOL 3.1.2. All of them compile with it, but some give nothing to compare: with GnuCOBOL they stop on an error, do not end in time, or show something else at each run. The input was made in two ways: random lines, then lines that follow the `PICTURE` of the fields. The second way favours Cobolean, because its input is cleaner.
 
 | Translation to Python | Random lines | Lines that follow the `PICTURE` |
 |---|---|---|
-| Programs that can be compared | 706 | 745 |
-| Same result as GnuCOBOL | **612 (87%)** | **653 (88%)** |
-| Refused, with the reason | 51 | 55 |
-| Stopped with exit code 77 instead of guessing | 43 | 37 |
-| Too slow or crashed | 0 | 0 |
+| Programs that can be compared | 584 | 585 |
+| Same result as GnuCOBOL | **525 (90%)** | **535 (91%)** |
+| Refused, with the reason | 34 | 33 |
+| Stopped with exit code 77 instead of guessing | 24 | 16 |
+| Too slow or crashed | 1 | 1 |
 | **Wrong result** | **0** | **0** |
 
-The percentages are those of the programs that can be compared. **Of all the 958 programs, 612 (64%) and 653 (68%) are shown to give the same result.** For the 252 and 213 that cannot be compared, this measure says nothing, good or bad.
+The percentages are those of the programs that can be compared. **Of all the 765 programs, 525 (69%) and 535 (70%) are shown to give the same result.** For the 181 and 180 that cannot be compared, this measure says nothing, good or bad.
 
-- **Zero wrong results in this set does not mean zero in your code.** With this number of programs, a real rate of 0.5% could still show none. The next day, programs made at random for this purpose showed more than 20 rare forms, mostly directives and `COPY REPLACING`, that were translated wrongly without a message. They are now read as GnuCOBOL does, or refused.
-- **Programs of 100 lines or more do less well:** 209 of 280 (75%), and 244 of 309 (79%).
-- Java gives the same table. So does Rust, except for 2 programs that perform a paragraph inside itself without end: GnuCOBOL crashes, and Rust crashed too. In this version it stops with exit code 77, as Python and Java do.
-- All the translated programs were proved by Lean: 855 of 855, in each language.
-- This set seems easier than the one of our first measure. On the same programs, the version before gives 576 and 632.
-- **SQL and CICS**, counted apart: 82 programs of 277 were translated and proved (30%). They were not run, so nothing says that their results are right. At least 59 of the others need a copybook that is not in their repository.
-- Some translations of SQL and CICS, and the correction of Rust above, were added after the measure.
+- **Zero wrong results in this set does not mean zero in your code.** With this number of programs, a real rate of 0.5% could still show none. Just before the measure, we found by other means that a program was translated wrongly, without a message, when it calls one that does not have the same `DECIMAL-POINT IS COMMA` clause. Such programs are now refused.
+- **Programs of 100 lines or more do less well:** 128 of 166 (77%), and 131 of 163 (80%).
+- Java and Rust give the same table, except that the program that is too slow in Python gives the same result as GnuCOBOL there: 526 and 536.
+- All the translated programs were proved by Lean: 683 of 683, in each language.
+- The version before gives 510 and 524 on the same programs. None that it translated correctly was lost.
+- With a third kind of input, chosen from the COBOL text to go through more of its branches, 552 of 611 programs give the same result (90%), and none is wrong.
+- **SQL and CICS**, counted apart: 46 programs of 107 were translated to Python and proved (43%). They were not run, so nothing says that their results are right. At least 23 of the others need a copybook that is not in their repository.
 
 **How a program is counted.** Each one runs with 4 different inputs. It counts as the same only if every run that can be compared is identical: screen, return code and files. The content of indexed and relative files is not compared. Many programs read no input, so their 4 runs are the same test. We do not publish the list of the programs, because half of them are kept closed for later measures.
+
+**The measure before**, on 27 December 2026, used the version before and 958 other programs: 612 of the 706 that can be compared gave the same result (87%), and 653 of 745 with the second kind of input (88%). Of all the 958, this is 64% and 68%. None was wrong. The sets differ, so the two measures cannot be compared with each other.
 
 **The first measure**, on 23 December 2026, used the first version and 1,400 other programs: 570 of the 816 that can be compared gave the same result (70%), and 629 of 852 with the second kind of input (74%). Of all the 1,400, this is 41% and 45%. One was wrong, and is refused since. The scripts, the list of these programs and each verdict are in [checks/blind](checks/blind/README.md).
 
@@ -154,7 +156,7 @@ The code that writes the translation is therefore not trusted: if it makes a mis
 - **SQL, CICS, JCL and the Rust target are experimental.** What Db2 and CICS answer is not modelled, and nothing was compared with a real one.
 - **Known differences with GnuCOBOL.** Moving a `COMP` or `COMP-3` field whose content is already outside its `PICTURE` (for example after text was moved to its group) can give another value, without stopping. So can the `REMAINDER` of a `DIVIDE` of such a field into itself. `CALL` also finds a program whose name differs only by upper and lower case, which GnuCOBOL does not do on Linux. [What is proved, and what is not](docs/what-is-proved.md) lists them.
 - **Measured mostly on small public programs.** They do not represent the code of a bank or an insurer.
-- **Python is slower than compiled COBOL.** On 15 programs that read and write 30,000 records, the median is about 6 times the time of GnuCOBOL, from 3 to 18 depending on the program. Java takes about 2.6 times as long, and Rust about 0.7 times. On a loop of a million calculations, Java was as fast as COBOL, but Rust took 3.5 times as long and Python 9 times.
+- **Python is slower than compiled COBOL.** On 15 programs that read and write 30,000 records, the median is about 5 times the time of GnuCOBOL, from 2 to 15 depending on the program. Java takes about 1.9 times as long, and Rust about 0.7 times. On one loop of a million calculations (`COMPUTE T ROUNDED = T + I / 1000`), Java and Rust were about as fast as COBOL, and Python took about 10 times as long.
 - **Indexed files are kept in memory.**
 
 ## What is in this repository

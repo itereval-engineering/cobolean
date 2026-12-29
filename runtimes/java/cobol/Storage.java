@@ -23,6 +23,7 @@ public final class Storage {
     public Group group(String name) { tops = working; return new Group(this, null, name); }
     public Num num(String name, int digits) { return num(name, digits, 0); }
     public Num num(String name, int digits, int scale) { tops = working; return new Num(this, null, name, digits, scale); }
+    public Floating floating(String name) { tops = working; return new Floating(this, null, name); }
     public Text text(String name, int size) { tops = working; return new Text(this, null, name, size); }
     public Edited edited(String name, String picture) { tops = working; return new Edited(this, null, name, picture); }
 
@@ -30,6 +31,7 @@ public final class Storage {
     public Group linkageGroup(String name) { tops = linkage; return new Group(this, null, name); }
     public Num linkageNum(String name, int digits) { return linkageNum(name, digits, 0); }
     public Num linkageNum(String name, int digits, int scale) { tops = linkage; return new Num(this, null, name, digits, scale); }
+    public Floating linkageFloating(String name) { tops = linkage; return new Floating(this, null, name); }
     public Text linkageText(String name, int size) { tops = linkage; return new Text(this, null, name, size); }
     public Edited linkageEdited(String name, String picture) { tops = linkage; return new Edited(this, null, name, picture); }
 

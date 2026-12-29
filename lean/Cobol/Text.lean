@@ -229,6 +229,19 @@ def textToNum (s : Bytes) (ip sc : Nat) (ibm : Bool) : M V :=
   else if value != 0 then bad "text that a binary field may read as zero"
   else .ok (.num 0 sc)
 
+/-- Is `s` a minus sign with a value of zero, for a field of `ip` + `sc` positions? Then: is it made of digits otherwise? -/
+def minusText (s : Bytes) (ip sc : Nat) : Option Bool :=
+  let (negative, text) := splitSign s
+  let count := (text.takeWhile (· != dot)).countP isDigit
+  if negative && (fill text (count - ip) (min count ip + sc) false 0).getD 0 == 0 then some (isPlain text) else none
+
+/-- The number that a text gives to an edited field: 0 if anything but its sign is not made of digits. -/
+def numberToEdit (s : Bytes) : M V :=
+  let (negative, text) := splitSign s
+  if text.countP isDigit > 38 then bad "more than 38 digits into an edited field"
+  else if isPlain text then .ok (.num (signed negative (readNat text)) ((text.dropWhile (· != dot)).countP isDigit))
+  else .ok (.num 0 0)
+
 /-! ### MOVE from an edited field to a numeric field -/
 
 def unedit (s : Bytes) : M V :=

@@ -10,8 +10,11 @@ from cobolean.reports.description import Group, Report, refused
 def check(r: Report) -> None:
     """Refuse a report that is not in the part that was compared with GnuCOBOL."""
     groups(r)
-    fixed_groups(r)
-    body_groups(r)
+    if r.limit:
+        fixed_groups(r)
+        body_groups(r)
+    else:
+        endless(r)
     totals(r)
     if r.width and any(i.end > r.width + 1 for _, i in r.items()):
         raise refused("item past the last column", r.line)
@@ -37,6 +40,27 @@ def groups(r: Report) -> None:
     for level in range(1, len(r.controls) + 1):
         if level not in levels + [g.level for g in r.of("CH")]:  # cobc writes a C program that does not compile
             raise refused("control without a heading or a footing", r.line)
+
+
+def endless(r: Report) -> None:
+    """Without a PAGE clause, GnuCOBOL starts a new page before each line, and writes its headings, its footings and the items
+    of GROUP INDICATE again."""
+    if r.one("PH") or r.one("PF"):
+        raise refused("PAGE HEADING or PAGE FOOTING without a PAGE clause", r.line)
+    if any(i.given[0][0].text == "PAGE-COUNTER" for _, i in r.items()):
+        raise refused("PAGE-COUNTER without a PAGE clause", r.line)
+    if any(g.after for g in r.groups):
+        raise refused("NEXT GROUP without a PAGE clause", r.line)
+    if joined := next((x for g in r.groups for x in g.lines if x.joined), None):  # INITIATE fails: "LINE 1 exceeds PAGE LIMIT"
+        raise refused("LINE and COLUMN in one entry without a PAGE clause", joined.line)
+    if g := r.one("RF"):
+        if not all(x.relative for x in g.lines):
+            raise refused("REPORT FOOTING at a line number", g.line)
+        line_counter(g)
+    for g in r.of("CH") + r.of("DE") + r.of("CF"):
+        relative(g)
+    for _, i in r.items():
+        i.once = False  # GROUP INDICATE prints on each new page
 
 
 def fixed_groups(r: Report) -> None:
@@ -87,8 +111,9 @@ def body_groups(r: Report) -> None:
     room = r.last - r.first + 1
     heading = r.of("CH")[0].height if r.of("CH") else 0
     for g in r.of("CH") + r.of("DE") + r.of("CF"):
-        if not all(x.relative for x in g.lines):
-            raise refused("body group at a line number", g.line)
+        relative(g)
+        if r.follows and any(x.number > 1 for x in g.lines):
+            raise refused("LINE PLUS 2 or more without FIRST DETAIL", g.line)
         if g.height > room:
             raise refused("group that does not fit in a page", g.line)
     for g in r.of("DE"):
@@ -101,6 +126,12 @@ def body_groups(r: Report) -> None:
             raise refused("NEXT GROUP before a DETAIL of several lines", g.line)
         if r.limit < r.last + g.after + tallest(r) + 2 or lost_footing(r):
             raise refused("NEXT GROUP near the end of the page", g.line)
+
+
+def relative(g: Group) -> None:
+    """Refuse a group of the body at a line of the page."""
+    if not all(x.relative for x in g.lines):
+        raise refused("body group at a line number", g.line)
 
 
 def needed(g: Group) -> int:

@@ -2,7 +2,7 @@
        PROGRAM-ID. REFUSED.
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       01 PRICE       COMP-2.
+       01 PLACE       USAGE POINTER.
        PROCEDURE DIVISION.
-           MOVE 1.5 TO PRICE.
+           SET PLACE TO NULL.
            STOP RUN.

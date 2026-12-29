@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cobolean.parser.model import Item
+from cobolean.parser.model import NATIVE, Item
 from cobolean.parser.raw_numbers import read_as, short
 from cobolean.parser.state import ParserState
 
@@ -16,7 +16,7 @@ class ShortAdditionParser(ParserState):
             self.named = {x.name: x for x in self.p.all}
         return self.named
 
-    def moved(self, op: str, old: tuple, by: tuple, native: tuple[str, ...] = ("comp5",)) -> tuple:
+    def moved(self, op: str, old: tuple, by: tuple, native: tuple[str, ...] = NATIVE) -> tuple:
         """`old` op `by`, stored in `old` itself. GnuCOBOL: an unsigned COMP-5 field that a whole number of 9 digits at
         most takes below zero starts again from its largest value, and so does a COMP counter of PERFORM VARYING; every other
         way of computing keeps the absolute value."""
@@ -31,7 +31,7 @@ class ShortAdditionParser(ParserState):
                 return e
             k = self.by_name()[by[2]].kind
             whole, below = k[1] + (k[4] in ("sepT", "sepL")) <= 9 and k[2] == 0, op == "sub" or k[3]
-            if whole and op == "sub" and it.size == 8 and self.by_name()[by[2]].size == 4 and k[4] in ("comp", "comp5") and not k[3]:
+            if whole and op == "sub" and it.size == 8 and self.by_name()[by[2]].size == 4 and k[4] in ("comp", *NATIVE) and not k[3]:
                 raise self.bad("SUBTRACT of an unsigned field of 4 bytes, that may hold 2 ** 31 or more, from an unsigned COMP-5 field")
         else:
             return e
@@ -51,12 +51,12 @@ class ShortAdditionParser(ParserState):
         """`e`, that adds or subtracts `by`. GnuCOBOL reads an unsigned native field of 4 bytes with a sign: the program stops
         before 2 ** 31, at 10 digits."""
         it = self.by_name().get(by[2]) if by[:2] == ("load", "value") else None
-        if self.ibm or it is None or it.kind[3:] != (False, "comp5") or it.size != 4:
+        if self.ibm or it is None or it.kind[3] or it.kind[4] not in NATIVE or it.size != 4:
             return e
         if e[:2] == ("prim", "fmod"):
             return ("prim", "fmod", (self.bounded(e[2][0], by), e[2][1]))
         old = self.by_name().get(e[1][2])
-        if old is None or old.size <= 4 and old.kind[4] in ("comp", "comp5"):
+        if old is None or old.size <= 4 and old.kind[4] in ("comp", *NATIVE):
             return e
         return (e[0], e[1], ("prim", "within", (by, ("num", 9 - it.kind[2], 0))))
 

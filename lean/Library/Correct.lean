@@ -148,7 +148,7 @@ theorem round_eq (f : Nat) (n : Int) (s t : Nat) :
 
 def usageName : Usage → String
   | .disp => "disp" | .lead => "lead" | .sepT => "sepT" | .sepL => "sepL" | .comp3 => "comp3" | .comp => "comp"
-  | .comp5 => "comp5" | .index => "index" | .zdisp => "zdisp" | .zlead => "zlead" | .zcomp3 => "zcomp3"
+  | .comp5 => "comp5" | .compx => "compx" | .index => "index" | .zdisp => "zdisp" | .zlead => "zlead" | .zcomp3 => "zcomp3"
   | .zcomp => "zcomp" | .zcomp5 => "zcomp5"
 
 /-- The `Num` of the library for a PICTURE. -/
@@ -161,13 +161,13 @@ theorem bits (n : Int) (b : Nat) : bitLength n ≤ b ↔ n.natAbs < 2 ^ b := by
   · rename_i h
     rw [← Nat.log2_lt (by omega)]; omega
 
-theorem size_pos (d sc : Nat) (sg : Bool) : 0 < (Kind.num d sc sg .comp5).size ∧ 0 < (Kind.num d sc sg .index).size ∧ 0 < (Kind.num d sc sg .zcomp5).size := by
+theorem size_pos (d sc : Nat) (sg : Bool) : 0 < (Kind.num d sc sg .comp5).size ∧ 0 < (Kind.num d sc sg .compx).size ∧ 0 < (Kind.num d sc sg .index).size ∧ 0 < (Kind.num d sc sg .zcomp5).size := by
   simp only [Kind.size]; grind
 
 theorem fits_eq (f d sc : Nat) (sg : Bool) (u : Usage) (n : Int) :
     py_fits f (format d sc sg u) n = .ok (fits d sg u (Kind.num d sc sg u).size n) := by
   have p := size_pos d sc sg
-  have dec : ∀ u, (usageName u == "comp5" || usageName u == "index" || usageName u == "zcomp5") = false →
+  have dec : ∀ u, (usageName u == "comp5" || usageName u == "compx" || usageName u == "index" || usageName u == "zcomp5") = false →
       py_fits f (format d sc sg u) n = .ok (decide (n.natAbs < 10 ^ d)) := by
     intro u h
     unfold py_fits
@@ -175,7 +175,7 @@ theorem fits_eq (f d sc : Nat) (sg : Bool) (u : Usage) (n : Int) :
     steps
     rw [pow_nat]; steps
     rw [ten_cast]; simp only [Int.ofNat_lt]
-  have bin : ∀ u, (usageName u == "comp5" || usageName u == "index" || usageName u == "zcomp5") = true →
+  have bin : ∀ u, (usageName u == "comp5" || usageName u == "compx" || usageName u == "index" || usageName u == "zcomp5") = true →
       0 < (Kind.num d sc sg u).size →
       py_fits f (format d sc sg u) n = .ok (decide (n.natAbs < 2 ^ ((Kind.num d sc sg u).size * 8 - (if sg then 1 else 0)))) := by
     intro u h q
@@ -189,8 +189,9 @@ theorem fits_eq (f d sc : Nat) (sg : Bool) (u : Usage) (n : Int) :
     cases sg <;> simp
   cases u
   case comp5 => rw [bin _ (by decide) p.1]; rfl
-  case index => rw [bin _ (by decide) p.2.1]; rfl
-  case zcomp5 => rw [bin _ (by decide) p.2.2]; rfl
+  case compx => rw [bin _ (by decide) p.2.1]; rfl
+  case index => rw [bin _ (by decide) p.2.2.1]; rfl
+  case zcomp5 => rw [bin _ (by decide) p.2.2.2]; rfl
   all_goals rw [dec _ (by decide)]; rfl
 
 /-! ## The calculations -/
@@ -532,50 +533,39 @@ theorem whole_within_same (f : Nat) (a : Dec) (d : Nat) (g : Int) :
     simp only [r, this, ne_eq, not_false_eq_true, decide_true, ↓reduceIte, true_or]
     trivial
 
-theorem fmod_same (f : Nat) (x y : Int) : Same (py_fmod f ⟨x, 0⟩ ⟨y, 0⟩) (prim env st "fmod" [.num x 0, .num y 0]) := by
+/-- What MOD and REM do first: the same scale for both numbers. -/
+theorem max_sub (s t : Nat) : ((max (s : Int) (t : Int)) - s = ((max s t - s : Nat) : Int)) ∧ ((max (s : Int) (t : Int)) - t = ((max s t - t : Nat) : Int)) := by
+  omega
+
+theorem fmod_same (f : Nat) (a b : Dec) (h : max a.s b.s < f) : Same (py_fmod f a b) (prim env st "fmod" [toV a, toV b]) := by
+  obtain ⟨n, s⟩ := a; obtain ⟨m, t⟩ := b
   unfold py_fmod
   steps
-  show Same _ (if y = 0 then _ else _)
-  by_cases h : y = 0
-  · subst h; trivial
-  · simp only [h, floordiv, ↓reduceIte, decide_false]
-    have := Int.fmod_def x y
-    rw [this]; exact same_num _ 0
+  rw [pow_eq 10 (max s t - s) (max_sub s t).1, pow_eq 10 (max s t - t) (max_sub s t).2]
+  steps
+  show Same _ (if m * 10 ^ (max s t - t) = 0 then _ else _)
+  by_cases z : m * 10 ^ (max s t - t) = 0
+  · simp only [z, decide_true, ↓reduceIte]; trivial
+  · have e : max (s : Int) (t : Int) = ((max s t : Nat) : Int) := by omega
+    simp only [z, floordiv, ↓reduceIte, decide_false, Bool.false_eq_true]
+    rw [← Int.fmod_def, e, tidy_eq _ _ _ h]
+    steps
+    exact same_ok (by rw [dec_nat])
 
-theorem frem_same (f : Nat) (x y : Int) : Same (py_frem f ⟨x, 0⟩ ⟨y, 0⟩) (prim env st "frem" [.num x 0, .num y 0]) := by
+theorem frem_same (f : Nat) (a b : Dec) (h : max a.s b.s < f) : Same (py_frem f a b) (prim env st "frem" [toV a, toV b]) := by
+  obtain ⟨n, s⟩ := a; obtain ⟨m, t⟩ := b
   unfold py_frem
   steps
-  show Same _ (if y = 0 then _ else _)
-  by_cases h : y = 0
-  · subst h; trivial
-  · simp only [h, tdiv_eq _ _ h, ↓reduceIte, decide_false]
-    have := Int.tmod_def x y
-    rw [this]; exact same_num _ 0
-
-/-- MOD and REM of a number with decimals: neither the library nor the model answers. -/
-theorem fmod_frem_decimals (f : Nat) (a b : Dec) (h : a.s ≠ 0 ∨ b.s ≠ 0) :
-    Same (py_fmod f a b) (prim env st "fmod" [toV a, toV b]) ∧ Same (py_frem f a b) (prim env st "frem" [toV a, toV b]) := by
-  obtain ⟨n, s⟩ := a; obtain ⟨m, t⟩ := b
-  have c : (decide ((s : Int) ≠ 0) || decide ((t : Int) ≠ 0)) = true := by
-    rw [Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq]; simp only at h; omega
-  unfold py_fmod py_frem
+  rw [pow_eq 10 (max s t - s) (max_sub s t).1, pow_eq 10 (max s t - t) (max_sub s t).2]
   steps
-  have model : ∀ g ∈ ["fmod", "frem"], ∃ w, prim env st g [toV ⟨n, s⟩, toV ⟨m, t⟩] = .error (.model w) := by
-    intro g hg
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hg
-    cases s with
-    | succ s => rcases hg with rfl | rfl <;> exact ⟨_, rfl⟩
-    | zero => cases t with
-      | succ t => rcases hg with rfl | rfl <;> exact ⟨_, rfl⟩
-      | zero => simp at h
-  obtain ⟨_, e⟩ := model "fmod" (by simp)
-  obtain ⟨_, e'⟩ := model "frem" (by simp)
-  rw [e, e']
-  constructor <;> split
-  · trivial
-  · rename_i no; exact absurd c no
-  · trivial
-  · rename_i no; exact absurd c no
+  show Same _ (if m * 10 ^ (max s t - t) = 0 then _ else _)
+  by_cases z : m * 10 ^ (max s t - t) = 0
+  · simp only [z, decide_true, ↓reduceIte]; trivial
+  · have e : max (s : Int) (t : Int) = ((max s t : Nat) : Int) := by omega
+    simp only [z, tdiv_eq _ _ z, ↓reduceIte, decide_false, Bool.false_eq_true]
+    rw [← Int.tmod_def, e, tidy_eq _ _ _ h]
+    steps
+    exact same_ok (by rw [dec_nat])
 
 /-! ## The faster ways that `Library/Python.lean` leaves out -/
 

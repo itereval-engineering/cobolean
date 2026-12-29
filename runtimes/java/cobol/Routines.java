@@ -45,7 +45,7 @@ public final class Routines {
     }
 
     /** The file named in the CALL: the name ends at a zero byte, or at the spaces that end the field. */
-    private static String path(String field) {
+    static String path(String field) {
         int cut = field.indexOf('\0');
         String s = cut >= 0 ? field.substring(0, cut) : field.replaceAll(" +\\z", "");
         if (s.isEmpty() || s.length() > 255 || s.endsWith(" ") || s.chars().anyMatch(c -> "\"'\\".indexOf(c) >= 0))

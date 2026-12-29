@@ -21,7 +21,7 @@ inductive V where
   | loc (l : Loc)
   /-- What an unsigned DISPLAY number of `s` decimals holds when some of its bytes `b` are not digits: a field that was never
   filled, most often. Each statement of GnuCOBOL reads it in its own way (Cobol/Raw.lean). -/
-  | raw (s : Nat) (b : Bytes)
+  | raw (s : Nat) (b : Bytes) (signed : Bool)
   | none
   deriving Repr, Inhabited, DecidableEq
 
@@ -42,6 +42,8 @@ def bad {α} (why : String) : M α := .error (.model why)
 
 inductive Usage where
   | disp | lead | sepT | sepL | comp3 | comp | comp5 | index
+  /-- COMP-X: as COMP-5, the bytes in the order of COMP. -/
+  | compx
   /-- IBM Enterprise COBOL: EBCDIC sign zones, 2-4-8 byte big-endian binary (see `toEbcdic`). -/
   | zdisp | zlead | zcomp3 | zcomp | zcomp5
   deriving Repr, Inhabited, DecidableEq

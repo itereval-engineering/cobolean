@@ -15,15 +15,14 @@ from cobolean.parser.application import App
 from cobolean.parser.c_library import in_c_library
 from cobolean.parser.called_programs import cancel, misses, reset, resets_others, sleep_code, visible
 from cobolean.parser.computed_calls import computed_calls, same_translator
-from cobolean.parser.final_checks import checked, whole
+from cobolean.parser.final_checks import check_numbers, checked, whole
 from cobolean.parser.model import Program
-from cobolean.parser.raw_numbers import write_raw
 from cobolean.parser.scaled import write_scaled
 from cobolean.parser.trees import SYSTEM, falls_through, flat, walk_stmts
 from cobolean.parser.whole_parser import Parser
 from cobolean.reports import has_reports, only_the_rest, without_reports
 from cobolean.second_reading.check import confirm
-from cobolean.source import Tok, Unsupported
+from cobolean.source import Tok, Unsupported, says_decimal_comma
 
 if TYPE_CHECKING:
     from cobolean.dialect import Ibm
@@ -50,6 +49,8 @@ def parse(toks: list[Tok], find: Callable | None = None, ibm: Ibm | None = None,
     in_cics = [q for q in calls.order if q.in_cics]
     if len(in_cics) > 1 and any(q.handlers for q in in_cics):  # a label in force in one program, a condition in another
         main.p.issue(Unsupported("HANDLE in CICS programs that call each other"))
+    if len({q.p.dpc for q in calls.order}) > 1:  # GnuCOBOL: each its own
+        main.p.issue(Unsupported("DECIMAL-POINT IS COMMA in one program and not in another that it calls"))
     p = merge(main, calls.order)
     if asked and asked.arith == "COMPAT" and any(e.tag == OVER_18 for e in p.issues) and not sets_arith(toks):
         p = parse(toks, find, replace(asked, arith="EXTEND"), terminal)
@@ -94,13 +95,14 @@ class Calls:
         q.program()
         if refused:
             q.p.issue(refused)
+        if not q.p.dpc and any(says_decimal_comma(toks) for _, toks, _ in siblings):  # the numbers of the file are cut with the comma
+            q.p.issue(Unsupported("DECIMAL-POINT IS COMMA in another program of the same source"))
         if not q.p.issues and (refusal := confirm(source, q)):
             q.p.issue(refusal)
         for f in q.p.files.values():
             f["rec"] = f.get("disk") or f.get("whole") or f["rec"]
         write_scaled(q.p)
-        if not q.ibm:
-            write_raw(q.p)
+        check_numbers(q.p, q.t, bool(q.ibm))
         q.exchanged([s for _, _, b in q.p.paras for s in b])
         self.order.append(q)
         q.unit, q.outer, q.calls = name, outer, {}
@@ -177,6 +179,13 @@ def close_program(q: Parser, main: Parser, several: bool) -> None:
         q.p.paras.insert(n, (name, "END-OF-PROGRAM", [("stop",) if q is main else ("goback",)]))
 
 
+def shared_tally(order: list[Parser]) -> None:
+    """A contained program uses the TALLY of the program around it."""
+    for q in order:
+        if q.outer and any(x.name.endswith("tally") and x.section == "INDEX" for x in q.p.by.get("TALLY", [])):
+            q.p.issue(Unsupported("TALLY in a contained program"))
+
+
 def merge(main: Parser, order: list[Parser]) -> Program:
     """One program: the paragraphs and the data of the programs called follow those of the main one."""
     p = main.p
@@ -189,6 +198,7 @@ def merge(main: Parser, order: list[Parser]) -> Program:
             elif o is not None:
                 q.p.issue(Unsupported("RETURN-CODE in a contained program"))
             sleep_code(q)
+    shared_tally(order)
     paras = []
     for q in order:
         close_program(q, main, len(order) > 1)

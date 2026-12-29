@@ -1,9 +1,10 @@
-"""Unsigned DISPLAY numbers whose bytes are not digits: GnuCOBOL against the translated programs.
+"""DISPLAY numbers whose bytes are not digits: GnuCOBOL against the translated programs.
 
-    uv run python checks/raw_numbers.py [--programs N] [--seed S] [--jobs J] [--target python|java|rust]
+    uv run python checks/raw_numbers.py [--programs N] [--seed S] [--jobs J] [--target python|java|rust] [--packed]
 
 Each program reads records of random bytes into a number and does one statement with it: ADD, COMPUTE, MOVE, DISPLAY, IF, SORT, a
-subscript... The translated program may stop, never answer otherwise than GnuCOBOL. The last lines count the stops of each statement."""
+subscript... With --packed, the number is a COMP-3 field whose sign is most often 0, as in a field full of bytes 00. The translated
+program may stop, never answer otherwise than GnuCOBOL. The last lines count the stops of each statement."""
 
 import argparse
 import collections
@@ -18,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from numbers_cases import rt
+from raw_statements import of_calculations, of_texts
 
 BUILT = Path(tempfile.gettempdir()) / f"raw_numbers-{os.getpid()}"  # the compiled library, removed at the end
 LIBRARY = threading.Lock()
@@ -32,10 +34,10 @@ ALPHABETS = (
     b"ABCDabcd 012",
     b".,-+/:;",
     bytes(range(32, 127)),
-    b"\0",
-    b"\xff",
+    *(b"\0", b"\xff"),
     b"pqrstuvwxy",
 )
+SPACES = ALPHABETS[:3]  # with a sign, the translated program stops on the other bytes
 NAMES = {
     "": "disp",
     "SIGN LEADING": "lead",
@@ -69,7 +71,13 @@ HEADER = """       IDENTIFICATION DIVISION.
        WORKING-STORAGE SECTION.
        01 G.
           05 A {a}.
+             88 A0 VALUE 0.
+             88 AR VALUE 1 THRU 5.
           05 B {b}.
+       01 GT.
+          05 TA {a} OCCURS 2.
+       01 A1 {a} VALUE 0.
+       01 A2 {a} VALUE 0.
        01 N PIC S9(4) COMP-5 VALUE 0.
        01 W {w}.
        01 WX REDEFINES W PIC X({bytes}).
@@ -79,6 +87,7 @@ HEADER = """       IDENTIFICATION DIVISION.
        01 T.
           05 TE PIC 9(5) OCCURS 1200.
        01 K PIC S9(9) COMP-5.
+       01 TX PIC X(12).
        PROCEDURE DIVISION.
            PERFORM VARYING K FROM 1 BY 1 UNTIL K > 1200
                MOVE K TO TE(K)
@@ -95,8 +104,11 @@ def picture(digits: int, scale: int, signed: bool = False) -> str:
 class Case:
     """The program and its records, from a number."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, packed: bool) -> None:
+        self.packed = packed
         r = self.random = random.Random(seed)
+        self.signed = r.random() < 0.5
+        self.alphabets = SPACES if self.signed and r.random() < 0.9 else ALPHABETS
         self.digits = r.choice((1, 2, 3, 4, 5, 6, 8, 9, 10, 14, 18))
         self.scale = 0 if r.random() < 0.6 else r.randrange(self.digits + 1)
         self.other = (self.digits, self.scale) if r.random() < 0.4 else (r.randrange(1, 12), r.choice((0, 0, 0, 1, 2)))
@@ -109,13 +121,14 @@ class Case:
             d, s, usage = self.digits, self.scale, ""
         signed = "SIGN" in usage or r.random() < 0.5
         size = rt.Num(d, s, signed, NAMES[usage]).size
-        edited = r.choice(PICTURES)
+        edited, form = r.choice(PICTURES), " COMP-3" * packed
         self.name, statement = self.statement()
+        self.signed_too = self.signed and r.random() < 0.5
         self.source = (
             HEADER.format(
-                size=self.digits + self.other[0],
-                a=picture(self.digits, self.scale),
-                b=picture(*self.other),
+                size=self.size(self.digits) + self.size(self.other[0]),
+                a=picture(self.digits, self.scale, self.signed) + form,
+                b=picture(*self.other, self.signed_too) + form,
                 w=picture(d, s, signed) + " " + usage,
                 bytes=size,
                 d=picture(r.choice((3, 7, 9)), r.choice((0, 0, 2)), signed=r.random() < 0.5),
@@ -125,52 +138,33 @@ class Case:
             + statement
         )
 
+    def size(self, digits: int) -> int:
+        return digits // 2 + 1 if self.packed else digits
+
+    def packed_bytes(self, digits: int, signed: bool) -> bytes:
+        """No sign F in a field with S, and no C in the others: ADD can leave them in GnuCOBOL, and not in the translated program."""
+        r = self.random
+        n = r.choice((0, 0, int("20" * 9) // 10, 1, r.randrange(10**18))) % 10**digits
+        signs = "c" + "d" * (n > 0) if signed else "fd"
+        return bytes.fromhex(f"{n:0{digits | 1}}" + r.choice("00000" + signs))
+
     def bytes_of(self, size: int) -> bytes:
         r = self.random
         if r.random() < 0.15:
             return b" " * size
-        cut, a, b = r.randrange(size + 1), r.choice(ALPHABETS), r.choice(ALPHABETS)
+        cut, a, b = r.randrange(size + 1), r.choice(self.alphabets), r.choice(self.alphabets)
         return bytes(r.choice(a) for _ in range(cut)) + bytes(r.choice(b) for _ in range(size - cut))
 
     def records(self) -> list[bytes]:
-        return [
-            self.bytes_of(self.digits) + (self.bytes_of(self.other[0]) if k % 2 else b"%0*d" % (self.other[0], self.random.randrange(10 ** self.other[0])))
-            for k in range(RECORDS)
-        ]
+        size, more = self.digits, self.other[0]
+        if self.packed:
+            return [self.packed_bytes(size, self.signed) + self.packed_bytes(more, self.signed_too) for _ in range(RECORDS)]
+        return [self.bytes_of(size) + (self.bytes_of(more) if k % 2 else b"%0*d" % (more, self.random.randrange(10**more))) for k in range(RECORDS)]
 
     def statement(self) -> tuple[str, str]:
         """Its kind, and the rest of the program."""
-        r, start, shown = self.random, self.random.choice(("5", "0", "12", "B")), 'DISPLAY "<" WX ">"'
-        number = str(r.choice((0, 1, 5, 12, 100, 99999, 1234567, -1, -20))) + r.choice(("", "", ".5", ".25"))
-        sign, x = r.choice(("=", ">", "<", ">=", "<=", "NOT =")), r.choice(("B", "D", number, "ZERO", "B + 0", "D * 2", "W"))
-        test = 'IF {} DISPLAY "T" ELSE DISPLAY "F" END-IF'
-        kinds = {
-            "ADD": f"MOVE {start} TO W ADD A TO W {shown}",
-            "ADD to a raw": f"ADD {r.choice(('1', 'D', 'B'))} TO A DISPLAY A",
-            "ADD B": f"MOVE 1 TO W ADD A B TO W {shown}",
-            "SUBTRACT": f"MOVE {start} TO W SUBTRACT A FROM W {shown}",
-            "ADD ROUNDED": f"MOVE 5 TO W ADD A TO W ROUNDED {shown}",
-            "ADD SIZE": f'MOVE 5 TO W ADD A TO W ON SIZE ERROR DISPLAY "S" END-ADD {shown}',
-            "ADD GIVING": f"ADD A 1 GIVING W {shown}",
-            "ADD GIVING 1": f"ADD A GIVING W {shown}" if r.random() < 0.5 else f"SUBTRACT A FROM B GIVING W {shown}",
-            "COMPUTE": f"COMPUTE W = A {shown}",
-            "COMPUTE +": f"COMPUTE W = {r.choice(('A + 1', 'A * B', 'B - A', '- A', '(A + B) * 2'))} {shown}",
-            "DIVIDE": f"DIVIDE A BY {r.choice(('3', '7', '100'))} GIVING W {shown}",
-            "REMAINDER": f"DIVIDE A BY 7 GIVING D REMAINDER W {shown} DISPLAY D",
-            "MULTIPLY": f"MULTIPLY A BY 3 GIVING W {shown}",
-            "MOVE": f"MOVE A TO W {shown}",
-            "MOVE edited": 'MOVE A TO E DISPLAY "<" E ">"',
-            "COMPUTE edited": 'COMPUTE E = A + 1 DISPLAY "<" E ">"',
-            "DISPLAY": 'DISPLAY A "<" B ">"',
-            "IF": test.format(f"A {sign} {x}"),
-            "IF reversed": test.format(f"{x} {sign} A"),
-            "IF sign": test.format(f"A IS {r.choice(('POSITIVE', 'NEGATIVE', 'ZERO', 'NUMERIC'))}"),
-            "subscript": "IF A > 0 DISPLAY TE(A + 1) END-IF" if self.scale == 0 and self.digits <= 3 else "DISPLAY A",
-            "part": "DISPLAY T(A + 1:B + 1)" if self.scale == 0 == self.other[1] and self.digits <= 3 and self.other[0] <= 2 else "DISPLAY A",
-            "TIMES": 'PERFORM A TIMES DISPLAY "." END-PERFORM' if self.scale == 0 and self.digits <= 2 else "DISPLAY B",
-            "VARYING": f"MOVE 0 TO N PERFORM VARYING W FROM 1 BY A UNTIL W > 3 OR N > 5 ADD 1 TO N {shown} END-PERFORM",
-            "MOD": "COMPUTE W = FUNCTION MOD(A + 1, 7) " + shown if self.scale == 0 else "DISPLAY A",
-        }
+        r = self.random
+        kinds = of_calculations(r, self.digits, self.scale, self.other) | of_texts(r)
         if r.random() < 0.06:
             return "SORT", self.sort()
         name = r.choice(sorted(kinds))
@@ -179,8 +173,7 @@ class Case:
         return name, loop + body.rstrip("\n") + '.\n           DISPLAY "@@".\n           GO TO P1.\n'
 
     def sort(self) -> str:
-        order = self.random.choice(("ASCENDING", "DESCENDING"))
-        return f"""           SORT S ON {order} KEY SK
+        return f"""           SORT S ON {self.random.choice(("ASCENDING", "DESCENDING"))} KEY SK
                INPUT PROCEDURE P2 THRU P3 OUTPUT PROCEDURE P4 THRU P5.
            STOP RUN.
        P2.
@@ -241,14 +234,13 @@ def translated(folder: Path, target: str) -> list[str] | None:
     return ["java", "-cp", f"classes:{BUILT / 'classes'}", main.stem]
 
 
-def one(seed: int, target: str) -> tuple[str, int, int, str]:
+def one(seed: int, target: str, packed: bool) -> tuple[str, int, int, str]:
     """(statement, records compared, stops, what differs)"""
-    case = Case(seed)
+    case = Case(seed, packed)
     with tempfile.TemporaryDirectory() as place:
         folder = Path(place)
         (folder / "raw.cob").write_text(case.source)
-        if p := subprocess.run(["cobc", "-x", "-w", "raw.cob"], cwd=folder, capture_output=True, text=True).returncode:
-            return case.name, 0, 0, f"cobc {p}"
+        subprocess.run(["cobc", "-x", "-w", "raw.cob"], cwd=folder, capture_output=True, check=True)
         command = translated(folder, target)
         if command is None:
             return case.name + " (refused)", 0, 0, ""
@@ -277,17 +269,16 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--target", choices=["python", "java", "rust"], default="python")
+    parser.add_argument("--packed", action="store_true")
     options = parser.parse_args()
     seeds = range(options.seed, options.seed + options.programs)
-    total: collections.Counter[str] = collections.Counter()
-    stopped: collections.Counter[str] = collections.Counter()
-    wrong = 0
+    total, stopped, wrong = collections.Counter[str](), collections.Counter[str](), 0
     with ThreadPoolExecutor(options.jobs) as pool:
-        for seed, (name, compared, stops, why) in zip(seeds, pool.map(lambda s: one(s, options.target), seeds), strict=True):
+        for seed, (name, compared, stops, why) in zip(seeds, pool.map(lambda s: one(s, options.target, options.packed), seeds), strict=True):
             total[name] += compared
             stopped[name] += stops
+            wrong += bool(why)
             if why:
-                wrong += 1
                 print(f"seed {seed}, {name}: {why[:600]}")
     shutil.rmtree(BUILT, ignore_errors=True)
     for name in sorted(total):

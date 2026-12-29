@@ -31,6 +31,8 @@ public final class Num extends Item {
     public Num comp3() { return as(st.ibm ? IbmFormats.COMP3 : GnuFormats.COMP3); }
     /** Binary of the machine. */
     public Num comp5() { return as(st.ibm ? IbmFormats.COMP5 : GnuFormats.COMP5); }
+    /** Big-endian binary that uses all its bytes. */
+    public Num compx() { return as(GnuFormats.COMPX); }
     /** USAGE INDEX */
     public Num index() { return as(GnuFormats.INDEX); }
     public Num occurs(int n) { occurs = n; return this; }
@@ -50,7 +52,8 @@ public final class Num extends Item {
 
     /** What GnuCOBOL reads in bytes that are not digits; the program stops where that is not known. */
     private Raw raw(int o, CobolError e) {
-        if (Raw.at(this, st.mem, o)) return new Raw(Arrays.copyOfRange(st.mem, o, o + size), scale);
+        if (Raw.at(this, st.mem, o)) return new Raw(Arrays.copyOfRange(st.mem, o, o + size), scale, signed);
+        if (Raw.unsignedPacked(this, st.mem, o) instanceof byte[] digits) return new Raw(digits, scale, signed);
         throw e;
     }
 
@@ -67,7 +70,9 @@ public final class Num extends Item {
             String s = st.chars(o, size);
             return dress(s.substring(0, size - scale) + s.substring(size - scale).replace(' ', '0'), false);
         }
-        try { return pointed(CoboleanNumber.show(this, load(o))); } catch (CobolError e) { return pointed(raw(o, e).shown(st.comma)); }
+        try { return pointed(CoboleanNumber.show(this, load(o))); } catch (CobolError e) {
+            return pointed(Raw.settled(raw(o, e)) instanceof Dec v && !(v instanceof Raw) ? CoboleanNumber.show(this, v) : raw(o, e).shown(st.comma));
+        }
     }
 
     private String dress(String digits, boolean neg) { return pointed(CoboleanNumber.dress(this, digits, neg)); }
@@ -93,8 +98,8 @@ public final class Num extends Item {
         int o = at(ix);
         if (Raw.at(this, st.mem, o) || !signed && spaces(o)) return st.chars(o, size);
         Dec v = load(o);
-        if (format.wholeBytes()) throw new CobolError("COMP-5 as text");
-        if (format == GnuFormats.COMP && !v.digitsAtMost(digits)) throw new CobolError("binary field over its PICTURE");
+        if (format.wholeBytes() && format != GnuFormats.COMPX) throw new CobolError("COMP-5 as text");
+        if ((format == GnuFormats.COMP || format == GnuFormats.COMPX) && !v.digitsAtMost(digits)) throw new CobolError("binary field over its PICTURE");
         return padded(v, digits);
     }
 
@@ -114,10 +119,11 @@ public final class Num extends Item {
     public void setCheckedRounded(Dec v, Dec... ix) { store(v, true, true, at(ix), false); }
     public void setCheckedRounded(long v, Dec... ix) { setCheckedRounded(Dec.of(v, 0), ix); }
 
-    void store(Dec v, boolean rounded, boolean checked, int o, boolean move) {
+    void store(Dec number, boolean rounded, boolean checked, int o, boolean move) {
+        Dec v = Raw.takenBy(this, number);
         if (v instanceof Raw r) {
             if (rounded || checked) throw new CobolError("invalid digits");
-            r.store(this, o);
+            System.arraycopy(r.moved(this), 0, st.mem, o, size);
             return;
         }
         Dec d = v.toScale(scale, rounded);
@@ -125,14 +131,20 @@ public final class Num extends Item {
         // GnuCOBOL keeps the sign of a negative number whose digits are all lost; the model stops
         if (!checked && v.sign() < 0 && signed && !format.binary() && (move || !d.isZero()) && d.lowDigitsZero(digits))
             throw new CobolError("negative zero");
-        if (move && format == GnuFormats.COMP && !d.fitsLong() && d.coefficient().abs().bitLength() > 64) throw new CobolError("binary overflow");
+        if (move && (format == GnuFormats.COMP || format == GnuFormats.COMPX) && !d.fitsLong() && d.coefficient().abs().bitLength() > 64) throw new CobolError("binary overflow");
         format.store(st.mem, o, this, d);
     }
 
-    /** MOVE of characters. */
+    /** MOVE of characters. A zero keeps the minus sign of the text, in a field that can hold it. */
     void putText(int o, String s) {
         String t = s.isEmpty() ? st.ibm && format.zoned() ? "0" : " " : s;
-        store(Texts.textToNum(t, (format.zoned() ? digits : 38) - scale, scale), false, false, o, true);
+        int whole = (format.zoned() ? digits : 38) - scale;
+        var typed = st.ibm ? java.util.Optional.<Boolean>empty() : CoboleanText.minusText(Texts.pointed(t), whole, scale);
+        String zero = typed.isPresent() && signed ? GnuFormats.minusZero(this) : null;
+        if (typed.isEmpty()) store(Texts.textToNum(t, whole, scale), false, false, o, true);
+        else if (zero == null) store(Dec.of(0, 0), false, false, o, true);
+        else if (typed.get()) System.arraycopy(zero.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), 0, st.mem, o, size);
+        else throw new CobolError("negative zero");
     }
 
     @Override void initial(int o) {

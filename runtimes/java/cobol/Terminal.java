@@ -53,13 +53,18 @@ final class Terminal implements Outside {
                     line = n / part; col = n % part; zero = true; top = line == 0 && col > 0; here = false;
                 }
                 else if (LOOKS.containsKey(w)) looks.add(w);
-                else if (w.startsWith("FG=")) fg = Integer.parseInt(w.substring(3));
-                else if (w.startsWith("BG=")) bg = Integer.parseInt(w.substring(3));
+                else if (w.startsWith("FG=")) fg = colour(w, given, 7);
+                else if (w.startsWith("BG=")) bg = colour(w, given, 0);
                 else if (w.startsWith("PROMPT=")) prompt = w.substring(7).replace("SPACE", " ");
                 else if (w.startsWith("UPDATE=")) update = characters(given.get(Integer.parseInt(w.substring(8))));
                 else if (w.startsWith("ERASE") || w.startsWith("BLANK")) erase = w;
                 else options.add(w);
             }
+        }
+        /** GnuCOBOL has no colour above 7. */
+        private static int colour(String word, List<Passed> given, int usual) {
+            int n = number(word.substring(3), given);
+            return n < 8 ? n : usual;
         }
         private static int number(String word, List<Passed> given) {
             if (!word.startsWith("<")) return Integer.parseInt(word);

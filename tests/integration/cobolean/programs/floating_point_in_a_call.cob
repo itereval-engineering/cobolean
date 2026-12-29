@@ -1,0 +1,30 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. FCALL.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 D COMP-2 VALUE 1.25.
+       01 F COMP-1 VALUE 0.1.
+       01 T. 05 E COMP-2 OCCURS 3 VALUE 0.7.
+       PROCEDURE DIVISION.
+           CALL "SUBF" USING D F T.
+           DISPLAY D " " F " " E(2).
+           CALL "SUBF" USING BY CONTENT D F T.
+           DISPLAY D " " F " " E(2).
+           CALL "SUBF" USING E(1) F T.
+           DISPLAY E(1) " " E(2).
+           STOP RUN.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SUBF.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 N COMP-2 VALUE 0.
+       LINKAGE SECTION.
+       01 D COMP-2.
+       01 F COMP-1.
+       01 T. 05 E COMP-2 OCCURS 3.
+       PROCEDURE DIVISION USING D F T.
+           ADD D F GIVING N. COMPUTE D = D * 3 + N.
+           COMPUTE F = N / 3. MOVE N TO E(2). DISPLAY N.
+           GOBACK.
+       END PROGRAM SUBF.
+       END PROGRAM FCALL.

@@ -22,7 +22,8 @@ final class GnuFormats {
 
     static final NumFormat DISPLAY = new Zoned(false, false), LEADING = new Zoned(true, false),
         SEPARATE_TRAILING = new Zoned(false, true), SEPARATE_LEADING = new Zoned(true, true),
-        COMP3 = new Packed(), COMP = new Binary(false), COMP5 = new Binary(true), INDEX = new Binary(true);
+        COMP3 = new Packed(), COMP = new Binary(false, false), COMP5 = new Binary(true, true), COMPX = new Binary(true, false),
+        INDEX = new Binary(true, true);
 
     private static final class Zoned extends Format {
         private final boolean leading, separate;
@@ -150,8 +151,8 @@ final class GnuFormats {
 
     /** COMP: big-endian, keeps the digits of the PICTURE. COMP-5 and INDEX: little-endian, keeps the bytes. */
     private static final class Binary extends Format {
-        private final boolean whole;
-        Binary(boolean whole) { this.whole = whole; }
+        private final boolean whole, little;
+        Binary(boolean whole, boolean little) { this.whole = whole; this.little = little; }
 
         @Override public int size(int digits) { return digits <= 2 ? 1 : digits <= 4 ? 2 : digits <= 9 ? 4 : 8; }
         @Override public boolean wholeBytes() { return whole; }
@@ -162,7 +163,7 @@ final class GnuFormats {
         }
 
         @Override public Dec load(byte[] m, int o, Num k) {
-            int size = k.size, step = whole ? -1 : 1, i = whole ? o + size - 1 : o;
+            int size = k.size, step = little ? -1 : 1, i = little ? o + size - 1 : o;
             long v = k.signed ? m[i] : m[i] & 255;
             for (int j = 1; j < size; j++) { i += step; v = v << 8 | m[i] & 255; }
             if (v < 0 && !k.signed) return Dec.of(new BigInteger(Long.toUnsignedString(v)), k.scale);
@@ -180,7 +181,7 @@ final class GnuFormats {
         }
 
         private void put(byte[] m, int o, Num k, long v) {
-            for (int j = 0; j < k.size; j++) { m[whole ? o + j : o + k.size - 1 - j] = (byte) v; v >>= 8; }
+            for (int j = 0; j < k.size; j++) { m[little ? o + j : o + k.size - 1 - j] = (byte) v; v >>= 8; }
         }
     }
 }

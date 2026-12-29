@@ -174,7 +174,11 @@ impl Ws {
         pointer: impl Into<Val<'a>>,
         parts: &[&dyn Arg],
     ) -> Bool {
-        self.string(self.sub_area(to, start.into(), length.into())?, pointer.into(), parts)
+        let area = self.sub_area(to, start.into(), length.into())?;
+        if area.is_empty() {
+            return bad("STRING into no character");
+        }
+        self.string(area, pointer.into(), parts)
     }
 
     fn string(&mut self, area: Range<usize>, pointer: Val, parts: &[&dyn Arg]) -> Bool {
@@ -201,7 +205,7 @@ impl Ws {
         }
         self.mem[area].copy_from_slice(&buf);
         if let Some(p) = pointer {
-            self.put_int(p, off as i128 + 1)?;
+            self.put_place(p, off as i128 + 1)?;
         }
         Ok(fine)
     }
@@ -278,14 +282,14 @@ impl Ws {
                 }
             }
             if let Some(l) = optional(f[2].val(), place)? {
-                self.put_int(l, piece.len() as i128)?;
+                self.put_place(l, piece.len() as i128)?;
             }
         }
         if let Some(l) = tally {
             self.put_int(l, self.get_int(l)? + filled)?;
         }
         if let Some(l) = pointer {
-            self.put_int(l, off as i128 + 1)?;
+            self.put_place(l, off as i128 + 1)?;
         }
         Ok(off >= src.len())
     }

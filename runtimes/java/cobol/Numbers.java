@@ -2,6 +2,7 @@ package cobol;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /** The functions on numbers. A calculated number is a Dec; a size known at compile time is an int. */
 public final class Numbers {
@@ -11,6 +12,12 @@ public final class Numbers {
     public static Dec dec(long v) { return Dec.of(v, 0); }
     public static Dec dec(String s) {
         int dot = s.indexOf('.');
+        if (s.length() <= 18) {
+            long n = 0;
+            int minus = s.startsWith("-") ? 1 : 0;
+            for (int i = minus; i < s.length(); i++) if (i != dot) n = n * 10 + s.charAt(i) - '0';
+            return Dec.of(minus == 1 ? -n : n, dot < 0 ? 0 : s.length() - dot - 1);
+        }
         return dot < 0 ? Dec.of(new BigInteger(s), 0)
             : Dec.of(new BigInteger(s.substring(0, dot) + s.substring(dot + 1)), s.length() - dot - 1);
     }
@@ -47,6 +54,9 @@ public final class Numbers {
     }
     public static Dec sqrt(Dec a) { return CoboleanNumber.sqrt(a); }
 
+    /** EXP, EXP10, LOG, LOG10, SIN, COS, TAN, ASIN, ACOS and ATAN. */
+    public static Dec realFunction(Dec a, String name) { return Real.function(a, name); }
+
     /** FUNCTION INTEGER: the greatest integer not above a. */
     public static Dec floor(Dec a) {
         Dec q = intpart(a);
@@ -56,19 +66,37 @@ public final class Numbers {
     public static Dec intpart(Dec a) { return a.toScale(0, false); }
     public static Dec fabs(Dec a) { return a.abs(); }
 
-    private static Dec whole(Dec a, Dec b, String f) {
-        if (!a.isInteger() || !b.isInteger()) throw new CobolError(f + " of decimals");
+    /**
+     * How a comparison orders two numbers when one is in a floating-point field: equal within a ten-millionth of the larger one.
+     * GnuCOBOL calculates this in floating point: too close to the limit, the program stops.
+     */
+    public static Dec floatOrder(Dec a, Dec b) {
+        int s = Math.max(a.scale(), b.scale());
+        BigInteger x = a.toScale(s, false).coefficient(), y = b.toScale(s, false).coefficient();
+        BigInteger most = x.abs().max(y.abs()), apart = x.subtract(y).abs().multiply(BigInteger.valueOf(10_000_000));
+        if (apart.signum() == 0) return Dec.of(0, 0);
+        if (apart.subtract(most).abs().multiply(BigInteger.valueOf(100_000_000)).compareTo(most) <= 0)
+            throw new CobolError("floating-point numbers at the limit of equality");
+        return Dec.of(apart.compareTo(most) < 0 ? 0 : x.compareTo(y), 0);
+    }
+
+    /** FUNCTION MAX of two numbers when one is in a floating-point field: the first one if they are equal for `floatOrder`. */
+    public static Dec floatMax(Dec a, Dec b) { return floatOrder(b, a).sign() > 0 ? b : a; }
+    public static Dec floatMin(Dec a, Dec b) { return floatOrder(b, a).sign() < 0 ? b : a; }
+
+    private static Dec rest(Dec a, Dec b, String f) {
+        int s = Math.max(a.decimals(), b.decimals());
         if (b.isZero()) throw new CobolError(f + " by zero");
-        return Dec.of(a.coefficient().remainder(b.coefficient()), 0);
+        return Dec.of(a.toScale(s, false).coefficient().remainder(b.toScale(s, false).coefficient()), s);
     }
     /** FUNCTION MOD: the sign of b. */
     public static Dec fmod(Dec a, Dec b) {
-        Dec r = whole(a, b, "MOD");
-        return r.sign() * b.sign() < 0 ? r.plus(b) : r;
+        Dec r = rest(a, b, "MOD");
+        return CoboleanNumber.inArgument(r.sign() * b.sign() < 0 ? r.plus(b) : r);
     }
     public static Dec fmod(Dec a, int b) { return fmod(a, dec(b)); }
     /** FUNCTION REM: the sign of a. */
-    public static Dec frem(Dec a, Dec b) { return whole(a, b, "REM"); }
+    public static Dec frem(Dec a, Dec b) { return CoboleanNumber.inArgument(rest(a, b, "REM")); }
     public static Dec frem(Dec a, int b) { return frem(a, dec(b)); }
 
     // -- what is kept of a computed value
@@ -126,7 +154,13 @@ public final class Numbers {
      * Between two COMP-3 of other sizes it looks at the number instead, once its decimals are cut. */
     public static String moved(Ref source, Ref target) {
         if (!(target.item() instanceof Num t && source.item() instanceof Num s && t.signed && s.signed)) throw new CobolError("numbers with a sign expected");
-        Dec n = s.load(source.off());
+        if (Raw.at(s, s.st.mem, source.off())) {
+            byte[] b = Arrays.copyOfRange(s.st.mem, source.off(), source.off() + s.size);
+            return new String(new Raw(b, s.scale, true).moved(t), StandardCharsets.ISO_8859_1);
+        }
+        byte[] digits = Raw.unsignedPacked(s, s.st.mem, source.off());
+        if (digits != null && t.format == GnuFormats.COMP3 && t.digits == s.digits && t.scale == s.scale) return source.text();
+        Dec n = digits != null ? new Raw(digits, s.scale, true).calculated() : s.load(source.off());
         boolean minus = n.sign() < 0 || source.text().equals(GnuFormats.minusZero(s));
         n = n.toScale(t.scale, false);
         if (t.format == GnuFormats.COMP3 && s.format == GnuFormats.COMP3 && (t.digits != s.digits || t.scale != s.scale)) minus = n.sign() < 0;

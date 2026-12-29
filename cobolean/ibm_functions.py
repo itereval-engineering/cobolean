@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from cobolean.parser.model import Item
 
 EXACT = 10**15  # long hexadecimal floating point holds every whole number up to 2 ** 56
+LONGEST = 31  # digits of the longest number
 Range = tuple[int, int]
 #: numeric functions with an integer result of at most 9 digits
 INTEGERS = {"length", "ord_", "integer_of_date", "integer_of_day", "date_of_integer", "test_date", "test_numval", "numval_c_error", "argument_count"}
@@ -123,9 +124,23 @@ def is_whole(e: tuple, items: dict[str, Item]) -> bool:
     return e[0] in ("neg", "add", "sub", "mul") and all(is_whole(x, items) for x in e[1:])
 
 
-def check_mod(args: list[tuple], items: dict[str, Item], line: int) -> None:
-    """The result of MOD has as many digits as the shorter argument, and loses the others."""
+def whole_operands(e: tuple, items: dict[str, Item]) -> bool:
+    """A calculation on whole numbers and NUMVAL: only the data say whether its result has decimals."""
+    if e[0] == "prim" and e[1] in ("numval", "numval_c"):
+        return True
+    return is_whole(e, items) or e[0] in ("neg", "add", "sub", "mul", "div") and all(whole_operands(x, items) for x in e[1:])
+
+
+def whole_arguments(name: str, args: list[tuple], items: dict[str, Item], line: int) -> list[tuple]:
+    """The arguments of MOD or REM, which IBM wants whole: the program stops when the result of a calculation is not. The result
+    of MOD has as many digits as the shorter argument, and loses the others."""
+    if not all(whole_operands(x, items) for x in args):
+        raise Unsupported(f"FUNCTION {name} of a number that can have decimals (IBM)", line)
+    checked = [x if is_whole(x, items) else ("prim", "whole_within", (x, ("num", 14 if x[0] == "prim" else LONGEST, 0), ("num", 1, 0))) for x in args]
+    if name == "REM":
+        return checked
     first, second = (items[x[2]].kind if x[0] == "load" else None for x in args)
     digits = second[1] if second else len(str(abs(args[1][1]))) if args[1][0] == "num" else 99
     if first and first[3] and first[1] < digits or args[0][0] == "num" and args[0][1] < 0 and len(str(-args[0][1])) < digits:
         raise Unsupported("FUNCTION MOD of a signed number shorter than the divisor (IBM)", line)
+    return checked

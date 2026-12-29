@@ -21,7 +21,7 @@ def Holds (d : Nat) (sg : Bool) (u : Usage) (b : Bytes) (n : Int) : Prop :=
   | .sepT => Separate false d b n
   | .sepL => Separate true d b n
   | .comp3 => Packed size sg b n
-  | .comp => Binary size sg b n
+  | .comp | .compx => Binary size sg b n
   | .comp5 | .index => Binary size sg b.reverse n
   | .zdisp => Zoned 0xF0 (if sg then 0xC0 else 0xF0) 0xD0 false d (toEbcdic b) n
   | .zlead => Zoned 0xF0 (if sg then 0xC0 else 0xF0) 0xD0 true d (toEbcdic b) n
@@ -29,13 +29,13 @@ def Holds (d : Nat) (sg : Bool) (u : Usage) (b : Bytes) (n : Int) : Prop :=
   | .zcomp | .zcomp5 => Binary size sg (toEbcdic b) n
 
 /-- Binary fields whose capacity is that of their bytes, not of their PICTURE. -/
-def native (u : Usage) : Bool := u = .comp5 ∨ u = .index ∨ u = .zcomp5
+def native (u : Usage) : Bool := u = .comp5 ∨ u = .compx ∨ u = .index ∨ u = .zcomp5
 def binary (u : Usage) : Bool := native u ∨ u = .comp ∨ u = .zcomp
 
 /-- The PICTUREs that COBOL allows: 1 to 38 digits, 18 for a binary field. -/
 def Valid (d : Nat) (u : Usage) : Prop := 0 < d ∧ (binary u = true → d ≤ 18)
 
-/-- What a field keeps of the whole number `n`: its low-order digits, or its low-order bytes for COMP-5, without the sign
+/-- What a field keeps of the whole number `n`: its low-order digits, or its low-order bytes for COMP-5 and COMP-X, without the sign
 if the PICTURE has no S. -/
 def kept (d : Nat) (sg : Bool) (u : Usage) (n : Int) : Int :=
   let size := (Kind.num d 0 sg u).size
@@ -227,6 +227,9 @@ theorem put_packed (d : Nat) (sg : Bool) {u : Usage} (hu : u = .comp3 ∨ u = .z
 theorem size_pos (d : Nat) (sg : Bool) {u : Usage} (h : binary u = true) : 0 < (Kind.num d 0 sg u).size := by
   cases u <;> simp [binary, native] at h <;> simp only [Kind.size] <;> (repeat' split) <;> decide
 
+theorem size_le (d : Nat) (sg : Bool) {u : Usage} (h : binary u = true) : (Kind.num d 0 sg u).size ≤ 8 := by
+  cases u <;> simp [binary, native] at h <;> simp only [Kind.size] <;> (repeat' split) <;> decide
+
 theorem two_bytes (k : Nat) : (2 : Nat) ^ (8 * k) = 256 ^ k := by rw [Nat.pow_mul]
 
 theorem half_bytes {k : Nat} (h : 0 < k) : (256 : Nat) ^ k = 2 ^ (8 * k - 1) * 2 := by
@@ -347,6 +350,7 @@ theorem put_binary {d : Nat} (sg : Bool) {u : Usage} (hu : binary u = true) (hd 
   · exact bin (.inl rfl) _ (dec (.inl rfl))
   · simp only [Holds, putNum]
     simpa using nat rfl
+  · exact nat rfl
   · simp only [Holds, putNum]
     simpa using nat rfl
   · simp only [Holds, putNum, ebcdic_back]
@@ -354,7 +358,7 @@ theorem put_binary {d : Nat} (sg : Bool) {u : Usage} (hu : binary u = true) (hd 
   · simp only [Holds, putNum, ebcdic_back]
     exact nat rfl
 
-/-- **What the model writes in a numeric field holds the number that the field keeps**, in each of the thirteen formats. -/
+/-- **What the model writes in a numeric field holds the number that the field keeps**, in each of the fourteen formats. -/
 theorem put_holds {d : Nat} {u : Usage} (hv : Valid d u) (sg : Bool) (n : Int) :
     Holds d sg u (putNum d sg u (Kind.num d 0 sg u).size n) (kept d sg u n) := by
   cases hb : binary u

@@ -21,7 +21,7 @@ final class FileHost {
     /** The number that `n` would read at the place `off` of some other bytes. */
     static Dec number(Num n, byte[] b, int off) {
         try { return n.format.load(b, off, n); } catch (CobolError e) {
-            if (Raw.at(n, b, off)) return new Raw(Arrays.copyOfRange(b, off, off + n.size), n.scale).calculated();
+            if (Raw.at(n, b, off)) return new Raw(Arrays.copyOfRange(b, off, off + n.size), n.scale, n.signed).calculated();
             throw e;
         }
     }

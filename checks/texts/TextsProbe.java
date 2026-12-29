@@ -45,7 +45,7 @@ public final class TextsProbe {
                     if (p[3].equals("1")) u.signed();
                     yield switch (p[4]) {
                         case "lead" -> u.leading(); case "sepT" -> u.separateTrailing(); case "sepL" -> u.separateLeading();
-                        case "comp" -> u.comp(); case "comp3" -> u.comp3(); case "comp5" -> u.comp5(); case "index" -> u.index();
+                        case "comp" -> u.comp(); case "comp3" -> u.comp3(); case "comp5" -> u.comp5(); case "compx" -> u.compx(); case "index" -> u.index();
                         default -> u;
                     };
                 }

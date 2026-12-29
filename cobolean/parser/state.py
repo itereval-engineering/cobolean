@@ -176,6 +176,13 @@ class ParserState(Outside):
         if "SORT-RETURN" not in self.p.by:
             self.p.by["SORT-RETURN"] = [self.hidden("SORT-RETURN", ("num", 4, 0, True, "zcomp") if self.ibm else ("num", 9, 0, True, "index"), ("num", 0, 0))]
 
+    def tally(self, ln: int) -> None:
+        """The special register TALLY. Contained programs share it: they are refused."""
+        if "TALLY" not in self.p.by:
+            if self.ibm:
+                raise Unsupported("special register TALLY", ln)
+            self.p.by["TALLY"] = [self.hidden("TALLY", ("num", 5, 0, False, "comp"), ("num", 0, 0))]
+
     def rc(self) -> Item:
         """RETURN-CODE (contained programs share it)."""
         if self.rc_item is None:

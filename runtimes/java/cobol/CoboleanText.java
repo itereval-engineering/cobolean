@@ -46,23 +46,23 @@ final class CoboleanText {
         return (int) count(body.substring(point), c -> isDigitCell(c) && c != '$');
     }
 
-    /** What the PICTURE and the value give before anything is printed. */
-    private static final class Edited {
-        final String cells;
-        final char floating; // the floating symbol, or 0
-        final boolean odd; // measured: a sign closing a purely floating currency string holds a digit
-        final int point; // first position after the integer part
-        final int[] under; // the digit under each position
-        final boolean zero;
-        final boolean negative;
-        final int firm; // first position that prints
-        final boolean[] blank; // the positions of a space, for a number with spaces: they count as digits
+    /** What the PICTURE alone decides: read once for each field, then used for every number. */
+    static final class Shape {
+        private final String cells;
+        private final char floating; // the floating symbol, or 0
+        private final boolean odd; // measured: a sign closing a purely floating currency string holds a digit
+        private final int point; // first position after the integer part
+        private final boolean[] digit; // the positions that take a digit
+        private final int digits; // how many they are
+        private final int decimals; // and how many after the point
+        private final int start; // first position of 9, Z or *, or the length
+        private final int nine; // first position of 9, or the length
+        private final boolean star;
+        private final String wrong; // why no number can be edited, or null
 
-        /** `raw`: the bytes of a number with spaces, or null. */
-        Edited(String pic, Dec v, Raw raw) {
+        Shape(String pic) {
             cells = pic.replace("V", "");
             int n = cells.length();
-            blank = new boolean[n];
             char f = 0;
             for (char c : new char[] {'-', '+', '$'}) {
                 if (cells.indexOf(c) != cells.lastIndexOf(c)) f = c;
@@ -71,57 +71,119 @@ final class CoboleanText {
             boolean closing = closes(cells);
             odd = closing && f == '$' && first(cells, "9Z*", -1) < 0;
             point = Math.min(first(pic, ".V", closing && !odd ? n - 1 : n), n);
-            check(pic);
-            under = raw == null ? spread(v) : spread(raw);
-            zero = raw == null ? java.util.Arrays.stream(under).allMatch(d -> d == 0) : new String(aligned(raw), 0).chars().allMatch(c -> c == '0');
-            negative = raw == null && v.coefficient().signum() < 0 && !zero;
-            int i = 0;
-            while (i < n && cells.charAt(i) != '9' && under[i] == 0) i++;
-            firm = Math.min(i, point);
+            digit = new boolean[n];
+            int all = 0;
+            int after = 0;
+            for (int i = 0; i < n; i++) {
+                digit[i] = isDigitCell(cells.charAt(i));
+                if (digit[i]) all++;
+                if (digit[i] && i >= point) after++;
+            }
+            digits = all;
+            decimals = after;
+            start = first(cells, "Z*9", n);
+            nine = first(cells, "9", n);
+            star = cells.indexOf('*') >= 0;
+            wrong = wrong(pic);
         }
 
-        private void check(String pic) {
+        private String wrong(String pic) {
             int end = cells.length();
             while (end > 0 && in("+-CRDB", cells.charAt(end - 1))) end--;
             if (end > 1 && end < cells.length() && cells.charAt(end - 1) == '$'
                     && cells.indexOf('$') == end - 1
                     && count(cells.substring(0, end - 1), c -> c != '+' && c != '-') > 0) {
-                throw new CobolError("PICTURE with a currency symbol before a closing sign");
+                return "PICTURE with a currency symbol before a closing sign";
             }
             if (floating != 0 && cells.indexOf(floating) >= first(pic, ".V", pic.length())) {
-                throw new CobolError("PICTURE floating after the decimal point only");
+                return "PICTURE floating after the decimal point only";
             }
+            return null;
+        }
+    }
+
+    /** What the PICTURE and the value give before anything is printed. */
+    private static final class Edited {
+        final Shape shape;
+        final String cells;
+        final char floating;
+        final boolean odd;
+        final int point;
+        final int[] under; // the digit under each position
+        final boolean zero;
+        final boolean negative;
+        final int firm; // first position that prints
+        final Character[] copied; // the byte printed as it is there, for a number whose bytes are not all digits: it counts as a digit; or null
+
+        /** `raw`: the bytes of a number whose bytes are not all digits, or null. */
+        Edited(Shape shape, Dec v, Raw raw) {
+            this.shape = shape;
+            cells = shape.cells;
+            floating = shape.floating;
+            odd = shape.odd;
+            point = shape.point;
+            int n = cells.length();
+            if (shape.wrong != null) throw new CobolError(shape.wrong);
+            copied = raw == null ? null : new Character[n];
+            under = new int[n];
+            zero = raw == null ? spread(v) : spread(raw);
+            negative = raw == null && v.sign() < 0 && !zero;
+            int i = 0;
+            while (i < n && cells.charAt(i) != '9' && under[i] == 0) i++;
+            firm = Math.min(i, point);
         }
 
-        private int[] spread(Dec v) {
-            int places = decimals();
-            BigInteger rest = v.coefficient().abs().multiply(BigInteger.TEN.pow(places))
+        /** The digits of |v|, cut to the decimals of the PICTURE. Are they all zeros? */
+        private boolean spread(Dec v) {
+            int more = shape.decimals - v.scale();
+            if (!v.fitsLong() || v.asLong() == Long.MIN_VALUE || v.scale() < 0 || more > 18) return spreadLarge(v);
+            long rest = Math.abs(v.asLong());
+            if (more > 0) {
+                if (rest > Long.MAX_VALUE / Dec.P[more]) return spreadLarge(v);
+                rest *= Dec.P[more];
+            } else if (more < 0) rest = more < -18 ? 0 : rest / Dec.P[-more];
+            boolean none = true;
+            for (int i = under.length - 1; i >= 0 && rest != 0; i--) {
+                if (!shape.digit[i]) continue;
+                long q = rest / 10;
+                under[i] = (int) (rest - q * 10);
+                none &= under[i] == 0;
+                rest = q;
+            }
+            return none;
+        }
+
+        private boolean spreadLarge(Dec v) {
+            BigInteger rest = v.coefficient().abs().multiply(BigInteger.TEN.pow(shape.decimals))
                     .divide(BigInteger.TEN.pow(v.scale()));
-            int[] ds = new int[cells.length()];
-            for (int i = cells.length() - 1; i >= 0; i--) {
-                if (!isDigitCell(cells.charAt(i))) continue;
+            boolean none = true;
+            for (int i = under.length - 1; i >= 0; i--) {
+                if (!shape.digit[i]) continue;
                 BigInteger[] qr = rest.divideAndRemainder(BigInteger.TEN);
-                ds[i] = qr[1].intValue();
+                under[i] = qr[1].intValue();
+                none &= under[i] == 0;
                 rest = qr[0];
             }
-            return ds;
+            return none;
         }
 
-        private int decimals() { return (int) count(cells.substring(point), CoboleanText::isDigitCell); }
-
-        private byte[] aligned(Raw raw) { return raw.aligned((int) count(cells, CoboleanText::isDigitCell) - decimals(), decimals()); }
-
-        private int[] spread(Raw raw) {
-            byte[] t = aligned(raw);
-            int places = decimals();
-            int[] ds = new int[cells.length()];
-            for (int i = 0, k = 0; i < cells.length(); i++) {
-                if (!isDigitCell(cells.charAt(i))) continue;
-                blank[i] = t[k] == ' ' && k < t.length - places;
-                ds[i] = blank[i] ? 1 : t[k] == ' ' ? 0 : t[k] - '0';
+        /** The same for the bytes of a number whose bytes are not all digits. */
+        private boolean spread(Raw raw) {
+            int whole = shape.digits - shape.decimals;
+            String t = new String(raw.aligned(whole, shape.decimals), java.nio.charset.StandardCharsets.ISO_8859_1);
+            if (floating != 0 && !raw.spacesAndDigits()) throw new CobolError("invalid digits");
+            if (shape.star && t.replaceFirst("^0+", "").startsWith("B")) throw new CobolError("letter B under an asterisk");
+            for (int i = 0, k = 0; i < under.length; i++) {
+                if (!shape.digit[i]) continue;
+                char c = t.charAt(k);
+                if (isDigit(c)) under[i] = c - '0';
+                else if (k < whole || in("B+-,/", c)) {
+                    under[i] = 1;
+                    copied[i] = c == 'B' ? ' ' : c;
+                }
                 k++;
             }
-            return ds;
+            return t.chars().allMatch(c -> c == '0');
         }
 
         /** What an editing symbol prints. */
@@ -133,9 +195,9 @@ final class CoboleanText {
 
         /** An insertion character B or comma. */
         private char inserted(int i, char c) {
-            if (i < firm) return cells.indexOf('*') >= 0 && i > first(cells, "Z*9", i) ? '*' : ' ';
-            boolean late = i >= point && cells.substring(0, i).indexOf('9') < 0;
-            for (int j = 0; j < i; j++) late &= under[j] == 0;
+            if (i < firm) return shape.star && i > shape.start ? '*' : ' ';
+            boolean late = i >= point && shape.nine >= i;
+            for (int j = 0; j < i && late; j++) late = under[j] == 0;
             return late ? '0' : c == 'B' ? ' ' : ',';
         }
 
@@ -144,10 +206,13 @@ final class CoboleanText {
             char c = cells.charAt(i);
             boolean quiet = i < firm;
             char digit = (char) ('0' + under[i]);
-            if (in("CRD", c) || c == 'B' && i > 0 && cells.charAt(i - 1) == 'D') return printed(c);
-            if (in("0/.", c)) return c;
-            if (in("B,", c)) return inserted(i, c);
-            if (in("9Z*", c)) return !quiet ? digit : c == '*' ? '*' : ' ';
+            switch (c) {
+                case 'C', 'R', 'D': return printed(c);
+                case '0', '/', '.': return c;
+                case 'B', ',': return c == 'B' && i > 0 && cells.charAt(i - 1) == 'D' ? printed(c) : inserted(i, c);
+                case '9', 'Z', '*': return !quiet ? digit : c == '*' ? '*' : ' ';
+                default: break;
+            }
             if (i == 0 || i == cells.length() - 1 && c != floating && !odd) return printed(c);
             if (c == floating || odd) return quiet ? ' ' : digit;
             return quiet ? printed(c) : '\0'; // measured: a digit falls on the currency sign
@@ -162,14 +227,11 @@ final class CoboleanText {
             out[spot] = printed(floating);
         }
 
-        private boolean hasBlank() {
-            for (boolean x : blank) if (x) return true;
-            return false;
-        }
+        private boolean hasCopied() { return copied != null && java.util.Arrays.stream(copied).anyMatch(java.util.Objects::nonNull); }
 
         /** Drop the floating symbol next to the first printed position. */
         void dropFloat(char[] out) {
-            if (hasBlank()) { dropOnSpace(out); return; }
+            if (hasCopied()) { dropOnSpace(out); return; }
             int start = cells.indexOf(floating);
             char head = cells.charAt(0);
             if (start == 0 && firm > 1) out[0] = ' ';
@@ -187,32 +249,37 @@ final class CoboleanText {
         }
     }
 
+    /** For a Shape used once. */
     static String edit(String pic, boolean bwz, Dec v) {
-        return edit(new Edited(pic, v, null), bwz);
+        return new String(edit(new Shape(pic), bwz, v));
+    }
+
+    static char[] edit(Shape shape, boolean bwz, Dec v) {
+        return edit(new Edited(shape, v, null), bwz);
     }
 
     /**
-     * MOVE of digits and spaces. Before the point a space is printed as it is, and it stops the suppression of the zeros; after the point
-     * it is a 0. A floating symbol falls on the last space before the point.
+     * MOVE of bytes that are not all digits. Before the point such a byte is printed as it is, and it stops the suppression of the zeros;
+     * after the point it is a 0, but for `B+-,/`. `B` is a space. A floating symbol falls on the last space before the point.
      */
-    static String editSpaces(String pic, boolean bwz, Raw v) {
-        if (!v.spacesAndDigits()) throw new CobolError("invalid digits");
-        return edit(new Edited(pic, null, v), bwz);
+    static char[] editBytes(Shape shape, boolean bwz, Raw v) {
+        return edit(new Edited(shape, null, v), bwz);
     }
 
-    private static String edit(Edited e, boolean bwz) {
+    private static char[] edit(Edited e, boolean bwz) {
         char[] out = e.cells.toCharArray();
-        if (e.zero && (bwz || e.cells.indexOf('9') < 0)) {
-            boolean star = e.cells.indexOf('*') >= 0;
-            for (int i = 0; i < out.length; i++) out[i] = !star ? ' ' : out[i] == '.' ? '.' : '*';
-            return new String(out);
+        if (e.zero && (bwz || e.shape.nine == out.length)) {
+            for (int i = 0; i < out.length; i++) out[i] = !e.shape.star ? ' ' : out[i] == '.' ? '.' : '*';
+            return out;
         }
-        for (int i = 0; i < out.length; i++) out[i] = e.blank[i] && (in("9Z*", out[i]) || out[i] == e.floating) ? ' ' : e.cell(i);
+        for (int i = 0; i < out.length; i++) {
+            out[i] = e.copied != null && e.copied[i] != null && (in("9Z*", out[i]) || out[i] == e.floating) ? e.copied[i] : e.cell(i);
+        }
         char head = e.cells.charAt(0);
         int currency = e.cells.indexOf('$');
         if (e.floating != 0) e.dropFloat(out);
         else if (in("+-", head) && currency >= 0 && currency < out.length - 1) out[0] = head;
-        return new String(out);
+        return out;
     }
 
     // --- Value given to an edited field by an arithmetic statement ---------------------------
@@ -252,7 +319,8 @@ final class CoboleanText {
      */
     private static BigInteger fill(String text, int whole, int scale) {
         int point = text.indexOf('.');
-        int place = whole - (int) count(point < 0 ? text : text.substring(0, point), CoboleanText::isDigit);
+        int place = whole;
+        for (int i = 0; i < (point < 0 ? text.length() : point); i++) if (isDigit(text.charAt(i))) place--;
         int room = whole + scale;
         char[] field = new char[room + 1];
         java.util.Arrays.fill(field, '0');
@@ -265,7 +333,39 @@ final class CoboleanText {
             } else if (c == '.' && !pointed) pointed = true;
             else if (!isSpace(c) && c != ',' && place >= 0) return BigInteger.ZERO;
         }
-        return new BigInteger(new String(field));
+        if (room > 18) return new BigInteger(new String(field));
+        long n = 0;
+        for (char c : field) n = n * 10 + c - '0';
+        return BigInteger.valueOf(n);
+    }
+
+    /** Is {@code s} a minus sign with a value of zero, for a field of these positions? Then: is it made of digits otherwise? */
+    static java.util.Optional<Boolean> minusText(String s, int intDigits, int scale) {
+        String text = s.substring(skipSpaces(s));
+        if (!text.startsWith("-") || fill(text.substring(1), intDigits, scale).signum() != 0) return java.util.Optional.empty();
+        return java.util.Optional.of(plain(text.substring(1)));
+    }
+
+    private static int skipSpaces(String text) {
+        int start = 0;
+        while (start < text.length() && isSpace(text.charAt(start))) start++;
+        return start;
+    }
+
+    /** The number that a text gives to an edited field: 0 if anything but its sign is not made of digits. */
+    static Dec numberToEdit(String s) {
+        String text = s.substring(skipSpaces(s));
+        boolean negative = text.startsWith("-");
+        if (negative || text.startsWith("+")) text = text.substring(1);
+        if (count(text, CoboleanText::isDigit) > 38) throw new CobolError("more than 38 digits into an edited field");
+        if (!plain(text)) return Dec.of(0, 0);
+        int point = text.indexOf('.');
+        return signed(negative, number(text), point < 0 ? 0 : (int) count(text.substring(point), CoboleanText::isDigit));
+    }
+
+    /** Digits, spaces, commas and one point at most. */
+    private static boolean plain(String text) {
+        return text.indexOf('.') == text.lastIndexOf('.') && text.chars().allMatch(c -> isDigit(c) || isSpace(c) || c == ',' || c == '.');
     }
 
     /**
@@ -277,18 +377,14 @@ final class CoboleanText {
         if (ibm && (text.isEmpty() || !text.chars().allMatch(CoboleanText::isDigit))) {
             throw new CobolError("text that is not made of digits");
         }
-        int start = 0;
-        while (start < text.length() && isSpace(text.charAt(start))) start++;
-        text = text.substring(start);
+        text = text.substring(skipSpaces(text));
         boolean negative = text.startsWith("-");
         if (negative || text.startsWith("+")) text = text.substring(1);
         BigInteger value = fill(text, intDigits, scale);
         if (negative && value.signum() == 0) throw new CobolError("negative zero");
         if (intDigits + scale != 38 || ibm) return signed(negative, value, scale);
         int point = text.indexOf('.');
-        boolean plain = point == text.lastIndexOf('.')
-                && text.chars().allMatch(c -> isDigit(c) || isSpace(c) || c == ',' || c == '.');
-        if (plain) {
+        if (plain(text)) {
             BigInteger all = number(point < 0 ? text : text.substring(0, point)).multiply(BigInteger.TEN.pow(scale));
             if (all.bitLength() > 63) throw new CobolError("more digits than a binary field reads exactly");
         } else if (value.signum() != 0) {

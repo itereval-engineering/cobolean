@@ -8,12 +8,12 @@ import java.util.HexFormat;
 /** Runs the cases written by numbers_vs_python.py and numbers_vs_model.py with the library, one answer per line. */
 public final class NumbersRun {
     static Dec val(String s) {
-        if (s.startsWith("r")) { int c = s.indexOf(':'); return new Raw(HexFormat.of().parseHex(s.substring(c + 1)), Integer.parseInt(s.substring(1, c))); }
+        if (s.startsWith("r") || s.startsWith("R")) { int c = s.indexOf(':'); return new Raw(HexFormat.of().parseHex(s.substring(c + 1)), Integer.parseInt(s.substring(1, c)), s.startsWith("R")); }
         int i = s.indexOf('e'); return Dec.of(new BigInteger(s.substring(0, i)), Integer.parseInt(s.substring(i + 1)));
     }
     /** The value without useless zeros, and the decimals that the reference keeps: the next division depends on them. */
     static String str(Dec d) {
-        if (d instanceof Raw r) return "r" + r.decimals + ":" + HexFormat.of().formatHex(r.b);
+        if (d instanceof Raw r) return (r.signed ? "R" : "r") + r.decimals + ":" + HexFormat.of().formatHex(r.b);
         Dec t = CoboleanNumber.inArgument(d); return t.coefficient() + "e" + t.scale() + "/" + d.decimals();
     }
     static String content(String s) { return HexFormat.of().formatHex(s.getBytes(StandardCharsets.ISO_8859_1)); }
@@ -25,7 +25,7 @@ public final class NumbersRun {
         if (f[i + 2].equals("1")) n.signed();
         switch (usage) {
             case "disp" -> { } case "lead" -> n.leading(); case "sepT" -> n.separateTrailing(); case "sepL" -> n.separateLeading();
-            case "comp3" -> n.comp3(); case "comp" -> n.comp(); case "comp5" -> n.comp5(); case "index" -> n.index();
+            case "comp3" -> n.comp3(); case "comp" -> n.comp(); case "comp5" -> n.comp5(); case "compx" -> n.compx(); case "index" -> n.index();
             default -> throw new IllegalArgumentException(f[i + 3]);
         }
         return n;
@@ -157,6 +157,7 @@ public final class NumbersRun {
             case "fmax" -> Numbers.fmax(a); case "fmin" -> Numbers.fmin(a);
             case "floor" -> Numbers.floor(a[0]); case "intpart" -> Numbers.intpart(a[0]); case "fabs" -> Numbers.fabs(a[0]);
             case "fmod" -> Numbers.fmod(a[0], a[1]); case "frem" -> Numbers.frem(a[0], a[1]);
+            case "EXP", "EXP10", "LOG", "LOG10", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN" -> Numbers.realFunction(a[0], f[0]);
             case "sqrt" -> Numbers.sqrt(a[0]); case "drawn" -> Numbers.drawn(a[0]);
             case "chain" -> Numbers.div(a[0].plus(a[1]), a[2]).times(a[3]).minus(Numbers.div(a[1], a[0]));
             case "random" -> {

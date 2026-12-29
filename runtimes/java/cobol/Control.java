@@ -1,8 +1,6 @@
 package cobol;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Paragraphs, jumps, calls, the life of the storage, and the start and the end of the run. */
 public final class Control {
@@ -43,22 +41,21 @@ public final class Control {
 
     // -- paragraphs
     private static List<Para> paras;
-    private static final Map<Para, Integer> place = new HashMap<>();
 
     public static Para para(Runnable body) { return new Para(body); }
-    public static Jump goTo(Para p) { return new Jump(p); }
+    public static Jump goTo(Para p) { return p.jump; }
     public static Jump goBack() { return Jump.BACK; }
     public static Jump stopRun() { return Jump.STOP; }
 
     /** Paragraphs from `first` to the end of `last`, following GO TO. */
     public static void perform(Para first, Para last) {
-        int i = place.get(first);
+        int i = first.place;
         while (i < paras.size()) {
             Para p = paras.get(i);
             try { p.body.run(); }
             catch (Jump j) {
                 if (j.target == null) throw j;
-                i = place.get(j.target);
+                i = j.target.place;
                 continue;
             }
             if (p == last) return;
@@ -97,7 +94,7 @@ public final class Control {
         Run.ws = ws;
         Console.args = args;
         paras = List.of(all);
-        for (Para p : paras) place.put(p, place.size());
+        for (int i = 0; i < all.length; i++) all[i].place = i;
         try {
             try {
                 ws.ready();

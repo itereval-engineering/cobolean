@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from math import inf
 
-from cobolean.parser.model import Item
+from cobolean.parser.model import NATIVE, Item, ksize
 from cobolean.source import Tok
 
 #: effects of the statements on files, whose errors a USE procedure handles
@@ -246,6 +246,11 @@ C_SLEEP = {"sleep": 1, "usleep": 10**6}
 SYSTEM = {"SYSTEM", "SLEEP", "GETENV", "EXIT", "RAND", "SRAND"}
 
 
+def native(v: tuple, usage: str = "comp5") -> bool:
+    """An unsigned whole number in a native field of 8 bytes."""
+    return v[0] == "ref" and v[1][0] is not None and v[1][0].kind[2:] == (0, False, usage) and ksize(v[1][0].kind) == 8
+
+
 def refers(x: object, var: str) -> bool:
     """The address of `var` is an argument."""
     return isinstance(x, tuple) and (x[:2] == ("load", "ref") and x[2] == var or any(refers(y, var) for y in x))
@@ -273,9 +278,9 @@ def largest(e: tuple, kinds: Callable[[str], tuple]) -> float:
         return abs(e[1]) / 10 ** e[2]
     if e[0] == "load":
         kind = kinds(e[2])
-        if kind[0] != "num" or kind[4] == "comp5" and kind[1] > 9:
+        if kind[0] != "num" or kind[4] in NATIVE and kind[1] > 9:
             return inf
-        return 2 ** ((8 if kind[1] <= 2 else 16 if kind[1] <= 4 else 32) - kind[3]) if kind[4] == "comp5" else 10 ** (kind[1] - kind[2])
+        return 2 ** ((8 if kind[1] <= 2 else 16 if kind[1] <= 4 else 32) - kind[3]) if kind[4] in NATIVE else 10 ** (kind[1] - kind[2])
     if e[0] in ("add", "sub"):
         return largest(e[1], kinds) + largest(e[2], kinds)
     if e[0] == "mul":

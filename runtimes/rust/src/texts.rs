@@ -3,11 +3,13 @@ use crate::dec::Dec;
 use crate::ebcdic::{of_ebcdic, to_ebcdic};
 use crate::edit::swap_point;
 use crate::num::{self, differs};
+use crate::raw::{raw, unsigned_packed};
 use crate::rules;
 use crate::value::*;
 use crate::ws::Ws;
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 type Text = Result<Vec<u8>, Stop>;
 type Number = Result<Dec, Stop>;
@@ -53,11 +55,14 @@ pub fn compare_ebcdic<'a, 'b>(a: impl Into<Val<'a>>, b: impl Into<Val<'b>>) -> N
     compare_in(a.into(), b.into(), to_ebcdic)
 }
 
-/// The range of the characters start..start+length-1, counted from 1.
+/// Does the program follow IBM Enterprise COBOL? It has one mode.
+pub(crate) static IBM: AtomicBool = AtomicBool::new(false);
+
+/// The range of the characters start..start+length-1, counted from 1, among `size`. GnuCOBOL touches no character if the length is 0.
 pub(crate) fn part_range(size: usize, start: Dec, length: Dec) -> Res<std::ops::Range<usize>> {
     let (a, n) = (integer(start)?, integer(length)?);
     let size = size as i128;
-    if a < 1 || n < 1 || a > size || n > size || a - 1 + n > size {
+    if a < 1 || n < i128::from(IBM.load(Relaxed)) || a > size + 1 || n > size || a - 1 + n > size {
         return bad("reference modification out of range");
     }
     Ok(a as usize - 1..(a - 1 + n) as usize)
@@ -166,7 +171,10 @@ fn first(s: Val) -> Res<u8> {
 }
 
 pub fn ord_<'a>(s: impl Into<Val<'a>>) -> Number {
-    count(first(s.into())? as usize + 1)
+    match s.into().pattern()?.first() {
+        Some(c) => count(usize::from(*c) + 1),
+        None => bad("ORD of no character"), // GnuCOBOL reads the character that stands there
+    }
 }
 
 pub fn ord_ebcdic<'a>(s: impl Into<Val<'a>>) -> Number {
@@ -207,7 +215,7 @@ pub fn is_lower<'a>(s: impl Into<Val<'a>>) -> Bool {
 
 impl Ws {
     /// The text as the numeric conversions see it: with DECIMAL-POINT IS COMMA, `.` and `,` swap roles.
-    fn pointed<'a>(&self, s: Val<'a>) -> Res<Cow<'a, [u8]>> {
+    pub(crate) fn pointed<'a>(&self, s: Val<'a>) -> Res<Cow<'a, [u8]>> {
         let s = s.pattern()?;
         Ok(if self.comma { s.iter().map(|c| swap_point(*c)).collect::<Vec<_>>().into() } else { s })
     }
@@ -294,9 +302,18 @@ impl Ws {
             return bad("numbers with a sign expected");
         }
         let b = self.bytes(source.off, s.size)?;
-        let v = Dec::new(num::get(&from, b)?, from.scale);
-        let w = v.to_scale(k.scale);
+        if let Some(r) = raw(&from, b).filter(|_| !self.ibm) {
+            let mut to = vec![0; t.size];
+            r.put(&k, &mut to)?;
+            return Ok(to);
+        }
         let packed = k.usage == crate::data::Usage::Comp3 && from.usage == crate::data::Usage::Comp3;
+        let v = match unsigned_packed(&from, b).filter(|_| !self.ibm) {
+            Some(_) if packed && (k.digits, k.scale) == (from.digits, from.scale) => return Ok(b.to_vec()),
+            Some(r) => r.calculated(),
+            None => Dec::new(num::get(&from, b)?, from.scale),
+        };
+        let w = v.to_scale(k.scale);
         let minus = if packed && (k.digits, k.scale) != (from.digits, from.scale) {
             w.sign() < 0
         } else {

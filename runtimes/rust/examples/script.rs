@@ -87,6 +87,7 @@ fn tree(nodes: &mut std::iter::Peekable<std::vec::IntoIter<(Node, Vec<String>)>>
                     "comp3" => Usage::Comp3,
                     "comp" => Usage::Comp,
                     "comp5" => Usage::Comp5,
+                    "compx" => Usage::Compx,
                     "index" => Usage::Index,
                     "zdisp" => Usage::Zdisp,
                     "zlead" => Usage::Zlead,
@@ -333,7 +334,7 @@ fn step(ws: &mut Ws, name: &str, a: &[A]) -> Result<Out, Stop> {
     Ok(go! { ws name a;
     free
         div(x n, y n) power(x n, y n) quotient(x n, y n, z n) cut(x n, y n, z n) remainder(x n, y n, z n)
-        fmax(x s) fmin(x s) floor(x n) intpart(x n) fabs(x n) fmod(x n, y n) frem(x n, y n) sqrt(x n) drawn(x n)
+        fmax(x s) fmin(x s) floor(x n) intpart(x n) fabs(x n) fmod(x n, y n) frem(x n, y n) sqrt(x n) real_function(x n, y v) drawn(x n)
         float_error(x n, y n) settled(x n, y n, z n) certain(x n, y n) positive_root(x n)
         within(x n, y n) as_picture(x n, y n, z n) as_picture_rounded(x n, y n, z n) round_to(x n, y n, z v) is_class(x v, y v) edit_text(x v, y v)
         test_date(x n) integer_of_date(x n) integer_of_day(x n) date_of_integer(x n)

@@ -5,8 +5,17 @@ from cobolean.source import Unsupported
 
 OPERATIONS = ("add", "sub", "mul", "div", "pow", "neg")
 OURS = ("prim", "argument_quotient")
+#: EXP, LOG and the functions of an angle (lean/Cobol/Real.lean)
+REAL_FUNCTIONS = ("EXP", "EXP10", "LOG", "LOG10", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN")
 #: functions whose result has the decimals of their argument, or none
 KNOWN_DECIMALS = ("argument_quotient", "fabs", "floor", "intpart", "length")
+
+
+def completed(name: str, args: list) -> list:
+    """The arguments of the library for this function of COBOL."""
+    if name == "STORED-CHAR-LENGTH":
+        return [("prim", "trim_right", tuple(args))]
+    return [*args, ("str", name)] if name in REAL_FUNCTIONS else args
 
 
 def ends(divisor: tuple) -> bool:

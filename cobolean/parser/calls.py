@@ -33,6 +33,9 @@ class CallParser(ParserState):
         if name in ("SYSTEM", "system") and var is None and not self.ibm:
             out.append(self.shell_command(name, args, ret, no, ln))
             return
+        if name == "CBL_CHECK_FILE_EXIST" and var is None and not self.ibm:
+            self.file_details(out, args, ret, no, ln)
+            return
         if name in ROUTINES and var is None and not self.ibm:
             out.append(self.system_routine(name, args, ret, no, ln))
             return
@@ -139,6 +142,17 @@ class CallParser(ParserState):
             raise Unsupported("CALL argument", ln)
         names = [self.as_text(v, ln) for _, v in args] + [("str", "")] * (2 - len(args))
         return ("eff", "system_routine", (self.loc(ret) if ret else ("load", "ref", self.rc().name, ()), ("str", name), *names))
+
+    def file_details(self, out, args, ret, no, ln):
+        """CBL_CHECK_FILE_EXIST: the answer is a command's, to a field of its own; nothing changes in the second argument without a file."""
+        if len(args) != 2 or no or any(mode != "REFERENCE" for mode, _ in args) or args[1][1][0] != "ref":
+            raise Unsupported("CALL argument", ln)
+        (_, name), (_, (_, area)) = args
+        if name[0] == "ref" and self.is_num(name[1]) or area[2] or area[0].size and area[0].size < 16 or area[0].kind[0] not in ("group", "text"):
+            raise Unsupported("CALL argument", ln)
+        end = self.hidden("answer", ("num", 9, 0, False, "disp"), ("num", 0, 0))
+        out.append(("eff", "exchange", (("str", "FILE DETAILS"), ("num", 1, 0), self.as_text(name, ln), ("load", "ref", end.name, ()), self.loc(area))))
+        out.append(self.move(("ref", (end, (), None)), ret or (self.rc(), (), None), ln))
 
     def shell_command(self, name, args, ret, no, ln):
         """CALL "SYSTEM": GnuCOBOL never runs ON EXCEPTION. In lower case, it is the function of the

@@ -13,10 +13,10 @@ def checks (fuel : Nat) (k : Format) (neg : Bool) (mode : String) (n : Int) : R 
   let a ← (if (mode == "checked" || mode == "checked_rounded") then (do let t ← py_fits fuel k n; pure (!t)) else pure false : R Bool)
   if a then throw .size
   else
-    let b ← (if neg then (do let b ← (if k.signed then (do let b ← (if (!(k.usage == "comp" || k.usage == "comp5" || k.usage == "index" || k.usage == "zcomp" || k.usage == "zcomp5")) then (do let t ← pow (10 : Int) k.digits; let r ← mod (absolute n) t; pure (decide (r = (0 : Int)))) else pure false : R Bool); pure b) else pure false : R Bool); pure b) else pure false : R Bool)
+    let b ← (if neg then (do let b ← (if k.signed then (do let b ← (if (!(k.usage == "comp" || k.usage == "comp5" || k.usage == "compx" || k.usage == "index" || k.usage == "zcomp" || k.usage == "zcomp5")) then (do let t ← pow (10 : Int) k.digits; let r ← mod (absolute n) t; pure (decide (r = (0 : Int)))) else pure false : R Bool); pure b) else pure false : R Bool); pure b) else pure false : R Bool)
     if (b && ((decide (mode = "value")) || ((decide (mode = "rounded")) && (decide (n ≠ 0))))) then throw .cobol
     else
-      let c ← (if (decide (k.usage = "comp")) then (do let c ← (if (decide (mode = "value")) then (do let t ← pow (2 : Int) (64 : Int); pure (decide ((absolute n) ≥ t))) else pure false : R Bool); pure c) else pure false : R Bool)
+      let c ← (if ((k.usage == "comp" || k.usage == "compx")) then (do let c ← (if (decide (mode = "value")) then (do let t ← pow (2 : Int) (64 : Int); pure (decide ((absolute n) ≥ t))) else pure false : R Bool); pure c) else pure false : R Bool)
       if c then throw .cobol else pure n
 
 theorem kept_steps (f : Nat) (k : Format) (n s : Int) (mode : String) :
@@ -59,9 +59,9 @@ theorem lost (N G U Z M D W : Prop) [Decidable N] [Decidable G] [Decidable U] [D
 theorem checks_eq (f d sc : Nat) (sg : Bool) (u : Usage) {m : Store} (hm : m ≠ .raw) (n w : Int) :
     checks f (format d sc sg u) (decide (n < 0)) (modeName m) w =
       if (m = .check ∨ m = .checkround) ∧ !fits d sg u (Kind.num d sc sg u).size w then .error .size
-      else if n < 0 ∧ sg ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
+      else if n < 0 ∧ sg ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .compx ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
           ∧ w.natAbs % 10 ^ d = 0 ∧ (m = .move ∨ m = .round ∧ w ≠ 0) then .error .cobol
-      else if u = .comp ∧ m = .move ∧ 2 ^ 64 ≤ w.natAbs then .error .cobol
+      else if (u = .comp ∨ u = .compx) ∧ m = .move ∧ 2 ^ 64 ≤ w.natAbs then .error .cobol
       else .ok w := by
   have two : pow (2 : Int) 64 = .ok (2 ^ 64) := pow_nat 2 64
   have low : mod (w.natAbs : Int) (10 ^ d) = .ok ((w.natAbs % 10 ^ d : Nat) : Int) := by
@@ -70,9 +70,9 @@ theorem checks_eq (f d sc : Nat) (sg : Bool) (u : Usage) {m : Store} (hm : m ≠
   have m1 : (modeName m == "checked" || modeName m == "checked_rounded") = decide (m = .check ∨ m = .checkround) := by cases m <;> decide
   have m2 : decide (modeName m = "value") = decide (m = .move) := by cases m <;> decide
   have m3 : decide (modeName m = "rounded") = decide (m = .round) := by cases m <;> decide
-  have u1 : (!(usageName u == "comp" || usageName u == "comp5" || usageName u == "index" || usageName u == "zcomp" || usageName u == "zcomp5")) =
-      decide (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5) := by cases u <;> decide
-  have u2 : decide (usageName u = "comp") = decide (u = .comp) := by cases u <;> decide
+  have u1 : (!(usageName u == "comp" || usageName u == "comp5" || usageName u == "compx" || usageName u == "index" || usageName u == "zcomp" || usageName u == "zcomp5")) =
+      decide (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .compx ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5) := by cases u <;> decide
+  have u2 : (usageName u == "comp" || usageName u == "compx") = decide (u = .comp ∨ u = .compx) := by cases u <;> decide
   have zero : decide (((w.natAbs % 10 ^ d : Nat) : Int) = 0) = decide (w.natAbs % 10 ^ d = 0) := by rw [decide_eq_decide]; omega
   unfold checks
   simp only [fits_eq, show (format d sc sg u).digits = (d : Int) from rfl, show (format d sc sg u).usage = usageName u from rfl,
@@ -113,11 +113,11 @@ theorem stored_same (st : St) (f d sc : Nat) (sg : Bool) (u : Usage) (off : Nat)
   by_cases A : (m = .check ∨ m = .checkround) ∧ (!fits d sg u (Kind.num d sc sg u).size w) = true
   · rw [ite_eq_left A, ite_eq_left A]
   · rw [ite_eq_right A, ite_eq_right A]
-    by_cases B : n < 0 ∧ sg = true ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
+    by_cases B : n < 0 ∧ sg = true ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .compx ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
         ∧ w.natAbs % 10 ^ d = 0 ∧ (m = .move ∨ m = .round ∧ w ≠ 0)
     · rw [ite_eq_left B, ite_eq_left B]; exact ⟨_, rfl⟩
     · rw [ite_eq_right B, ite_eq_right B]
-      by_cases C : u = .comp ∧ m = .move ∧ 2 ^ 64 ≤ w.natAbs
+      by_cases C : (u = .comp ∨ u = .compx) ∧ m = .move ∧ 2 ^ 64 ≤ w.natAbs
       · rw [ite_eq_left C, ite_eq_left C]; exact ⟨_, rfl⟩
       · rw [ite_eq_right C, ite_eq_right C]
 

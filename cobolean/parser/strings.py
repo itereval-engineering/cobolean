@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from cobolean.parser.model import ZONED, Item
-from cobolean.parser.state import ParserState
-from cobolean.parser.trees import loads, locating
+from cobolean.parser.string_overlaps import StringOverlapParser
+from cobolean.parser.trees import locating
 from cobolean.source import Unsupported
 
 
-class StringParser(ParserState):
+class StringParser(StringOverlapParser):
     """STRING and UNSTRING."""
 
     # strings --------------------------------------------------------------------------------------------
@@ -77,9 +77,7 @@ class StringParser(ParserState):
         r = self.ref()
         if not self.takes_text(r[0]):
             raise Unsupported("STRING into non-text", ln)
-        # the first source copied onto itself does not change; later ones would read the new bytes
-        self_first = parts and parts[0][:1] == ("load",) and parts[0][2:] == (r[0].name, tuple(r[1])) and not self.at("WITH", "POINTER")
-        into = [self.loc((r[0], r[1], None), True) if r[2] is None else self.load(r, "text")]
+        into = self.loc((r[0], r[1], None), True) if r[2] is None else self.load(r, "text")
         ptr = ("none",)
         if self.at("WITH", "POINTER"):
             self.opt("WITH")
@@ -88,15 +86,15 @@ class StringParser(ParserState):
             if not self.is_num(pr) or pr[0].kind[2]:
                 raise Unsupported("STRING POINTER", ln)
             ptr = self.loc(pr)
-            into.append(ptr)
-        self.apart(into, parts[1 if self_first else 0 :], ln)
-        later = [x for part in parts[1:] if part[:1] == ("prim",) and part[1] != "part" for x in loads(part)]
-        self.apart(into, later, ln)  # GnuCOBOL calls a function once the parts before it are written
+            self.apart([into, ptr], parts, ln)
+        self.apart([into], parts[1::2], ln)
+        if r[2] is None:
+            f, args = "string_into", (into, ptr)
+        else:
+            f, args = "string_into_part", (self.loc((r[0], r[1], None), True), *into[2][1:], ptr)
+        parts = self.read_in_turn(out, into, (f, args), parts, ln)
         on, no = self.overflow("END-STRING")
-        if r[2] is not None:
-            self.branch(out, "string_into_part", (self.loc((r[0], r[1], None), True), *self.load(r, "text")[2][1:], ptr, *parts), no, on)
-            return
-        self.branch(out, "string_into", (self.loc(r, True), ptr, *parts), no, on)
+        self.branch(out, f, (*args, *parts), no, on)
 
     def s_unstring(self, out: list[tuple], ln: int) -> None:
         v = self.value()
@@ -117,12 +115,11 @@ class StringParser(ParserState):
         into = []
         while self.is_data():
             r = self.ref()
-            if r[0].kind[0] == "edited":
-                raise Unsupported("UNSTRING into edited", ln)
+            if r[0].kind[0] == "edited" and self.ibm:
+                raise Unsupported("UNSTRING into edited (IBM)", ln)
             into.append(self.loc(r))
             for word in ("DELIMITER", "COUNT"):
-                found = self.opt(word)
-                if found:
+                if found := self.opt(word):
                     self.opt("IN")
                 into.append(self.counted(ln) if found and word == "COUNT" else self.loc(self.ref()) if found else ("none",))
         ptr = tal = ("none",)
@@ -134,6 +131,7 @@ class StringParser(ParserState):
                 self.opt("WITH")
                 self.need("POINTER")
                 ptr = self.counted(ln)
+        src = self.read_before(out, src, dl, into)
         self.apart([x for x in [*into, ptr, tal] if x != ("none",)], [src, *dl[1::2]], ln)
         self.settled([*into, ptr, tal], ln)
         on, no = self.overflow("END-UNSTRING")

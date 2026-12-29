@@ -1,4 +1,4 @@
-"""Unsigned DISPLAY numbers whose bytes are not all digits. The expected lines are those of GnuCOBOL 3.1.2."""
+"""DISPLAY numbers whose bytes are not all digits. The expected lines are those of GnuCOBOL 3.1.2."""
 
 import shutil
 import subprocess
@@ -19,8 +19,11 @@ WORKING-STORAGE SECTION.
     05 X PIC X(5) VALUE " 12 3".
     05 A REDEFINES X PIC 9(5).
     05 B REDEFINES X PIC 9(3)V99.
+    05 V REDEFINES X PIC S9(5).
+    05 W REDEFINES X PIC S9(3)V99.
 01 S PIC X(2) VALUE " 3".
 01 I REDEFINES S PIC 99.
+01 J REDEFINES S PIC S99.
 01 T PIC 9(7) VALUE 5.
 01 C PIC S9(9) COMP VALUE 5.
 01 P PIC S9(7)V99 COMP-3.
@@ -29,6 +32,7 @@ WORKING-STORAGE SECTION.
 01 Z PIC ZZ,ZZ9.99.
 01 D PIC $$$,$$9.99.
 01 F PIC $ZZZZ9.
+01 K PIC ***,**9.
 01 N PIC S9(4) VALUE -3.
 01 U PIC 9(18) COMP-5 VALUE 9.
 PROCEDURE DIVISION.
@@ -41,6 +45,7 @@ ANSWERS = [
     ("COMPUTE T = A. DISPLAY T", "0001043"),
     ("DIVIDE A BY 3 GIVING T. DISPLAY T", "0000347"),
     ("ADD 1 TO A. DISPLAY A", "01044"),
+    ('MOVE " 0" TO S. COMPUTE A = A - I. DISPLAY A', "01043"),
     ("MOVE LOW-VALUES TO X. ADD A 7 GIVING C. DISPLAY C", "-000099993"),
     # MOVE copies the bytes, or takes the spaces for zeros
     ("MOVE A TO T. DISPLAY T", "0001203"),
@@ -50,6 +55,8 @@ ANSWERS = [
     ("MOVE A TO Z. DISPLAY Z", " 1,2 3.00"),
     ("MOVE A TO D. DISPLAY D", "  1,2$3.00"),
     ("MOVE SPACES TO X. MOVE A TO F. DISPLAY F", "$     "),
+    ('MOVE "ABC 1" TO X. MOVE A TO Z. DISPLAY Z', "A ,C 1.00"),
+    ('MOVE "xA,?-" TO X. MOVE B TO Z. DISPLAY Z', "   xA,.0-"),
     # comparisons
     ('IF A > 99999 DISPLAY "more" ELSE DISPLAY "less"', "less"),
     ('IF A = ZERO DISPLAY "zero" ELSE DISPLAY "other"', "other"),
@@ -58,13 +65,23 @@ ANSWERS = [
     # a subscript and a step count 0 for the same bytes
     ("DISPLAY E(I + 1)", "77"),
     ("PERFORM VARYING T FROM 1 BY I UNTIL T > 8 DISPLAY T END-PERFORM", "0000001\n0000004\n0000007"),
+    # with a sign, ADD of one field reads c - 48 too, and a comparison counts 0 for a space in the last place of its left side
+    ("ADD V TO T C. DISPLAY T SPACE C", "0158952 +000001048"),
+    ("COMPUTE T = V. DISPLAY T", "0001043"),
+    ("MOVE V TO N. DISPLAY N SPACE V SPACE W", "+1203 + 12 3 + 12.03"),
+    ("MOVE V TO P. MOVE V TO Z. DISPLAY P SPACE Z", "+0001203.00  1,2 3.00"),
+    ('MOVE "0 " TO S. IF V > J DISPLAY "more" ELSE DISPLAY "less"', "less"),
+    ('MOVE SPACES TO X. IF W > 3 DISPLAY "more" ELSE DISPLAY "less"', "more"),
 ]
 STOPS = [
     "ADD 0 TO A",  # GnuCOBOL leaves the bytes as they are
     "MOVE SPACES TO X. IF A < N CONTINUE",  # its two ways to compare have two answers
     "IF U < A CONTINUE",
+    'MOVE "0 " TO S. IF J = 0 CONTINUE',
     "COMPUTE C = FUNCTION MAX(A, 1)",
     "DISPLAY E(I)",
+    'MOVE "12A" TO X. COMPUTE T = V',  # GnuCOBOL then writes a 0 over the letter
+    'MOVE "00B12" TO X. MOVE A TO K',  # an asterisk or a space, according to the place of the B
 ]
 TARGETS = [
     ("python", [sys.executable, "t.py"]),

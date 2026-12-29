@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from cobolean.embedded import Command
 from cobolean.parser.model import ENDS, VERBS
-from cobolean.parser.state import ParserState
+from cobolean.parser.screen_colours import ColourParser
 from cobolean.source import Unsupported
 
 COLUMN = ("COLUMN", "COL", "POSITION")
@@ -61,7 +61,7 @@ class Clauses:
         return " ".join([*self.place, *[self.clear][: bool(self.clear)], *self.look.values(), *self.keyboard])
 
 
-class TerminalParser(ParserState):
+class TerminalParser(ColourParser):
     """DISPLAY and ACCEPT with a position or an attribute."""
 
     def is_clause(self) -> bool:
@@ -111,18 +111,14 @@ class TerminalParser(ParserState):
             return [f"AT{v[1][0].kind[1]}", c.send(self.load(v[1]))]
         raise Unsupported("screen position", ln)
 
-    def attribute(self, x: Clauses, ln: int) -> None:
+    def attribute(self, x: Clauses, c: Command | None, ln: int) -> None:
         """One clause that says how a field looks, or how it is typed."""
         word = self.next().text
         if word in SHOWS:
             x.look[SHOWS[word]] = SHOWS[word]
         elif word in COLOURS:
             self.opt("IS")
-            t = self.next()
-            if t.kind != "num" or not t.text.isdigit() or int(t.text) > 15:
-                raise Unsupported("screen colour", ln)
-            usual = "7" if COLOURS[word] == "FG" else "0"  # GnuCOBOL has no colours from 8 to 15
-            x.look[COLOURS[word]] = f"{COLOURS[word]}={int(t.text) if int(t.text) < 8 else usual}"
+            x.look[COLOURS[word]] = f"{COLOURS[word]}={self.colour(COLOURS[word], c, ln)}"
         elif word == "COLOR" and self.token().kind == "num":
             self.next()  # GnuCOBOL reads it and does nothing
         elif word in KEYBOARD:
@@ -152,7 +148,7 @@ class TerminalParser(ParserState):
                     raise Unsupported("screen position", ln)
                 x.place = self.screen_position(c, ln)
             elif not self.opt("WITH"):
-                self.attribute(x, ln)
+                self.attribute(x, c, ln)
         return some
 
     def corner(self, c: Command, ln: int) -> list[str]:

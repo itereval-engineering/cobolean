@@ -85,7 +85,7 @@ def test_a_case_outside_the_model_stops_with_its_code(client: Any) -> None:
 
 def test_a_refused_program_is_explained_and_never_runs(client: Any) -> None:
     """There is no partial translation."""
-    # GIVEN a program with a floating-point field, WHEN it is translated and run
+    # GIVEN a program with a pointer, WHEN it is translated and run
     result = client.post("/api/translate", file="folder/REFUSED.cbl")
     job = client.job("/api/run", file="folder/REFUSED.cbl")
     # THEN the page has the exact line, and nothing ran

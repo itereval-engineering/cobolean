@@ -26,7 +26,7 @@ from numbers_vs_python import python, text, tried, val
 from cobolean import paths
 from cobolean.targets import JAVA_ENVIRONMENT
 
-GNU = ["disp", "lead", "sepT", "sepL", "comp3", "comp", "comp5"]
+GNU = ["disp", "lead", "sepT", "sepL", "comp3", "comp", "comp5", "compx"]
 IBM = ["zdisp", "zlead", "zcomp3", "zcomp", "zcomp5"]
 MODES = ["value", "rounded", "checked", "checked_rounded"]
 CHUNK = 4000  # numbers in one line
@@ -66,7 +66,7 @@ def read(usages: list[str]) -> Iterator[str]:
 def long_fields(usages: list[str]) -> Iterator[str]:
     """Every length of field, up to 38 digits, full and nearly empty: written, then read."""
     for u, g, d in itertools.product(usages, "01", range(1, 39)):
-        if "comp" in u and u[-1] in "p5" and d > 18:
+        if "comp" in u and u[-1] in "p5x" and d > 18:
             continue
         if g == "0" and u in ("lead", "sepT", "sepL", "zlead"):
             continue
@@ -79,6 +79,7 @@ def long_fields(usages: list[str]) -> Iterator[str]:
 
 def calculated() -> Iterator[str]:
     """Small divisions and remainders, and every way to round near a half."""
+    yield "tree / * * / 4e5 1000e2 125e5 -3e5 / / / -1000e2 74913101288217106967e0 / 631976225293821e2 -125e5 / / 4e5 16e2 125e5"  # 40 decimals
     for a, b, s, t in itertools.product(range(-23, 24), range(-12, 13), range(3), range(3)):
         x, y = f"{a}e{s}", f"{b}e{t}"
         yield f"div {x} {y}"
@@ -111,7 +112,11 @@ def drawn(n: int, seed: int, ibm: bool) -> list[str]:
     numbers_cases.rnd.seed(f"{seed} {ibm}")
     n_c = numbers_cases
     n_c.USAGES = [*IBM, "zdisp", "zcomp3", "zcomp"] if ibm else [*GNU, "disp", "comp3", "comp", "index"]
-    makers = [n_c.store] * 8 + [n_c.load] * 6 + ([ibm_function] * 4 if ibm else [n_c.function] * 6 + [n_c.nested] * 5 + [n_c.kept] * 4 + [n_c.with_raw] * 6)
+    makers = (
+        [n_c.store] * 8
+        + [n_c.load] * 6
+        + ([ibm_function] * 4 if ibm else [n_c.function] * 6 + [n_c.nested] * 5 + [n_c.kept] * 4 + [n_c.with_raw] * 6 + [n_c.real] * 2)
+    )
     comma = f"L {int(seed % 3 == 0)} "
     return [comma + c[4:] if c.startswith("L ") else c for c in (n_c.rnd.choice(makers)() for _ in range(n))]
 

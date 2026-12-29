@@ -188,26 +188,22 @@ pub fn fabs(a: impl Into<Dec>) -> Out {
     Ok(if a.sign() < 0 { -a } else { a })
 }
 
-fn whole_division(a: Dec, b: Dec, scaled: &'static str, zero: &'static str) -> Res<(BigInt, BigInt)> {
-    if !a.is_integer() || !b.is_integer() {
-        return bad(scaled);
-    }
+fn rest(a: &Dec, b: &Dec, zero: &'static str) -> Out {
     if b.is_zero() {
         return bad(zero);
     }
-    Ok((a.big(), b.big()))
+    let s = a.scale().max(b.scale());
+    Ok(Dec::from_big(a.to_scale(s).big() % b.to_scale(s).big(), s))
 }
 
 pub fn fmod(a: impl Into<Dec>, b: impl Into<Dec>) -> Out {
-    let (x, y) = whole_division(a.into(), b.into(), "MOD of decimals", "MOD by zero")?;
-    let r = Dec::from_big(&x % &y, 0);
-    let y = Dec::from_big(y, 0);
-    Ok(if r.sign() * y.sign() < 0 { r + y } else { r })
+    let b = b.into();
+    let r = rest(&a.into(), &b, "MOD by zero")?;
+    Ok(numbers::in_argument(if r.sign() * b.sign() < 0 { r + b } else { r }))
 }
 
 pub fn frem(a: impl Into<Dec>, b: impl Into<Dec>) -> Out {
-    let (x, y) = whole_division(a.into(), b.into(), "REM of decimals", "REM by zero")?;
-    Ok(Dec::from_big(x % y, 0))
+    rest(&a.into(), &b.into(), "REM by zero").map(numbers::in_argument)
 }
 
 // -- dates: days from 1601-01-01, which is day 1

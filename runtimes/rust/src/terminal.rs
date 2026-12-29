@@ -49,6 +49,11 @@ fn digits(b: &[u8]) -> bool {
     !b.is_empty() && b.iter().all(u8::is_ascii_digit)
 }
 
+/// GnuCOBOL has no colour above 7.
+fn chosen(word: &str, given: &[Passed], usual: usize) -> Res<usize> {
+    Ok(Some(number(word, given)?).filter(|n| *n < 8).unwrap_or(usual))
+}
+
 fn number(word: &str, given: &[Passed]) -> Res<usize> {
     let parsed = match word.strip_prefix('<') {
         None => word.parse().ok(),
@@ -82,9 +87,9 @@ impl Shown {
                 (f.line, f.col, f.zero, f.placed) = (n / part, n % part, true, true);
                 f.top = f.line == 0 && f.col > 0;
             } else if let Some(n) = w.strip_prefix("FG=") {
-                f.colours = Some((n.parse().unwrap_or(7), f.colours.unwrap_or((7, 0)).1));
+                f.colours = Some((chosen(n, given, 7)?, f.colours.unwrap_or((7, 0)).1));
             } else if let Some(n) = w.strip_prefix("BG=") {
-                f.colours = Some((f.colours.unwrap_or((7, 0)).0, n.parse().unwrap_or(0)));
+                f.colours = Some((f.colours.unwrap_or((7, 0)).0, chosen(n, given, 0)?));
             } else if let Some(p) = w.strip_prefix("PROMPT=") {
                 f.prompt = if p == "SPACE" { Some(b' ') } else { p.bytes().next() };
             } else if let Some(k) = w.strip_prefix("UPDATE=<") {

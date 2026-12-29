@@ -64,6 +64,8 @@ impl Ws {
         }
         let answer = if command.starts_with(b"SCREEN ") {
             self.terminal.ask(&mut self.console, &command, &given, &areas)?
+        } else if &command[..] == b"FILE DETAILS" {
+            self.file_details(&given[0].data)?
         } else {
             let Some(outside) = &mut self.outside else { return bad("no answer to a command") };
             outside.ask(&command, &given, &areas).map_err(Stop::Model)?

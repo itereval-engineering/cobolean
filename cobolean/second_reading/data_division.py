@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from cobolean.second_reading.operands import constant
@@ -160,13 +161,31 @@ def place(f: Field, at: int, ibm: bool) -> int:
     for x in f.children:
         base = first_of(x)
         start = end if base is x else base.offset
-        if base is x and x.synchronized and x.shape.storage in ("binary", "native", "index"):
-            unit = min(x.shape.size, 4) if ibm else x.shape.size
-            start += -start % unit
+        pad = -start % unit(x, ibm)
+        if pad and ibm:
+            raise CannotRead(x.line, "SYNCHRONIZED with slack bytes (IBM)")
+        start += pad if base is x else 0
         taken[x] = place(x, start, ibm)
         end = max(end, start + taken[x])
     f.size = end - at
+    if f.occurs > 1 and any(f.size % unit(x, ibm) for x in inside(f)):  # GnuCOBOL makes each occurrence longer
+        raise CannotRead(f.line, "SYNCHRONIZED in a table")
     return f.size * max(1, f.occurs)
+
+
+def unit(f: Field, ibm: bool) -> int:
+    """SYNCHRONIZED: the place of the field is a multiple of this. IBM: at level 01, the clause holds for each field below."""
+    if f.children or not (f.synchronized or ibm and (f, *f.above())[-1].synchronized):
+        return 1
+    if f.shape.category == "pointer":
+        return 4
+    return f.shape.size if f.shape.storage in ("binary", "native", "exact", "index") else 1
+
+
+def inside(f: Field) -> Iterator[Field]:
+    for x in f.children:
+        yield x
+        yield from inside(x)
 
 
 def first_of(f: Field) -> Field:

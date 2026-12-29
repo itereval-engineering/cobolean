@@ -208,6 +208,18 @@ impl Ws {
         })
     }
 
+    /// SET ENVIRONMENT. The names that begin with COB set how GnuCOBOL runs, and TZ its clock.
+    pub fn set_environment<'a, 'b>(&mut self, name: impl Into<Val<'a>>, value: impl Into<Val<'b>>) -> Bool {
+        let (name, value) = (name.into().text()?, value.into().text()?);
+        let (name, value) = (without_end(&name), without_end(&value));
+        let shown = |b: &[u8]| b.iter().all(|c| (b' '..=b'~').contains(c));
+        match (std::str::from_utf8(name), std::str::from_utf8(value)) {
+            (Ok(n), Ok(v)) if !n.is_empty() && shown(name) && shown(value) && !n.contains('=') && !n.starts_with("COB") && n != "TZ" => std::env::set_var(n, v),
+            _ => return bad("value of an environment variable"),
+        }
+        Ok(true)
+    }
+
     pub fn environment<'a>(&self, name: impl Into<Val<'a>>) -> Text {
         let name = name.into().text()?;
         let Ok(name) = std::str::from_utf8(without_end(&name)) else { return bad("name of an environment variable") };

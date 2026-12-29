@@ -18,7 +18,6 @@ import Library.Field
 #print axioms Library.fabs_same
 #print axioms Library.fmod_same
 #print axioms Library.frem_same
-#print axioms Library.fmod_frem_decimals
 #print axioms Library.within_same
 #print axioms Library.whole_within_same
 #print axioms Library.stored_same

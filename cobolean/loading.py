@@ -13,7 +13,7 @@ from cobolean.library import SUPPLIED
 from cobolean.parser import Program, parse
 from cobolean.second_reading.copies import confirmed_copies
 from cobolean.second_reading.text import confirmed
-from cobolean.source import Tok, Unsupported, read
+from cobolean.source import Tok, Unsupported, read, says_decimal_comma
 from cobolean.source_format import first_format, free_format
 
 EXTENSIONS = {".cbl", ".cob", ".cobol"}
@@ -52,6 +52,8 @@ def with_copies(text: str, dirs: list[Path], free: bool, comma: bool, ibm: bool)
         return copybook(name, dirs, ibm, 0)[1], free
 
     found = confirmed_copies(expand_copy(words(text, free, comma), dirs, free, comma, ibm, text), text, library, free, comma)
+    if says_decimal_comma(found) and not comma:  # the numbers of the text are cut with the point
+        raise Unsupported("DECIMAL-POINT IS COMMA in a copybook")
     return found if ibm else joined(found)
 
 

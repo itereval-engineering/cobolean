@@ -13,7 +13,8 @@ public record Ref(Item item, int off) {
             case Group g -> g.st.fit(off, g.size, s, false);
             case Text t -> t.st.fit(off, t.size, s, t.right);
             case Num n -> n.putText(off, s);
-            case Edited e -> throw new CobolError("text into an edited field");
+            case Floating f -> throw new CobolError("text into a floating-point field");
+            case Edited e -> e.putText(off, s);
         }
     }
 

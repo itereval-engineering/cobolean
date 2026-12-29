@@ -1,0 +1,33 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. STRING-OVER-ITS-SOUR.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 X PIC X(12) VALUE '20260102'.
+       01 Y PIC X(12).
+       PROCEDURE DIVISION.
+           STRING X(1:4) DELIMITED BY SIZE '-' DELIMITED BY SIZE
+               X(5:2) DELIMITED BY SIZE '-' DELIMITED BY SIZE
+               X(7:2) DELIMITED BY SIZE INTO X.
+           DISPLAY X '|'.
+           MOVE '20260102' TO X.
+           STRING '-' X DELIMITED BY SIZE INTO X. DISPLAY X '|'.
+           MOVE '20260102' TO X.
+           STRING X DELIMITED BY SPACE '-' DELIMITED BY SIZE INTO X.
+           DISPLAY X '|'.
+           MOVE 'A B C D' TO X.
+           UNSTRING X DELIMITED BY SPACE INTO Y X.
+           DISPLAY X '|' Y '|'.
+           MOVE 'A B C D' TO X.
+           UNSTRING X DELIMITED BY SPACE INTO X. DISPLAY X '|'.
+           MOVE 'ONE TWO' TO X Y.
+           STRING X DELIMITED BY SPACE '+' DELIMITED BY SIZE
+               X DELIMITED BY SIZE INTO X. DISPLAY X '|'.
+           MOVE '  AB C' TO X.
+           STRING FUNCTION TRIM(X) '-' FUNCTION TRIM(X)
+               DELIMITED BY SIZE INTO X(2:9) ON OVERFLOW
+               DISPLAY 'OV' END-STRING.
+           DISPLAY X '|'.
+           MOVE 'AB' TO Y.
+           STRING FUNCTION TRIM(Y) '.TXT' DELIMITED BY SIZE INTO Y.
+           DISPLAY Y '|'.
+           STOP RUN.

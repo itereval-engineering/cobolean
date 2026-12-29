@@ -58,3 +58,9 @@ def options_in_area(m: re.Match) -> str:
     """The same options from column 8 on, one per line, each after the word PROCESS. A number follows column 72."""
     found = re.findall(r"[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?", m[1][: 72 - m.start(1) + m.start()])
     return "\n".join("       PROCESS " + x for x in found)
+
+
+def says_decimal_comma(toks: list[Tok]) -> bool:
+    """Do these tokens hold the clause DECIMAL-POINT IS COMMA?"""
+    after = (toks[i + 1 : i + 3] for i, t in enumerate(toks) if t.kind == "word" and t.text == "DECIMAL-POINT")
+    return any("COMMA" in [t.text for t in two if t.text != "IS"][:1] for two in after)

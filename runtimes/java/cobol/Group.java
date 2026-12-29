@@ -12,6 +12,7 @@ public final class Group extends Item {
     public Group group(String name) { return new Group(st, this, name); }
     public Num num(String name, int digits) { return new Num(st, this, name, digits, 0); }
     public Num num(String name, int digits, int scale) { return new Num(st, this, name, digits, scale); }
+    public Floating floating(String name) { return new Floating(st, this, name); }
     public Text text(String name, int size) { return new Text(st, this, name, size); }
     public Edited edited(String name, String picture) { return new Edited(st, this, name, picture); }
 

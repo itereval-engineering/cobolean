@@ -60,8 +60,8 @@ struct Edited {
     point: usize,
     /// the digit under each position
     under: Vec<u8>,
-    /// the positions of a space, for a number with spaces: they count as digits
-    blank: Vec<usize>,
+    /// the bytes printed as they are, for a number whose bytes are not all digits: they count as digits
+    copied: Vec<(usize, u8)>,
     zero: bool,
     negative: bool,
     /// first position that prints
@@ -82,22 +82,26 @@ impl Edited {
         Ok(e.printed_from())
     }
 
-    /// Before the point a space is printed as it is, and it stops the suppression of the zeros; after the point it is a 0.
-    fn of_spaces(pic: &str, r: &Raw) -> Res<Edited> {
-        if r.has_other_than_spaces() {
+    /// Before the point a byte that is no digit is printed as it is, and it stops the suppression of the zeros; after the point it is a 0,
+    /// but for `B+-,/`. `B` is a space.
+    fn of_bytes(pic: &str, r: &Raw) -> Res<Edited> {
+        let mut e = Edited::new(pic)?;
+        if e.float.is_some() && r.has_other_than_spaces() {
             return bad("invalid digits");
         }
-        let mut e = Edited::new(pic)?;
         let places = e.places();
         let whole = places.len() - e.decimals();
         let digits = r.aligned(whole, e.decimals());
         for (k, (i, c)) in places.into_iter().zip(&digits).enumerate() {
-            if *c != b' ' {
+            if c.is_ascii_digit() {
                 e.under[i] = c - b'0';
-            } else if k < whole {
+            } else if k < whole || b"B+-,/".contains(c) {
                 e.under[i] = 1;
-                e.blank.push(i);
+                e.copied.push((i, if *c == b'B' { b' ' } else { *c }));
             }
+        }
+        if e.cells.contains(&b'*') && digits.iter().find(|c| **c != b'0') == Some(&b'B') {
+            return bad("letter B under an asterisk");
         }
         e.zero = digits.iter().all(|c| *c == b'0');
         Ok(e.printed_from())
@@ -112,7 +116,7 @@ impl Edited {
         let end = if closing && !odd { cells.len() - 1 } else { cells.len() };
         let point = point_at(p).unwrap_or(end).min(cells.len());
         let under = vec![0; cells.len()];
-        let e = Edited { cells, float, odd, point, under, blank: vec![], zero: true, negative: false, firm: 0 };
+        let e = Edited { cells, float, odd, point, under, copied: vec![], zero: true, negative: false, firm: 0 };
         e.check(p)?;
         Ok(e)
     }
@@ -251,8 +255,8 @@ pub fn edit_gnu(pic: &str, blank_when_zero: bool, n: &BigInt, s: u32) -> Res<Vec
 }
 
 /// MOVE of digits and spaces to an edited field.
-pub fn edit_spaces(pic: &str, blank_when_zero: bool, r: &Raw) -> Res<Vec<u8>> {
-    edited(&Edited::of_spaces(pic, r)?, blank_when_zero)
+pub fn edit_bytes(pic: &str, blank_when_zero: bool, r: &Raw) -> Res<Vec<u8>> {
+    edited(&Edited::of_bytes(pic, r)?, blank_when_zero)
 }
 
 fn edited(e: &Edited, blank_when_zero: bool) -> Res<Vec<u8>> {
@@ -270,10 +274,13 @@ fn edited(e: &Edited, blank_when_zero: bool) -> Res<Vec<u8>> {
         return Ok(e.cells.iter().map(blank).collect());
     }
     let mut out: Vec<u8> = (0..e.cells.len())
-        .map(|i| if e.blank.contains(&i) && (b"9Z*".contains(&e.cells[i]) || Some(e.cells[i]) == e.float) { b' ' } else { e.cell(i) })
+        .map(|i| match e.copied.iter().find(|x| x.0 == i) {
+            Some((_, c)) if b"9Z*".contains(&e.cells[i]) || Some(e.cells[i]) == e.float => *c,
+            _ => e.cell(i),
+        })
         .collect();
     if let Some(f) = e.float {
-        if e.blank.is_empty() {
+        if e.copied.is_empty() {
             e.drop_float(f, &mut out);
         } else {
             e.drop_on_space(f, &mut out)?;
@@ -341,18 +348,47 @@ fn fill(text: &[u8], whole: usize, scale: usize) -> BigUint {
     number(&field)
 }
 
+fn split_sign(s: &[u8]) -> (bool, &[u8]) {
+    let start = s.iter().position(|b| !is_space(*b)).unwrap_or(s.len());
+    match s[start..].split_first() {
+        Some((b'-', rest)) => (true, rest),
+        Some((b'+', rest)) => (false, rest),
+        _ => (false, &s[start..]),
+    }
+}
+
+/// Digits, spaces, commas and one point at most.
+fn plain(text: &[u8]) -> bool {
+    count(text, b'.') <= 1 && text.iter().all(|b| b.is_ascii_digit() || is_space(*b) || *b == b',' || *b == b'.')
+}
+
+/// Is `s` a minus sign with a value of zero, for a field of these positions? Then: is it made of digits otherwise?
+pub(crate) fn minus_text(s: &[u8], whole: u32, scale: u32) -> Option<bool> {
+    let (negative, text) = split_sign(s);
+    (negative && fill(text, whole as usize, scale as usize).is_zero()).then(|| plain(text))
+}
+
+/// The number that a text gives to an edited field: 0 if anything but its sign is not made of digits.
+pub(crate) fn number_to_edit(s: &[u8]) -> Res<Dec> {
+    let (negative, text) = split_sign(s);
+    let digits = |s: &[u8]| s.iter().filter(|b| b.is_ascii_digit()).count();
+    if digits(text) > 38 {
+        return Err(Stop::Model("more than 38 digits into an edited field"));
+    }
+    if !plain(text) {
+        return Ok(0.into());
+    }
+    let point = text.iter().position(|b| *b == b'.').unwrap_or(text.len());
+    Ok(signed(negative, number(text), digits(&text[point..]) as u32))
+}
+
 /// `whole + scale == 38` is how the caller announces a binary or packed field; any other sum is
 /// a display field. In IBM mode the text must be made of digits.
 pub fn number_of_text(s: &[u8], whole: u32, scale: u32, ibm: bool) -> Res<Dec> {
     if ibm && (s.is_empty() || !s.iter().all(u8::is_ascii_digit)) {
         return Err(Stop::Model("text that is not made of digits"));
     }
-    let start = s.iter().position(|b| !is_space(*b)).unwrap_or(s.len());
-    let (negative, text) = match s[start..].split_first() {
-        Some((b'-', rest)) => (true, rest),
-        Some((b'+', rest)) => (false, rest),
-        _ => (false, &s[start..]),
-    };
+    let (negative, text) = split_sign(s);
     let value = fill(text, whole as usize, scale as usize);
     if negative && value.is_zero() {
         return Err(Stop::Model("negative zero"));
@@ -360,8 +396,7 @@ pub fn number_of_text(s: &[u8], whole: u32, scale: u32, ibm: bool) -> Res<Dec> {
     if whole + scale != 38 || ibm {
         return Ok(signed(negative, value, scale));
     }
-    let known = |b: &u8| b.is_ascii_digit() || is_space(*b) || *b == b',' || *b == b'.';
-    if count(text, b'.') <= 1 && text.iter().all(known) {
+    if plain(text) {
         let all = number(text.split(|b| *b == b'.').next().unwrap_or(&[])) * ten(scale);
         if all.bits() > 63 {
             return Err(Stop::Model("more digits than a binary field reads exactly"));

@@ -12,7 +12,7 @@ sys.path.insert(0, str(paths.PYTHON_RUNTIME))
 import cobolrt as rt
 
 rnd = random.Random()
-USAGES = ["disp", "disp", "disp", "lead", "sepT", "sepL", "comp3", "comp3", "comp", "comp", "comp5", "index"]
+USAGES = ["disp", "disp", "disp", "lead", "sepT", "sepL", "comp3", "comp3", "comp", "comp", "comp5", "compx", "index"]
 RAW = [b"0123456789", b"0123456789", b" ", b" 0123456789", b".,-+/:;", b"ABCD 012", b"\0", b"\xff", bytes(range(256))]
 EDGE = [2**31, 2**63, 2**63 - 1, 2**64, 10**17, 10**18, 10**19, 2**15, 2**7, 5 * 10**17, 999999999999999999]
 
@@ -41,7 +41,7 @@ def number(most=40, scales=20):
 
 def kind():
     u = rnd.choice(USAGES)
-    d = rnd.randrange(1, 19) if u.endswith(("comp", "comp5")) or rnd.random() < 0.6 else rnd.randrange(1, 39)
+    d = rnd.randrange(1, 19) if u.endswith(("comp", "comp5", "compx")) or rnd.random() < 0.6 else rnd.randrange(1, 39)
     if u == "index":
         return "9 0 1 index"
     s = 0 if rnd.random() < 0.4 else rnd.randrange(d + 1)
@@ -126,7 +126,7 @@ def function():
     if f == "cmp" and rnd.random() < 0.4:
         v, e = a[0].split("e")
         a[1] = f"{int(v) * 1000 + rnd.choice([0, 0, 1, -1])}e{int(e) + 3}"
-    if f in ("fmod", "frem") and rnd.random() < 0.9:
+    if f in ("fmod", "frem") and rnd.random() < 0.3:
         a = [x.split("e")[0] + "e0" for x in a]
     if f == "power":
         a = [number(9, 5), rnd.choice([f"{rnd.randrange(12)}e0", f"{rnd.randrange(12)}00e2", "2e0", "9999e0" if rnd.random() < 0.02 else "3e0", number(5, 3)])]
@@ -164,15 +164,30 @@ def nested():
     return " ".join(["cmptree", *t, *(tree(rnd.randrange(1, 4), leaf) if rnd.random() < 0.5 else ["*", "/", *t, "7e0", "7e0"])])
 
 
+REALS = ("EXP", "EXP10", "LOG", "LOG10", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN")
+
+
+def real():
+    """EXP, LOG or a function of an angle, often near a number where the result is 0 or 1."""
+    f, s = rnd.choice(REALS), rnd.choice([0, 0, 1, 2, 4, 6, 9, 18, 25, 37])
+    largest = {"ASIN": 1, "ACOS": 1, "EXP": rnd.choice([2, 30, 210]), "EXP10": rnd.choice([3, 88])}.get(f, rnd.choice([2, 40, 10**5, 10**12]))
+    v = rnd.randrange(largest * 10**s + 2)
+    if rnd.random() < 0.3:
+        v = rnd.randrange(9) * 785398163397448309615660845819875721 // 10 ** (36 - s) if s < 37 and f not in ("EXP", "EXP10") else 10**s
+        v += rnd.randrange(-2, 3)
+    return f"{f} {v if rnd.random() < 0.6 else -v}e{s}"
+
+
 def raw():
-    """An unsigned DISPLAY number whose bytes are not all digits: r, its decimals, its bytes."""
+    """A DISPLAY number whose bytes are not all digits: r, or R with a sign, its decimals, its bytes."""
+    signed = rnd.random() < 0.4
     n = rnd.choice([1, 2, 3, 4, 5, 9, 10, 18, rnd.randrange(1, 19)])
-    first, last = (rnd.choice(RAW) for _ in range(2))
+    first, last = (rnd.choice(RAW[:4] if signed else RAW) for _ in range(2))
     k = rnd.randrange(n + 1)
     b = bytearray([rnd.choice(first) for _ in range(k)] + [rnd.choice(last) for _ in range(n - k)])
     if b.isdigit():
-        b[rnd.randrange(n)] = rnd.choice(b" \0\xff.,A")
-    return f"r{0 if rnd.random() < 0.5 else rnd.randrange(n + 1)}:{b.hex()}"
+        b[rnd.randrange(n)] = 32 if signed else rnd.choice(b" \0\xff.,A")
+    return f"{'R' if signed else 'r'}{0 if rnd.random() < 0.5 else rnd.randrange(n + 1)}:{b.hex()}"
 
 
 def with_raw(*makers):

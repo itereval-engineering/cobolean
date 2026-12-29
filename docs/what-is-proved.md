@@ -13,11 +13,12 @@
 - Speed and memory use are not covered.
 - The original program's own bugs are preserved.
 - **One known difference with GnuCOBOL.** Moving a `COMP` or `COMP-3` field whose content is already outside its `PICTURE` (for example after text was moved to its group) can give another value, without stopping. So can the `REMAINDER` of a `DIVIDE` of such a field into itself.
-- **A zero with a minus sign**, for example `-000` read from a file, keeps its sign in a `MOVE` to another signed `DISPLAY` or `COMP-3` field, as with GnuCOBOL. One case is left: with a `P` in one of the two `PICTURE`s, Cobolean writes a plus sign. The two values are equal, but the byte differs.
+- **A zero with a minus sign**, for example `-000` read from a file or `-` typed for `ACCEPT`, keeps its sign, also in a `MOVE` to another signed `DISPLAY` or `COMP-3` field, as with GnuCOBOL. One case is left: with a `P` in one of the two `PICTURE`s, Cobolean writes a plus sign. The two values are equal, but the byte differs.
 - **The sign of a `COMP-3` number that is not the usual one.** `F` in a field with `S`, or `C` in a field without, is read as a plus sign. After `ADD`, or after a `MOVE` between two equal unsigned `PICTURE`s, GnuCOBOL can leave this half byte in the field; Cobolean writes the usual one, `C` with `S` and `F` without. The two values are equal, but the byte differs, for example in an output file.
 - **Another known difference with GnuCOBOL.** A `CALL` finds a program whose name differs only by upper and lower case. On Linux, GnuCOBOL does not: see [CALL](supported-cobol.md#call).
 - **One known defect of GnuCOBOL 3.1.2 that is not copied.** With `ASSIGN TO WORD`, where `WORD` is not declared, GnuCOBOL can open a file of another name once the program has used a substring or a subscript. Cobolean opens `WORD`. To compare the two, compile with `cobc -fassign-clause=ibm`.
 - **A third defect of GnuCOBOL 3.1.2 is copied in `EVALUATE`, and refused in `SEARCH`.** When a `WHEN` ends with a plain `EXIT`, with an `EXIT PROGRAM` that has no effect, or with a `GO TO ... DEPENDING ON` whose number is out of range, GnuCOBOL does not leave the statement: it tries the next `WHEN`. The translated `EVALUATE` does the same. Cobolean refuses such a `WHEN` in every `SEARCH`: write `CONTINUE` in place of `EXIT`. In IBM mode, the statement is left, as the documentation says.
+- **A constant that remembers.** After `COMPUTE B = W + 3`, GnuCOBOL 3.1.2 keeps in the constant `3` the decimals of `W`, for the rest of the run. A later division by `3` then has fewer digits after the 38th, and `IF A / 3 = C / 3` can change its answer. Cobolean refuses the calculations where this can show.
 - **A `SORT` can stop when it did not need to.** The translation reads every key of every record first, so invalid digits in any key stop it with exit code 77. The model of COBOL reads the second key only when the first ones are equal.
 - **Another defect of GnuCOBOL 3.1.2 that is not copied.** When a program cancels a `RECURSIVE` one that has already run, GnuCOBOL sometimes stops giving the data their first values after a few calls, or crashes. Cobolean gives them each time.
 
@@ -53,7 +54,7 @@ The two models of the theorem above share the same arithmetic: a wrong division 
    If one of these functions changes, a test fails until the proof is done again. `Field.lean` holds the two theorems to read first. They cover every numeric `PICTURE` that Cobolean accepts, for a field at a place inside the memory: how the place of an element of a table or of a `LINKAGE` item is found is not part of them.
 3. **The rest is compared with the model, not proved**: the Java and Rust libraries. `checks/numbers_vs_model.py` asks the three libraries and the model the same questions: every number and every content of small fields, then random ones of any size. [The results](../checks/NUMBERS.md) are in the repository.
 
-What these steps leave out: edited pictures, `FUNCTION SQRT` and `RANDOM`, the text that `DISPLAY` shows, and conversions between text and numbers are only tested. That GnuCOBOL and IBM round and store as the definition says comes from their documentation and from measurements: no proof can replace them.
+What these steps leave out: edited pictures, `FUNCTION SQRT`, `RANDOM`, `EXP`, `LOG`, `SIN` and the like, the text that `DISPLAY` shows, and conversions between text and numbers are only tested. That GnuCOBOL and IBM round and store as the definition says comes from their documentation and from measurements: no proof can replace them.
 
 ## What you have to trust
 
@@ -80,7 +81,8 @@ It compares:
 - the statements: which ones there are, in which order, and which `IF`, `ELSE`, `WHEN`, `AT END` or `END-` each belongs to;
 - the conditions, abbreviated ones included, the arithmetic expressions, the subscripts and the substrings;
 - the operands and the options of each statement, and the paragraphs that `PERFORM` and `GO TO` name;
-- the lines that a `WRITE` puts on a page of `LINAGE`, and when the page ends: the second reader runs what the first one wrote from the lines where something changes, and compares with its own count.
+- the lines that a `WRITE` puts on a page of `LINAGE`, and when the page ends: the second reader runs what the first one wrote from the lines where something changes, and compares with its own count;
+- for `COMP-1` and `COMP-2`: which comparisons are exact and which are within a ten-millionth, and which `MOVE` and `ADD` leave the bytes as they are.
 
 It does not compare:
 
@@ -88,7 +90,7 @@ It does not compare:
 - the words of a source with a directive that the second reader does not know, such as `>>DEFINE CONSTANT` or a `>>IF` on a name that the compiler defines: both readers start from the words of the first. It follows `>>IF`, `>>DEFINE`, `$IF` and the changes of format;
 - which program the `CALL` of a variable names;
 - a `REPORT SECTION`: both readers start from [the program rewritten without it](supported-cobol.md#report-writer);
-- what `EXEC SQL` and `EXEC CICS` ask for, the positions and the texts of full screens, the files that a `USE AFTER` declarative names, and the arguments of system routines;
+- what `EXEC SQL` and `EXEC CICS` ask for, the positions, the colours and the texts of full screens, the files that a `USE AFTER` declarative names, and the arguments of system routines other than `CBL_CHECK_FILE_EXIST`;
 - the choices made after the reading, such as how a `MOVE` converts a number: these are part of the translation from COBOL to its model, and only runs compared with GnuCOBOL check them.
 
 **This is a safeguard, not a proof.** The two readers can share a wrong idea of COBOL. In that case, they agree and nothing is reported. `checks/reading_vs_cobol.py` looks for such cases: it makes random programs from cut lines, directives, `COPY REPLACING` and `REPLACE`, and compares the translation with GnuCOBOL.
@@ -140,28 +142,32 @@ Your COBOL system may well give an answer in such a case. Files written before t
 
 ### On programs that we had never opened
 
-On 27 December 2026, once the code was frozen, we measured it once on 958 programs from 407 public GitHub repositories that had never been used to develop Cobolean. The rules were written down before, and the scripts that make the inputs and run the proofs are those of [our first measure](../checks/blind/README.md). The reference is GnuCOBOL 3.1.2. Some programs give nothing to compare, for example because GnuCOBOL does not compile them. The input was made in two ways: random lines, then lines that follow the `PICTURE` of the fields. The second way favours Cobolean, because its input is cleaner.
+On 29 December 2026, once the code was frozen, we measured it once on 765 programs from 281 public GitHub repositories. Nobody had read them or used them to develop Cobolean before the measure. The rules were written down before, and the scripts that make the inputs and run the proofs are those of [our first measure](../checks/blind/README.md). The reference is GnuCOBOL 3.1.2. All of them compile with it, but some give nothing to compare: with GnuCOBOL they stop on an error, do not end in time, or show something else at each run. The input was made in two ways: random lines, then lines that follow the `PICTURE` of the fields. The second way favours Cobolean, because its input is cleaner.
 
 | Translation to Python | Random lines | Lines that follow the `PICTURE` |
 |---|---|---|
-| Programs that can be compared | 706 | 745 |
-| Same result as GnuCOBOL | **612 (87%)** | **653 (88%)** |
-| Refused, with the reason | 51 | 55 |
-| Stopped with exit code 77 instead of guessing | 43 | 37 |
-| Too slow or crashed | 0 | 0 |
+| Programs that can be compared | 584 | 585 |
+| Same result as GnuCOBOL | **525 (90%)** | **535 (91%)** |
+| Refused, with the reason | 34 | 33 |
+| Stopped with exit code 77 instead of guessing | 24 | 16 |
+| Too slow or crashed | 1 | 1 |
 | **Wrong result** | **0** | **0** |
 
-- **Zero wrong results in this set does not mean zero in your code.** With this number of programs, a real rate of 0.5% could still show none.
-- **Programs of 100 lines or more do less well:** 209 of 280 (75%), and 244 of 309 (79%).
-- Java gives the same table. So does Rust, except for 2 programs that perform a paragraph inside itself without end: GnuCOBOL crashes, and Rust crashed too. In this version it stops with exit code 77, as Python and Java do.
-- All the translated programs were proved by Lean: 855 of 855, in each language.
-- This set seems easier than the one of our first measure. On the same programs, the version before gives 576 and 632.
-- **SQL and CICS**, counted apart: 82 programs of 277 were translated and proved (30%). They were not run, so nothing says that their results are right. At least 59 of the others need a copybook that is not in their repository.
-- Some translations of SQL and CICS, and the correction of Rust above, were added after the measure.
+The percentages are those of the programs that can be compared. **Of all the 765 programs, 525 (69%) and 535 (70%) are shown to give the same result.** For the 181 and 180 that cannot be compared, this measure says nothing, good or bad.
+
+- **Zero wrong results in this set does not mean zero in your code.** With this number of programs, a real rate of 0.5% could still show none. Just before the measure, we found by other means that a program was translated wrongly, without a message, when it calls one that does not have the same `DECIMAL-POINT IS COMMA` clause. Such programs are now refused.
+- **Programs of 100 lines or more do less well:** 128 of 166 (77%), and 131 of 163 (80%).
+- Java and Rust give the same table, except that the program that is too slow in Python gives the same result as GnuCOBOL there: 526 and 536.
+- All the translated programs were proved by Lean: 683 of 683, in each language.
+- The version before gives 510 and 524 on the same programs. None that it translated correctly was lost.
+- With a third kind of input, chosen from the COBOL text to go through more of its branches, 552 of 611 programs give the same result (90%), and none is wrong.
+- **SQL and CICS**, counted apart: 46 programs of 107 were translated to Python and proved (43%). They were not run, so nothing says that their results are right. At least 23 of the others need a copybook that is not in their repository.
 
 **How a program is counted.** Each one runs with 4 different inputs. It counts as the same only if every run that can be compared is identical: screen, return code and files. The content of indexed and relative files is not compared. Many programs read no input, so their 4 runs are the same test. We do not publish the list of the programs, because half of them are kept closed for later measures.
 
-**The first measure**, on 23 December 2026, used the first version and 1,400 other programs: 570 of 816 gave the same result (70%), and 629 of 852 with the second kind of input (74%). One was wrong, and is refused since. The scripts, the list of these programs and each verdict are in [checks/blind](../checks/blind/README.md).
+**The measure before**, on 27 December 2026, used the version before and 958 other programs: 612 of the 706 that can be compared gave the same result (87%), and 653 of 745 with the second kind of input (88%). Of all the 958, this is 64% and 68%. None was wrong. The sets differ, so the two measures cannot be compared with each other.
+
+**The first measure**, on 23 December 2026, used the first version and 1,400 other programs: 570 of the 816 that can be compared gave the same result (70%), and 629 of 852 with the second kind of input (74%). Of all the 1,400, this is 41% and 45%. One was wrong, and is refused since. The scripts, the list of these programs and each verdict are in [checks/blind](../checks/blind/README.md).
 
 **In IBM mode**, on 23 December 2026 with the first version, 647 programs from 130 repositories:
 

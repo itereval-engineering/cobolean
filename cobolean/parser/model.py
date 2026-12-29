@@ -64,7 +64,7 @@ ENDS = {
     "END",
 }
 PYRES = set(keyword.kwlist) | set(
-    """argument_quotient sort_ordered float_error settled certain positive_root within whole_within moved unbind edit_text is_class round_to past_end close_unit close_lock close_no_rewind several_files call_unknown failed opened_as file_error string_into_part accept_raw as_picture as_picture_rounded char_ebcdic compare_ebcdic cut filled calculated ord_ebcdic quotient zoned inspect_replace_part inspect_convert_part sort_table sleep run_command system_routine has_environment argument_position accept_omitted call_external calendar char concatenate date_of_integer datetime integer_of_date integer_of_day sqrt draw drawn reset test_date test_numval accept_argument argument_count at_end bind bisect call command_line delete display_error environment invalid_key open_io read_key read_previous release return_ return_code rewrite sort_begin sort_end sort_file sort_giving sort_using start write_after write_before write_or accept checked checked_rounded clock close compare current_date decimal digits display display_no_advancing div fabs floor fmax fmin fmod frem initialize inspect_convert inspect_replace inspect_tally intpart is_alpha is_lower is_numeric is_numeric_field is_upper length lower main numval numval_c numval_c_error open_extend open_input open_output ord_ os overlay part perform power range raw re read read_at_end ref reverse rounded run show string_into sys text text_to_num time trim trim_left trim_right unedit unedit_as unstring upper write ws""".split()
+    """argument_quotient sort_ordered float_error settled certain positive_root within whole_within moved unbind edit_text is_class round_to past_end close_unit close_lock close_no_rewind several_files call_unknown failed opened_as file_error string_into_part accept_raw as_picture as_picture_rounded char_ebcdic compare_ebcdic cut filled calculated ord_ebcdic quotient zoned inspect_replace_part inspect_convert_part sort_table sleep run_command system_routine has_environment set_environment argument_position accept_omitted call_external calendar char concatenate date_of_integer datetime integer_of_date integer_of_day sqrt real_function draw drawn reset test_date test_numval accept_argument argument_count at_end bind bisect call command_line delete display_error environment invalid_key open_io read_key read_previous release return_ return_code rewrite sort_begin sort_end sort_file sort_giving sort_using start write_after write_before write_or accept checked checked_rounded clock close compare current_date decimal digits display display_no_advancing div fabs float_max float_min float_order floor fmax fmin fmod frem initialize inspect_convert inspect_replace inspect_tally intpart is_alpha is_lower is_numeric is_numeric_field is_upper length lower main numval numval_c numval_c_error open_extend open_input open_output ord_ os overlay part perform power range raw re read read_at_end ref reverse rounded run show string_into sys text text_to_num time trim trim_left trim_right unedit unedit_as unstring upper write ws""".split()
 )
 
 
@@ -120,6 +120,13 @@ def has_marks(it: Item) -> bool:
     return bool(set(it.mask) & {"0", "/"}) or any(map(has_marks, it.children))
 
 
+#: the binary formats that hold more than their PICTURE says
+NATIVE = ("comp5", "compx")
+#: COMP-X: the digits that a field PIC X(n) shows, and the PICTUREs that take as many bytes as COMP
+COMPX_BYTES = {1: 2, 2: 4, 4: 9, 8: 18}
+COMPX_DIGITS = (1, 2, 3, 4, 8, 9, 17, 18)
+#: COMP-1 and COMP-2 of GnuCOBOL. The digits of their kind say nothing: they only keep them out of what needs a whole number
+FLOATS = ("float", "double")
 ZONED = ("disp", "lead", "sepT", "sepL", "zdisp", "zlead")
 
 
@@ -160,6 +167,8 @@ def pic_kind(p: str, usage: str, sign: str, just: bool, bwz: bool, line: int, co
     """The kind of an item from its clauses."""
     e = expand_pic(p, line)
     if re.fullmatch(r"[XA9]*[XA][XA9]*", e):
+        if usage == "compx" and set(e) == {"X"} and len(e) in COMPX_BYTES:
+            return ("num", COMPX_BYTES[len(e)], 0, False, "compx")
         if usage != "display":
             raise Unsupported("USAGE of text", line)
         return ("textj" if just else "text", len(e))
@@ -183,15 +192,17 @@ def number_kind(signed: bool, whole: int, scale: int, usage: str, sign: str, lin
     digits = whole + scale
     if digits > 38:
         raise Unsupported("PIC over 38 digits", line)
-    storage = {"display": sign or "disp", "comp": "comp", "comp3": "comp3", "comp5": "comp5"}.get(usage)
+    storage = {"display": sign or "disp", "comp": "comp", "comp3": "comp3", "comp5": "comp5", "compx": "compx"}.get(usage)
     if storage is None:
         raise Unsupported("USAGE " + usage.upper(), line)
     if sign in ("sepL", "sepT") and signed and usage != "display":  # GnuCOBOL shows the sign on this side
         raise Unsupported("SIGN SEPARATE of a binary or packed number", line)
     if storage in ("lead", "sepT", "sepL") and not signed:
         storage = "disp"
-    if storage in ("comp", "comp5") and digits > 18:
+    if storage in ("comp", "comp5", "compx") and digits > 18:
         raise Unsupported("COMP over 18 digits", line)
+    if storage == "compx" and digits not in COMPX_DIGITS:
+        raise Unsupported("COMP-X of 3, 5, 6 or 7 bytes", line)
     return ("num", digits, scale, signed, storage)
 
 
@@ -217,6 +228,8 @@ def ksize(k: tuple) -> int:
         return k[2]
     if k[0] == "num":
         d, u = k[1], k[4]
+        if u in FLOATS:
+            return 8 if u == "double" else 4
         if u in ("disp", "lead", "zdisp", "zlead"):
             return d
         if u in ("sepT", "sepL"):
@@ -249,6 +262,7 @@ class Program:
         self.using: list[str] = []
         self.renames: list[tuple[Item, Item, list[Item]]] = []  # (level 66, its record, the first field and the last)
         self.distinct: set[frozenset[str]] = set()  # LINKAGE records that must not share bytes, for a statement to be right
+        self.from_functions: set[tuple] = set()  # the calculations that a function made: FUNCTION SUM is no addition
         self.dpc = False
         self.widened = False  # read with ARITH(EXTEND), because a number has more than 18 digits
         self.intrinsic = False

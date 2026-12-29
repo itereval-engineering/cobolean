@@ -5,20 +5,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cobolean.ibm_floating import Floating, alone, is_floating
+from cobolean.parser import floats
 from cobolean.parser.distributed import related
-from cobolean.parser.model import ZEROW, ZONED, ksize
+from cobolean.parser.model import ZEROW, ZONED
 from cobolean.parser.raw_numbers import calculated, digits_only
 from cobolean.parser.state import ParserState
-from cobolean.parser.trees import lit_as_value, literal, made_of
+from cobolean.parser.trees import lit_as_value, literal, made_of, native
 from cobolean.source import Unsupported
 
 if TYPE_CHECKING:
     from cobolean.source import Tok
-
-
-def native(v: tuple) -> bool:
-    """An unsigned whole number in a native field of 8 bytes."""
-    return v[0] == "ref" and v[1][0] is not None and v[1][0].kind[2:] == (0, False, "comp5") and ksize(v[1][0].kind) == 8
 
 
 def signed(e: tuple) -> tuple:
@@ -35,8 +31,7 @@ class ConditionParser(ParserState):
         save = self.i
         self.opt("IS", "ARE")
         neg = self.opt("NOT")
-        u = self.up()
-        if u not in self.RELS:
+        if (u := self.up()) not in self.RELS:
             self.i = save
             return None
         self.next()
@@ -110,6 +105,8 @@ class ConditionParser(ParserState):
         save = self.i
         self.opt("IS", "ARE")
         neg = self.opt("NOT")
+        if neg and not self.ibm:
+            self.opt("IS")
         u = self.up()
         if u in ("NUMERIC", "ALPHABETIC", "ALPHABETIC-UPPER", "ALPHABETIC-LOWER"):
             self.next()
@@ -212,7 +209,7 @@ class ConditionParser(ParserState):
                 if is_floating((x, y), self.by_name()) and not alone(x, y):
                     return ("cmp", op, *Floating(self.ibm.arith, self.by_name(), ln).compared(x, y))
                 x, y = self.ibm.compared(x, y, self.by_name(), ln)
-            return ("cmp", op, *self.as_compared(a, b, x, y, ln))
+            return floats.compared(self, x, op, y, ln) or ("cmp", op, *self.as_compared(a, b, x, y, ln))
         if a[0] == "expr" or b[0] == "expr":
             raise Unsupported("number compared with text", ln)
         if any(x[0] == "text" and made_of(x[1], "digits") for x in (a, b)):
@@ -239,6 +236,7 @@ class ConditionParser(ParserState):
         if self.ibm:
             return x, y
         x, y = calculated(x, y, self.by_name())
+        x, y = (("prim", "within", (e, ("num", 18, 0))) if native(v, "compx") else e for v, e in ((a, x), (b, y)))  # GnuCOBOL mixes them up from 2 ** 63
         if native(a) == native(b):
             return x, y
         other, e = (a, x) if native(b) else (b, y)
@@ -259,7 +257,7 @@ class ConditionParser(ParserState):
             raise Unsupported("index compared with a range", ln)
         if not self.ibm and (native(low) or native(high)):
             raise Unsupported("range with an unsigned native field of 8 bytes", ln)
-        first = self.compare(low, "le", a, ln) if native(a) and not self.ibm else self.compare(a, "ge", low, ln)
+        first = self.compare(low, "le", a, ln) if not self.ibm and (native(a) or floats.in_operand(self, a, low)) else self.compare(a, "ge", low, ln)
         return ("and", first, self.compare(a, "le", high, ln))
 
     def cond_name(self) -> tuple:

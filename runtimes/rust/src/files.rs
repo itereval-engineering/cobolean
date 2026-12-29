@@ -164,6 +164,10 @@ impl Ws {
         self.disks.iter().any(|d| !is_closed(d.mode))
     }
 
+    pub(crate) fn has_open_file_at(&self, path: &Path) -> bool {
+        self.disks.iter().any(|d| !is_closed(d.mode) && d.path == path)
+    }
+
     pub(crate) fn disk(&self, f: FileId) -> Res<&Disk> {
         self.disks.get(f.0).map_or_else(|| bad("unknown file"), Ok)
     }
@@ -310,7 +314,7 @@ impl Ws {
         }
         let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
         if folder.is_some_and(|p| !p.is_dir()) {
-            if mode == Mode::Io {
+            if mode == Mode::Io && (decl.org != Org::Indexed || ibm) {
                 return bad("OPEN I-O of an optional file in a missing directory");
             }
             return self.end(f, b"30", handled);
@@ -506,11 +510,14 @@ impl Ws {
         };
         self.received(f, &b)?;
         let d = self.disk_mut(f)?;
+        // the end of the file cuts the last record: the end of the record area keeps what it had
+        let cut = b.len() < n;
+        d.done = !cut;
         d.length = n;
         if let Some(x) = d.depending {
             self.set(Field(x), n as i64)?;
         }
-        self.end(f, b"00", handled)
+        self.end(f, if cut { b"04" } else { b"00" }, handled)
     }
 
     /// A record was read: it goes to the record area.
@@ -577,10 +584,10 @@ impl Ws {
         if b.is_empty() && d.decl.varying == 0 {
             return Ok(None);
         }
-        if b.len() < n {
+        if b.len() < n && (ibm || d.decl.varying > 0) {
             return bad("short record");
         }
-        *pos += n as u64;
+        *pos += b.len() as u64;
         if ibm {
             b.iter_mut().for_each(|c| *c = of_ebcdic(*c));
         }

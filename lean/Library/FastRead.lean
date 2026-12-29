@@ -321,6 +321,9 @@ theorem value_of_same (f : Nat) {d : Nat} (sc : Nat) (sg : Bool) {u : Usage} (hv
   case comp5 =>
     refine prepared f d sc sg _ _ _ fun b hb => .inl ?_
     unfold py_get_num; rfl
+  case compx =>
+    refine prepared f d sc sg _ _ _ fun b hb => .inl ?_
+    unfold py_get_num; rfl
   case index =>
     refine prepared f d sc sg _ _ _ fun b hb => .inl ?_
     unfold py_get_num; rfl

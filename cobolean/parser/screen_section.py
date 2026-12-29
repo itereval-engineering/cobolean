@@ -91,7 +91,7 @@ class ScreenSectionParser(TerminalParser):
                 self.sized_by(x, v)
         elif self.token().kind == "word" and word in CLAUSES - {"AT", "UPDATE", "UPPER", "LOWER", "NO-ECHO"}:
             if not self.opt("WITH"):
-                self.attribute(x.clauses, ln)
+                self.attribute(x.clauses, None, ln)
         else:
             raise Unsupported("screen clause " + (word or self.token().text), ln)
 
@@ -158,12 +158,18 @@ class ScreenSectionParser(TerminalParser):
             raise Unsupported("screen position", ln)
         return c.send(self.load(r)) + (f"+{place.number}" if place.number else "")
 
+    def now(self, colour: str, c: Command) -> str:
+        """The colour that a field holds when the screen is shown."""
+        side, _, token = colour.partition("=@")
+        return f"{side}={c.send(self.load(self.aside(int(token), self.ref)))}"
+
     def shown_fields(self, out: list[tuple], shown: tuple[ScreenField, Shift], c: Command, typing: bool, ln: int) -> tuple[str, list[tuple]]:
         """The words of a command for the fields of a screen, and the MOVEs that follow what is typed."""
         words, moves = [], []
         screen, (down, right) = shown
         for x in screen.fields():
-            show = Clauses([], x.clauses.clear, x.look(), x.clauses.keyboard)
+            look = {k: self.now(v, c) if "=@" in v else v for k, v in x.look().items()}
+            show = Clauses([], x.clauses.clear, look, x.clauses.keyboard)
             if typing and x.clauses.clear != "BLANK-SCREEN":
                 show.clear = ""  # GnuCOBOL does it for DISPLAY alone
             if x.target is None:

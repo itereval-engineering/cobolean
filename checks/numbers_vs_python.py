@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 
 import numbers_cases
@@ -19,16 +20,16 @@ from cobolean.targets import JAVA_ENVIRONMENT
 
 
 def val(s):
-    if s[0] == "r":
+    if s[0] in "rR":
         scale, content = s[1:].split(":")
-        return rt.Raw(int(scale), bytes.fromhex(content))
+        return rt.Raw(int(scale), bytes.fromhex(content), s[0] == "R")
     v, e = map(int, s.split("e"))
     return Decimal(v).scaleb(-e) if e else v
 
 
 def text(v):
     if isinstance(v, rt.Raw):
-        return f"r{v.scale}:{v.b.hex()}"
+        return f"{'R' if v.signed else 'r'}{v.scale}:{v.b.hex()}"
     n, s = rt._tidy(*rt._num(v))
     return f"{n}e{s}" + f"/{rt._num(v)[1]}"
 
@@ -55,6 +56,9 @@ def read(ws, usage):
 
 def order(x, y):
     return str((x > y) - (x < y))
+
+
+REALS = {name: partial(rt.real_function, name=name) for name in numbers_cases.REALS}
 
 
 def python(line):
@@ -109,7 +113,7 @@ def python(line):
     )
     if f[0] == "drawn" and f[1] == "2147483647e0":
         return "1e0/0"  # a Decimal in Python, a whole number in the model, which decides
-    return text((own.get(f[0]) or getattr(rt, f[0]))(*a))
+    return text((own.get(f[0]) or REALS.get(f[0]) or getattr(rt, f[0]))(*a))
 
 
 def answers(cases, lean):

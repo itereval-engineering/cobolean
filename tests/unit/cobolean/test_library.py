@@ -123,6 +123,16 @@ def test_what_the_assembler_would_not_skip_is_refused(old: str, new: str, refusa
         symbolic(MAP.replace(old, new))
 
 
+def test_a_remark_may_follow_a_last_comma() -> None:
+    """The mark in column 72 says whether the operands go on: here none does, and the remark explains why the line stops."""
+    # GIVEN a map with a comma, blanks and a remark after its last operand
+    remarked = MAP.replace("SIZE=(24,80)", "SIZE=(24,80),   24 LINES")
+    assert remarked != MAP
+    # WHEN it is assembled
+    # THEN the fields are the same
+    assert symbolic(remarked) == symbolic(MAP)
+
+
 def test_storage_auto_gives_the_twelve_bytes_of_the_prefix() -> None:
     """IBM: if STORAGE=AUTO is specified and TIOAPFX is not, TIOAPFX=YES is assumed."""
     # GIVEN a map with STORAGE=AUTO, then with an explicit TIOAPFX=NO on the map

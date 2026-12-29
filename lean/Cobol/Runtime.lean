@@ -11,6 +11,8 @@ of `cobolrt.py` against this model.
 import Std.Data.HashMap
 import Cobol.Base
 import Cobol.Numbers
+import Cobol.Floats
+import Cobol.Real
 import Cobol.Text
 import Cobol.Raw
 
@@ -25,6 +27,8 @@ inductive Kind where
   | text (size : Nat) (right : Bool)
   /-- `pic` is the expanded picture; `comma`: DECIMAL-POINT IS COMMA. -/
   | edited (pic : String) (blankWhenZero comma : Bool)
+  /-- COMP-2 (`long`) or COMP-1. -/
+  | float (long : Bool)
   deriving Repr, Inhabited, DecidableEq
 
 inductive Lit where
@@ -132,6 +136,7 @@ def Kind.size : Kind → Nat
     | _ => if d ≤ 2 then 1 else if d ≤ 4 then 2 else if d ≤ 9 then 4 else 8
   | .text n _ => n
   | .edited p _ _ => (p.toList.filter (· != 'V')).length
+  | .float long => if long then 8 else 4
 
 /-- An item once laid out: `dims` lists (occurrences, stride). -/
 structure Info where
@@ -289,7 +294,7 @@ def shift (v : Int) (s t : Nat) : Int :=
 def add (a b : V) : M V := match a.augend b, b.amount with
   | .num v s, .num w t => .ok (.num (v * 10 ^ (max s t - s) + w * 10 ^ (max s t - t)) (max s t))
   | _, _ => bad "number expected"
-def sub (a b : V) : M V := match a.augend b, b.amount with
+def sub (a b : V) : M V := match a.minuend b, b.amount with
   | .num v s, .num w t => .ok (.num (v * 10 ^ (max s t - s) - w * 10 ^ (max s t - t)) (max s t))
   | _, _ => bad "number expected"
 def mul (a b : V) : M V := match a.amount, b.amount with
@@ -326,7 +331,7 @@ def cmp (op : CmpOp) (a b : V) : M Bool := match a, b with
 
 def fits (d : Nat) (signed : Bool) (u : Usage) (size : Nat) (n : Int) : Bool :=
   match u with
-  | .comp5 | .index | .zcomp5 =>
+  | .comp5 | .compx | .index | .zcomp5 =>
     let bits := size * 8 - (if signed then 1 else 0)
     decide (n.natAbs < 2 ^ bits)
   | _ => decide (n.natAbs < 10 ^ d)
@@ -354,6 +359,7 @@ def putNum (d : Nat) (signed : Bool) (u : Usage) (size : Nat) (n : Int) : Bytes 
   match u with
   | .comp5 | .index =>
     leBytes size ((if signed then n else (n.natAbs : Int)) % (256 ^ size : Nat)).toNat
+  | .compx => (leBytes size ((if signed then n else (n.natAbs : Int)) % (256 ^ size : Nat)).toNat).reverse
   | .comp => (leBytes size ((if neg then -(m : Int) else m) % (256 ^ size : Nat)).toNat).reverse
   | .comp3 =>
     let ds := (digitsOf m (size * 2 - 1)).map (· - 48)
@@ -404,7 +410,7 @@ def getNum (d : Nat) (signed : Bool) (u : Usage) (size : Nat) (b : Bytes) : M In
       .ok (if sg == 13 && signed then -(n : Int) else n)
   match u with
   | .comp5 | .index => .ok (two (natLE b))
-  | .comp => .ok (two (natLE b.reverse))
+  | .comp | .compx => .ok (two (natLE b.reverse))
   | .comp3 => packed b
   | .zcomp3 => packed (toEbcdic b)
   | .zcomp =>       -- TRUNC(STD) does not say what is read when the field exceeds its PICTURE
@@ -510,9 +516,10 @@ def editC (ibm : Bool) (pic : String) (bwz comma : Bool) (n : Int) (s : Nat) : M
   let t ← if ibm then editIbm pic bwz n s else edit pic bwz n s
   .ok (if comma then t.map fun c => UInt8.ofNat (swapPoint (Char.ofNat c.toNat)).toNat else t)
 
-/-- `editSpaces`; with DECIMAL-POINT IS COMMA (`comma`), `.` and `,` swap roles. -/
+/-- `editBytes`; with DECIMAL-POINT IS COMMA (`comma`), `.` and `,` swap roles. -/
 def editRaw (pic : String) (bwz comma : Bool) (s : Nat) (b : Bytes) : M Bytes := do
-  let t ← editSpaces (if comma then String.ofList (pic.toList.map swapPoint) else pic) bwz s b
+  if comma ∧ (b.contains 44 ∨ b.contains 46) then bad "point or comma in a number" else
+  let t ← editBytes (if comma then String.ofList (pic.toList.map swapPoint) else pic) bwz s b
   .ok (if comma then t.map fun c => UInt8.ofNat (swapPoint (Char.ofNat c.toNat)).toNat else t)
 
 /-! ## Storage -/
@@ -548,7 +555,7 @@ def putKind (st : St) (k : Kind) (off : Nat) (m : Store) (v : V) : M St := match
       let (w, s) := if m = .round ∨ m = .checkround then round n s sc else (n, s)
       if st.ibm ∧ n < 0 ∧ w = 0 ∧ p.toList.any (['+', '-', 'C', 'D'].contains ·) then bad "negative number edited as zero" else
       .ok (st.write off (← editC st.ibm p bwz comma w s))
-    | .raw s b => do if m = .move then .ok (st.write off (← editRaw p bwz comma s b)) else bad "invalid digits"
+    | .raw s b _ => do if m = .move then .ok (st.write off (← editRaw p bwz comma s b)) else bad "invalid digits"
     | _ => bad "number expected"
   | .num d sc sg u => match v with
     | .num n s =>
@@ -556,15 +563,20 @@ def putKind (st : St) (k : Kind) (off : Nat) (m : Store) (v : V) : M St := match
       let w := shift w t sc
       let size := k.size
       if (m = .check ∨ m = .checkround) ∧ !fits d sg u size w then .error .size
-      else if n < 0 ∧ sg ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
+      else if n < 0 ∧ sg ∧ (u ≠ .comp ∧ u ≠ .comp5 ∧ u ≠ .compx ∧ u ≠ .index ∧ u ≠ .zcomp ∧ u ≠ .zcomp5)
           ∧ w.natAbs % 10 ^ d = 0 ∧ (m = .move ∨ m = .round ∧ w ≠ 0) then bad "negative zero"
-      else if u = .comp ∧ m = .move ∧ 2 ^ 64 ≤ w.natAbs then bad "binary overflow"
+      else if (u = .comp ∨ u = .compx) ∧ m = .move ∧ 2 ^ 64 ≤ w.natAbs then bad "binary overflow"
       else .ok (st.write off (putNum d sg u size w))
-    | .raw s b => do
+    | .raw s b signed => do
       if m ≠ .move then bad "invalid digits" else
-      match ← rawMoved s b d sc sg u with
+      match ← rawMoved s b signed d sc sg u with
       | .bytes b => .ok (st.write off b)
       | .whole n => .ok (st.write off (putNum d sg u k.size n))
+    | _ => bad "number expected"
+  | .float long => match v with
+    | .num n s => do
+      let (n, s) := if m = .round ∨ m = .checkround then Floats.rounded long n s else (n, s)
+      .ok (st.write off (← Floats.written long n s))
     | _ => bad "number expected"
   | .group => bad "elementary field expected"
 
@@ -574,7 +586,7 @@ def getKind (st : St) (k : Kind) (off : Nat) : M Int := match k with
 
 /-- Is it a number of GnuCOBOL that can be raw, with a byte that is not a digit? -/
 def rawBytes (ibm sg : Bool) (u : Usage) (s : Nat) (b : Bytes) : Bool :=
-  !ibm && !sg && u = .disp && s ≤ b.length && b.length ≤ 18 && !b.all isDigit
+  !ibm && u = .disp && s ≤ b.length && b.length ≤ 18 && !b.all isDigit && (!sg || b.all fun c => isDigit c || c == 32)
 
 def Env.addr (env : Env) (st : St) (x : String) (ix : List Int) : M (Info × Nat) :=
   match env.info[x]? with
@@ -606,28 +618,45 @@ def load (env : Env) (st : St) (m : Load) (x : String) (ix : List Int) : M V := 
           dress s sg u (b.take (d - s) ++ (b.drop (d - s)).map fun c => if s ≠ 0 ∧ c = 32 then 48 else c) false
         .ok (.text (if env.comma ∧ m = .show then t.map fun c => if c == 46 then 44 else c else t))
       else if rawBytes env.ibm sg u s b then match m with
-        | .value => .ok (.raw s b)
+        | .value => .ok (.raw s b sg)
         | .digits => .ok (.text b)
-        | .filled => .ok (.num (rawFilled b) s)
+        | .filled => .ok (.num (rawAdded sg b) s)
         | .calculated => .ok (.num (rawCalculated b) s)
         | .show =>
           if env.comma ∧ (b.contains 44 ∨ b.contains 46) then bad "point or comma in a number"
           else .ok (.text (if env.comma then (rawShown s b).map fun c => if c == 46 then 44 else c else rawShown s b))
         | _ => bad "invalid digits"
       else
-      let v ← getKind st i.kind off
+      -- a comparison with SPACES or LOW-VALUES looks at the bytes, and a MOVE to a text at the digits: `digits` stops
+      let digits := if env.ibm ∨ m = .zoned ∨ m = .digits then none else unsignedPacked d s u b
+      if m = .value ∧ digits.isSome then .ok (.raw s (digits.getD []) sg) else
+      let v ← match digits with
+        | some t => .ok (rawFold t : Int)
+        | none => getKind st i.kind off
       match m with
       | .value | .filled | .calculated => .ok (.num v s)
       | .zoned => .ok (.text (zonedNum d sg u i.size v (st.read off i.size)))
-      | .digits => if u = .comp5 ∨ u = .index ∨ u = .zcomp5 then bad "COMP-5 as text" else if u = .comp ∧ 10 ^ d ≤ v.natAbs then bad "binary field over its PICTURE" else .ok (.text (digitsOf v.natAbs d))
+      | .digits => if u = .comp5 ∨ u = .index ∨ u = .zcomp5 then bad "COMP-5 as text" else if (u = .comp ∨ u = .compx) ∧ 10 ^ d ≤ v.natAbs then bad "binary field over its PICTURE" else .ok (.text (digitsOf v.natAbs d))
       | _ => do
         let t ← showNum d s sg u i.size v
         .ok (.text (if env.comma then t.map fun c => if c == 46 then 44 else c else t))
+    | .float long => do
+      let (v, s) ← Floats.read long (st.read off i.size)
+      match m with
+      | .value => .ok (.num v s)
+      | .show => .ok (.text (Floats.shown long v s))
+      | _ => bad "floating-point number as text"
     | _ => bad "number expected"
+
+/-- What a field takes of `v`. A COMP-3 field without a sign counts for its number, but MOVE to the same PICTURE copies its bytes and
+COMPUTE does not: the model stops. -/
+def V.for (v : V) (k : Kind) : V := match v, k with
+  | .raw s b g, .num d sc sg .comp3 => if b.all isDigitByte ∧ d = b.length ∧ sc = s ∧ sg = g then .none else v.settled
+  | v, _ => v.settled
 
 def store (env : Env) (st : St) (m : Store) (x : String) (ix : List Int) (v : V) : M St := do
   let (i, off) ← env.addr st x ix
-  if m = .raw then .ok (st.write off (← fit v i.size)) else putKind st i.kind off m v
+  if m = .raw then .ok (st.write off (← fit v i.size)) else putKind st i.kind off m (v.for i.kind)
 
 /-- VALUE clauses; fields without VALUE: zero or spaces, or bytes 0 on IBM (`ibm`). -/
 partial def initItem (ibm : Bool) (st : St) (off : Nat) : Item → M St
@@ -647,7 +676,7 @@ partial def initItem (ibm : Bool) (st : St) (off : Nat) : Item → M St
     | _, .none => if ibm then .ok st else match k with
       | .text n _ => .ok (st.write off (List.replicate n 32))
       | _ => putKind st k off .move (.num 0 0)
-    | .num .., _ | .text .., _ | .edited .., .num .. => putKind st k off .move lit
+    | .num .., _ | .float _, _ | .text .., _ | .edited .., .num .. => putKind st k off .move lit
     | _, _ => do .ok (st.write off (← fit lit it.unit))
 
 def initMem (env : Env) : M St := do
@@ -735,7 +764,15 @@ def moved (env : Env) (st : St) (source target : Loc) : M Bytes :=
   match env.info[target.item]?, env.info[source.item]? with
   | some t, some s => match t.kind, s.kind with
     | .num d sc true u, .num d1 s1 true u1 => do
-      let n ← getKind st s.kind source.off
+      let digits := if st.ibm then none else unsignedPacked d1 s1 u1 (st.read source.off s.size)
+      if digits.isSome ∧ u = .comp3 ∧ d = d1 ∧ sc = s1 then return st.read source.off s.size
+      if rawBytes st.ibm true u1 s1 (st.read source.off s.size) then
+        match ← rawMoved s1 (st.read source.off s.size) true d sc true u with
+        | .bytes b => return b
+        | .whole n => return putNum d true u t.size n
+      let n ← match digits with
+        | some t => .ok (rawFold t : Int)
+        | none => getKind st s.kind source.off
       let w := shift n s1 sc
       let b := minusZero u t.size
       let minus := if u = .comp3 ∧ u1 = .comp3 ∧ (d, sc) ≠ (d1, s1) then decide (w < 0)
@@ -793,8 +830,9 @@ def settled (v : Int) (s : Nat) (e : Int) (t d : Nat) : M V :=
   if e < 0 ∨ low ≠ (round (v + e) u d).1 then bad "floating-point result too close to the middle of two values of the field"
   else .ok (.num low d)
 
-def part (s : Bytes) (a n : Int) : M Bytes :=
-  if a < 1 ∨ n < 1 ∨ (s.length : Int) < a - 1 + n then bad "reference modification out of range"
+/-- Reference modification s(a:n). GnuCOBOL touches no character if the length is 0. -/
+def part (ibm : Bool) (s : Bytes) (a n : Int) : M Bytes :=
+  if a < 1 ∨ n < (if ibm then 1 else 0) ∨ (s.length : Int) < a - 1 + n then bad "reference modification out of range"
   else .ok ((s.drop (a.toNat - 1)).take n.toNat)
 
 def trimL (s : Bytes) : Bytes := s.dropWhile (· == 32)
@@ -852,7 +890,7 @@ def text1 (f : Bytes → M V) : List V → M V
 
 /-- FUNCTION MAX and MIN. GnuCOBOL has other rules there for a number without digits: the model stops. -/
 def pick (gt : Bool) : V → List V → M V
-  | .raw _ _, _ | _, .raw _ _ :: _ => bad "number without digits"
+  | .raw _ _ _, _ | _, .raw _ _ _ :: _ => bad "number without digits"
   | r, [] => .ok r
   | r, x :: xs => do if ← cmp (if gt then .gt else .lt) x r then pick gt x xs else pick gt r xs
 
@@ -910,9 +948,9 @@ def prim (env : Env) (st : St) (f : String) (args : List V) : M V :=
   | "cut", [a, .num i 0, .num d 0] => cut a i.toNat d.toNat
   | "ord_ebcdic", a => text1 (fun s => .ok (.num (((toEbcdic s).head?.getD 64).toNat + 1) 0)) a
   | "char_ebcdic", [.num n 0] => .ok (.text (ofEbcdic [if n < 1 ∨ n > 256 then 0 else UInt8.ofNat (n.toNat - 1)]))
-  | "part", [.text s, .num a 0, .num n 0] => do .ok (.text (← part s a n))
+  | "part", [.text s, .num a 0, .num n 0] => do .ok (.text (← part env.ibm s a n))
   | "overlay", [.text s, .num a 0, .num n 0, v] => do
-    let _ ← part s a n
+    let _ ← part env.ibm s a n
     .ok (.text (s.take (a.toNat - 1) ++ (← fit v n.toNat) ++ s.drop (a.toNat - 1 + n.toNat)))
   | "text_to_num", [v, .num i 0, .num s 0] => text1 (fun t => numberOfText env t i.toNat s.toNat) [v]
   | "unedit", a => text1 (fun t => if env.ibm then uneditIbm (pointed env.comma t) else unedit (pointed env.comma t)) a
@@ -924,12 +962,17 @@ def prim (env : Env) (st : St) (f : String) (args : List V) : M V :=
   | "trim_left", a => text1 (fun s => .ok (.text (trimL s))) a
   | "trim_right", a => text1 (fun s => .ok (.text (trimR s))) a
   | "length", a => text1 (fun s => .ok (.num s.length 0)) a
-  | "ord_", a => text1 (fun s => .ok (.num ((s.head?.getD 32).toNat + 1) 0)) a
+  | "ord_", a => text1 (fun s => match s with
+      | c :: _ => .ok (.num (c.toNat + 1) 0)
+      | [] => bad "ORD of no character") a
   | "numval", a => text1 (fun t =>
       let t := pointed env.comma t
       if !env.ibm && testNumval t != 0 then .ok (.num 0 0)      -- GnuCOBOL: 0 for an invalid text
       else numval t env.ibm) a
   | "numval_c", a => text1 (fun t => numvalC (pointed env.comma t) env.ibm) a
+  | "float_order", [a, b] => Floats.order a b
+  | "float_max", [a, b] => Floats.extreme 1 a b
+  | "float_min", [a, b] => Floats.extreme (-1) a b
   | "fmax", x :: xs => pick true x xs
   | "fmin", x :: xs => pick false x xs
   | "floor", [.num v s] => .ok (.num (v.fdiv (10 ^ s)) 0)
@@ -949,8 +992,12 @@ def prim (env : Env) (st : St) (f : String) (args : List V) : M V :=
       if e ≠ 0 ∧ (v.natAbs * 10 ^ t : Int) ≤ e * 10 ^ s then bad "floating-point result too close to zero" else .ok (.num v s)
   | "positive_root", [.num v s] => if v < 0 then bad "square root of a negative number" else .ok (sqrt v s)
   | "fabs", [.num v s] => .ok (.num v.natAbs s)
-  | "fmod", [.num x 0, .num y 0] => if y = 0 then bad "MOD by zero" else .ok (.num (x.fmod y) 0)
-  | "frem", [.num x 0, .num y 0] => if y = 0 then bad "REM by zero" else .ok (.num (x.tmod y) 0)
+  | "fmod", [.num x s, .num y t] =>
+      let u := max s t
+      if y * 10 ^ (u - t) = 0 then bad "MOD by zero" else .ok (Numbers.tidied ((x * 10 ^ (u - s)).fmod (y * 10 ^ (u - t))) u)
+  | "frem", [.num x s, .num y t] =>
+      let u := max s t
+      if y * 10 ^ (u - t) = 0 then bad "REM by zero" else .ok (Numbers.tidied ((x * 10 ^ (u - s)).tmod (y * 10 ^ (u - t))) u)
   | "is_numeric", a => text1 (fun s => .ok (.bool ((!s.isEmpty || !env.ibm) && s.all isDigit))) a
   | "is_alpha", a => text1 (fun s => .ok (.bool (s.all fun c => c == 32 || (65 ≤ upC c && upC c ≤ 90)))) a
   | "is_upper", a => text1 (fun s => .ok (.bool (s.all fun c => c == 32 || (65 ≤ c && c ≤ 90)))) a
@@ -982,6 +1029,7 @@ def prim (env : Env) (st : St) (f : String) (args : List V) : M V :=
   | "integer_of_day", [.num n 0] => .ok (.num (integerOfDay n) 0)
   | "drawn", [.num n 0] => .ok (drawn n.toNat)
   | "sqrt", [.num v s] => .ok (sqrt v s)
+  | "real_function", [.num v s, .text name] => Real.function v s (String.ofList (name.map fun b => Char.ofNat b.toNat))
   | "date_of_integer", [.num n 0] => .ok (.num (dateOfInteger n) 0)
   | "test_date", [.num n 0] => .ok (.num (testDate n) 0)
   | "numval_c_error", a => text1 (fun t => numvalCError (pointed env.comma t) env.ibm) a
@@ -1005,11 +1053,18 @@ def putText (env : Env) (st : St) (l : Loc) (s : Bytes) : M St := do
   match i.kind with
   | .group => .ok (st.write l.off (← fit (.text s) i.size))
   | .text .. => putKind st i.kind l.off .move (.text s)
-  | .num d sc _ u =>
+  | .num d sc sg u =>
     let ip := if u.zoned then d - sc else 38 - sc
     let s := if env.ibm ∧ u.zoned ∧ s = [32] ∧ empty then [48] else s
-    putKind st i.kind l.off .move (← numberOfText env s ip sc)
-  | _ => bad "text into an edited field"
+    let zero := if sg then minusZero u i.kind.size else []
+    -- a zero keeps the minus sign of the text, in a field that can hold it
+    match if env.ibm then none else Text.minusText (pointed env.comma s) ip sc with
+    | some plain =>
+      if zero.isEmpty then putKind st i.kind l.off .move (.num 0 0) else if plain = true then .ok (st.write l.off zero) else bad "negative zero"
+    | none => putKind st i.kind l.off .move (← numberOfText env s ip sc)
+  | .edited .. =>
+    if env.ibm then bad "text into an edited field" else putKind st i.kind l.off .move (← Text.numberToEdit (pointed env.comma s))
+  | _ => bad "text into a floating-point field"
 
 /-- A counter or a position. GnuCOBOL and IBM do not say, or not alike, what is left of one that is too large. -/
 def putInt (env : Env) (st : St) (l : Loc) (n : Int) : M St := do
@@ -1047,14 +1102,21 @@ def optInt (env : Env) (st : St) (d : Int) : V → M Int
   | .loc l => getInt env st l
   | _ => bad "arguments"
 
+/-- The place that STRING and UNSTRING reached, or the length of a piece. GnuCOBOL cuts it to the digits of the field, as by MOVE. -/
+def putPlace (env : Env) (st : St) (l : Loc) (n : Int) : M St := do
+  match env.ibm, (← infoOf env l).kind with
+  | true, _ | _, .num _ _ _ .comp5 | _, .num _ _ _ .index => putInt env st l n
+  | _, k => putKind st k l.off .move (.num n 0)
+
 def optPut (env : Env) (st : St) (v : V) (n : Int) : M St := match v with
   | .none => .ok st
-  | .loc l => putInt env st l n
+  | .loc l => putPlace env st l n
   | _ => bad "arguments"
 
 def delims : Nat → List V → M (List (Bool × Bytes) × List V)
   | 0, r => .ok ([], r)
   | n + 1, .num a _ :: .text d :: r => do
+    if d.isEmpty then bad "empty delimiter" else
     let (ds, r) ← delims n r
     .ok ((a != 0, d) :: ds, r)
   | _, _ => bad "arguments"
@@ -1146,7 +1208,8 @@ def matches_ (s : Array UInt8) (mark : Array Bool) (mode : String) (pat : Bytes)
 
 /-- The occurrences that one clause of INSPECT takes. -/
 def taking (s : Bytes) (mark : Array Bool) (mode : String) (pat : Bytes) (a b : Nat) : M (Array Bool × List Nat) :=
-  if mode == "trailing" then do
+  if pat.isEmpty && mode != "characters" then bad "INSPECT of an empty pattern"
+  else if mode == "trailing" then do
     let (hits, mark) ← trailing s mark.toList pat a b
     .ok (mark.toArray, hits)
   else .ok (matches_ s.toArray mark mode pat a b)
@@ -1303,7 +1366,7 @@ def openFile (env : Env) (st : St) (f : FileDecl) (mode : Mode) (check : Bool) :
   else if old.isNone ∧ mode = .input then set (setFile st f { mode, opened := mode, path, absent := true }) "05"
   else if mode = .io ∧ f.org = .line then set st "37"
   else if old.isNone ∧ dir ≠ "" ∧ st.clock ("DIR " ++ dir) ≠ "1" then
-    if mode = .io then bad "OPEN I-O of an optional file in a missing directory" else set st "30"
+    if mode = .io ∧ (f.org ≠ .indexed ∨ env.ibm) then bad "OPEN I-O of an optional file in a missing directory" else set st "30"
   else if st.files.any fun (n, s) => n ≠ f.name ∧ s.mode ≠ .closed ∧ s.mode ≠ .locked ∧ !s.absent ∧ s.path = path
       ∧ (mode ≠ .input ∨ s.mode ≠ .input) then bad "two files open on the same path"
   else
@@ -1331,7 +1394,8 @@ def lineEnd (b : ByteArray) (i : Nat) : Nat → Nat
   | 0 => i
   | k + 1 => if i < b.size && b.get! i != 10 then lineEnd b (i + 1) k else i
 
-/-- The next record: `none` at the end, else (record, its length, state after it). -/
+/-- The next record: `none` at the end, else (record, its length, state after it). A last record that the end of the
+file cuts is shorter than the record area. -/
 def nextRec (env : Env) (st : St) (f : FileDecl) : M (Option (Bytes × Nat × St)) := do
   let s := getFile st f
   let size := (← fieldInfo env f.record).size
@@ -1355,7 +1419,8 @@ def nextRec (env : Env) (st : St) (f : FileDecl) : M (Option (Bytes × Nat × St
       else (s.pos + 4, (b.get! s.pos).toNat * 256 + (if s.pos + 1 < b.size then b.get! (s.pos + 1) else 0).toNat - header env)
     if f.varying ≠ 0 ∧ env.ibm ∧ s.pos + 4 ≤ b.size ∧ b.get! s.pos = 0 ∧ b.get! (s.pos + 1) < 4 then bad "record descriptor"
     else if size < n then bad "record longer than its description"
-    else if b.size < p + n then bad "short record"
+    else if b.size < p + n ∧ (f.varying ≠ 0 ∨ env.ibm) then bad "short record"
+    else if b.size < p + n then .ok (some ((b.extract p b.size).toList, b.size - p, setFile st f { s with pos := b.size }))
     else .ok (some ((if env.ibm then ofEbcdic else id) (b.extract p (p + n)).toList, n, setFile st f { s with pos := p + n }))
 
 /-- READ NEXT / PREVIOUS of an indexed file. -/
@@ -1394,10 +1459,12 @@ def readFile (env : Env) (st : St) (f : FileDecl) (back : Bool) (h : Char) : M (
       setStatus env (setFile st f (if back then { s with bof := true } else { s with eof := true })) f "10" h
     | some (r, n, st) =>
       let i ← fieldInfo env f.record
+      -- the end of the record area keeps what it had, and REWRITE has no record
+      let cut := f.org = .sequential ∧ f.varying = 0 ∧ r.length < i.size
       let st := setFile (st.write i.off r) f
-        { getFile st f with first := 0, done := true, eof := false, bof := false, length := n }
+        { getFile st f with first := 0, done := !cut, eof := false, bof := false, length := n }
       let st ← if f.depending = "" then .ok st else store env st .move f.depending [] (.num n 0)
-      setStatus env st f "00" h
+      setStatus env st f (if cut then "04" else "00") h
 
 /-- START and READ KEY: from the key in the record area, on its first `size` bytes. -/
 def findKey (env : Env) (st : St) (f : FileDecl) (op : String) (k size : Nat) : M (St × Option Bytes) := do
@@ -1746,6 +1813,17 @@ def putEnd (env : Env) (st : St) (l : Loc) (n : Int) : M St := do
   | .num _ _ _ .comp5 | .num _ _ _ .index => putInt env st l n
   | k => putKind st k l.off .move (.num n 0)
 
+/-- SET ENVIRONMENT. The names that begin with COB set how GnuCOBOL runs, and TZ its clock: they are not modelled. -/
+def setEnvironment (name value : Bytes) (st : St) : M St :=
+  let (name, value) := (trimR name, trimR value)
+  let shown (b : Bytes) := b.all fun c => 32 ≤ c && c ≤ 126
+  if name = [] ∨ !shown (name ++ value) ∨ name.contains 61 ∨ name.take 3 = bytes "COB" ∨ name = bytes "TZ" then
+    bad "value of an environment variable"
+  else
+    let n := String.ofList (name.map fun b => Char.ofNat b.toNat)
+    let v := String.ofList (value.map fun b => Char.ofNat b.toNat)
+    .ok { st with clock := fun x => if x = "ENV " ++ n then v else if x = "HAS ENV " ++ n then "1" else st.clock x }
+
 def hasOpenFile (env : Env) (st : St) : Bool :=
   env.files.any fun f => (getFile st f).mode ≠ .closed ∧ (getFile st f).mode ≠ .locked
 
@@ -1813,14 +1891,17 @@ def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :
   | "string_into", .loc dst :: ptr :: parts => do
     stringInto env st dst.off (← infoOf env dst).size ptr parts
   | "string_into_part", .loc dst :: .num a 0 :: .num n 0 :: ptr :: parts => do
-    let _ ← part (st.read dst.off (← infoOf env dst).size) a n
+    let old ← part env.ibm (st.read dst.off (← infoOf env dst).size) a n
+    if old.isEmpty then bad "STRING into no character" else
     stringInto env st (dst.off + a.toNat - 1) n.toNat ptr parts
   | "unstring", .text src :: ptr :: tal :: .num n 0 :: r => do
     let p ← optInt env st 1 ptr
     if p < 1 ∨ (src.length : Int) < p then .ok (st, false) else
     let (ds, into) ← delims n.toNat r
     let (st, off, k) ← unstringInto env src ds into st (p.toNat - 1) 0
-    let st ← optPut env st tal ((← optInt env st 0 tal) + k)
+    let st ← match tal with
+      | .loc l => do putInt env st l ((← getInt env st l) + k)
+      | _ => .ok st
     .ok (← optPut env st ptr (off + 1), decide (src.length ≤ off))
   | "inspect_tally", .loc l :: r => do
     let s := st.read l.off (← infoOf env l).size
@@ -1830,10 +1911,10 @@ def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :
     let s := st.read l.off (← infoOf env l).size
     .ok (st.write l.off (← replace s r (Array.replicate s.length false) s.toArray).toList, true)
   | "inspect_replace_part", .loc l :: .num a 0 :: .num n 0 :: r => do
-    let s ← part (st.read l.off (← infoOf env l).size) a n
+    let s ← part env.ibm (st.read l.off (← infoOf env l).size) a n
     .ok (st.write (l.off + a.toNat - 1) (← replace s r (Array.replicate s.length false) s.toArray).toList, true)
   | "inspect_convert_part", [.loc l, .num a 0, .num n 0, frm, to, bf, af] => do
-    let s ← part (st.read l.off (← infoOf env l).size) a n
+    let s ← part env.ibm (st.read l.off (← infoOf env l).size) a n
     let (k, r) ← convert s frm to bf af
     .ok (st.write (l.off + a.toNat - 1 + k) r, true)
   | "sort_table", .loc l :: .num n 0 :: ks => do
@@ -1858,6 +1939,7 @@ def effect (env : Env) (f : String) (args : List V) (st : St) : M (St × Bool) :
     .ok (st.write (l.off + k) r, true)
   | "display_error", a => do .ok ({ st with err := st.err ++ ByteArray.mk ((← displayAll a) ++ [10]).toArray }, true)
   | "accept_argument", [.loc _] => if st.clock "ARGS" = "" then .ok (st, false) else bad "arguments of the command"
+  | "set_environment", [.text n, .text v] => ok (setEnvironment n v st)
   | "has_environment", [.text n] =>
     .ok (st, st.clock ("HAS ENV " ++ String.ofList ((trimR n).map fun b => Char.ofNat b.toNat)) != "")
   | "unbind", [.text p] =>

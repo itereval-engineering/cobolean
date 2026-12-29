@@ -13,7 +13,8 @@ from cobolean.sql_text import sql_text
 WORD = re.compile(r"[A-Za-z0-9_\x80-\xff][A-Za-z0-9_\x80-\xff-]*")
 NUM = re.compile(r"\d*\.\d+(?![A-Za-z0-9_]|-\S)|\d+(?![A-Za-z0-9_-])")
 NUMC = re.compile(r"\d*,\d+(?![A-Za-z0-9_]|-\S)|\d+(?![A-Za-z0-9_-])")
-FLOATING = re.compile(r"\d*[.,]\d*E[+-]?\d", re.I)
+FLOATING = re.compile(r"(\d*)[.,](\d*)E([+-]?\d+)", re.I)
+LONGEST = 38  # digits of a number
 END_OF_WORD = re.compile(r"[A-Za-z0-9_\x80-\xff-]+")
 PICTURE = re.compile(r"(?:(?!==)\S)*")
 #: what the end of a line and the next one, that continues it, would make together
@@ -21,6 +22,12 @@ HALVES = re.compile(r".(?:\*[*>]|[<>=][<>=])|[^\w-][XZNHB][\"']", re.I)
 OPERATOR = re.compile(r"\*\*|>=(?!=)|<=|<>|[()=<>+\-*/:&]")  # not `>=` in ==<<TAG>>==
 END_EXEC = re.compile(r"\bEND-EXEC\b", re.I)
 WIDTH = 65  # columns 8 to 72
+
+
+def only_moved(before: list[Tok]) -> bool:
+    """The word after these ones is the literal of a MOVE or of a VALUE, maybe with a sign."""
+    words = [t.text for t in before[-3:] if t.text not in ("+", "-")]
+    return words[-1:] in (["MOVE"], ["VALUE"]) or words[-2:] == ["VALUE", "IS"]
 
 
 def glue(text: str, i: int) -> str:
@@ -135,11 +142,27 @@ class Lexer:
         else:
             self.number_word_or_sign(c)
 
+    def floating(self, m: re.Match) -> None:
+        """1.5E3 is 1500, and 1.5E-3 is 0.0015: GnuCOBOL takes such a literal as the decimal number that it is."""
+        whole, decimals, exponent = m[1], m[2], int(m[3])
+        mark = m[0][len(whole)]
+        rest = self.text[m.end() : m.end() + 1]
+        if not decimals or not whole or (mark == ",") != (self.number is NUMC) or abs(exponent) > LONGEST or WORD.match(rest) or rest == "-":
+            raise Unsupported("COMP-1/COMP-2", self.n, "this form of floating-point literal")
+        digits, scale = whole + decimals, len(decimals) - exponent
+        if scale < 0 and not only_moved(self.toks):  # GnuCOBOL compares a number with 1.0E3 as if this were 10
+            raise Unsupported("COMP-1/COMP-2", self.n, "literal like 1.0E3 outside MOVE and VALUE; 1.000E3 is accepted")
+        digits = digits + "0" * -scale if scale < 0 else digits.rjust(scale + 1, "0")
+        if len(digits) > LONGEST:
+            raise Unsupported("COMP-1/COMP-2", self.n, "floating-point literal of more than 38 digits")
+        self.add(f"{digits[:-scale]}.{digits[-scale:]}" if scale > 0 else digits, "num", m[0])
+        self.i = m.end()
+
     def number_word_or_sign(self, c: str) -> None:
         """What is neither quoted nor a separator."""
-        if FLOATING.match(self.text, self.i):
-            raise Unsupported("COMP-1/COMP-2", self.n, "floating-point literal")
-        if m := self.number.match(self.text, self.i):
+        if m := FLOATING.match(self.text, self.i):
+            self.floating(m)
+        elif m := self.number.match(self.text, self.i):
             self.add(m[0].replace(",", "."), "num", m[0])
             self.i = m.end()
         elif m := WORD.match(self.text, self.i):

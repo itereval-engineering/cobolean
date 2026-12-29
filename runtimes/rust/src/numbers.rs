@@ -22,7 +22,7 @@ const RAND_MAX: u64 = (1 << 31) - 1;
 const INDEX_WIDTH: usize = 9;
 
 /// The same number at its smallest scale.
-fn tidy(mut n: BigInt, mut s: u32) -> (BigInt, u32) {
+pub(crate) fn tidy(mut n: BigInt, mut s: u32) -> (BigInt, u32) {
     if n.is_zero() {
         return (n, 0);
     }

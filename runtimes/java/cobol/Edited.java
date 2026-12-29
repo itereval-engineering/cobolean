@@ -4,6 +4,7 @@ package cobol;
 public final class Edited extends Item {
     final String picture;
     boolean blankWhenZero, comma;
+    private CoboleanText.Shape shape;           // of the picture, read when the first number arrives
 
     Edited(Storage st, Group parent, String name, String picture) {
         super(st, parent, name, (int) picture.chars().filter(c -> c != 'V').count());
@@ -29,18 +30,29 @@ public final class Edited extends Item {
     public void setCheckedRounded(long v, Dec... ix) { setRounded(v, ix); }
 
     /** There is no size check: the high-order digits are lost. */
-    void store(Dec v, boolean rounded, int o) {
-        String p = point(picture);
+    void store(Dec number, boolean rounded, int o) {
+        Dec v = Raw.settled(number);
+        String p = !st.ibm && !rounded && shape != null ? null : point(picture);
         if (rounded) {
             Dec r = CoboleanNumber.rounded(v, st.ibm ? ibmDecimals(p) : CoboleanText.decimals(p));
             if (st.ibm && r.isZero() && v.sign() < 0 && p.chars().anyMatch(c -> "-+CD".indexOf(c) >= 0)) throw new CobolError("negative number rounded to zero");
             v = r;
         }
-        String t = st.ibm ? IbmEdit.edit(p, blankWhenZero, v.coefficient(), v.scale())
-            : v instanceof Raw r ? CoboleanText.editSpaces(p, blankWhenZero, r) : CoboleanText.edit(p, blankWhenZero, v);
-        t = point(t);
-        if (t.length() != size) throw new CobolError("edited size");
-        t.getBytes(0, size, st.mem, o);
+        char[] t;
+        if (st.ibm) t = IbmEdit.edit(p, blankWhenZero, v.coefficient(), v.scale()).toCharArray();
+        else {
+            if (comma && v instanceof Raw r && r.hasPointOrComma()) throw new CobolError("point or comma in a number");
+            if (shape == null) shape = new CoboleanText.Shape(p);
+            t = v instanceof Raw r ? CoboleanText.editBytes(shape, blankWhenZero, r) : CoboleanText.edit(shape, blankWhenZero, v);
+        }
+        if (t.length != size) throw new CobolError("edited size");
+        for (int i = 0; i < size; i++) st.mem[o + i] = (byte) (comma ? swap(t[i]) : t[i]);
+    }
+
+    /** MOVE of characters. */
+    void putText(int o, String s) {
+        if (st.ibm) throw new CobolError("text into an edited field");
+        store(CoboleanText.numberToEdit(point(s)), false, o);
     }
 
     private String point(String s) { return point(s, comma); }
@@ -55,9 +67,10 @@ public final class Edited extends Item {
 
     static String swap(String s) {
         char[] c = s.toCharArray();
-        for (int i = 0; i < c.length; i++) c[i] = c[i] == '.' ? ',' : c[i] == ',' ? '.' : c[i];
+        for (int i = 0; i < c.length; i++) c[i] = swap(c[i]);
         return new String(c);
     }
+    private static char swap(char c) { return c == '.' ? ',' : c == ',' ? '.' : c; }
 
     @Override void initial(int o) {
         if (value instanceof Dec d) store(d, false, o); else st.fit(o, size, (CharSequence) value, false);

@@ -1,7 +1,7 @@
 package cobol;
 
 /** A data item of the DATA DIVISION: a name, a place in the storage and a PICTURE. */
-public abstract sealed class Item permits Group, Num, Text, Edited {
+public abstract sealed class Item permits Group, Num, Text, Edited, Floating {
     final Storage st;
     final Group parent;
     final String name;

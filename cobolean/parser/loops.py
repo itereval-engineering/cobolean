@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from cobolean.parser.model import VERBS
+from cobolean.parser.model import NATIVE, VERBS
 from cobolean.parser.raw_numbers import short
 from cobolean.parser.state import ParserState
 from cobolean.parser.trees import before_break, before_continue, direct, uses
@@ -17,7 +17,7 @@ def passes_64_bits(kind: tuple) -> bool:
     """Whether a number may be larger than what GnuCOBOL counts with in PERFORM n TIMES: 64 bits, with a sign."""
     if kind[0] != "num":
         return False
-    return kind[1] > 18 or kind[1] > 9 and not kind[3] and kind[4] in ("comp", "comp5")
+    return kind[1] > 18 or kind[1] > 9 and not kind[3] and kind[4] in ("comp", *NATIVE)
 
 
 @dataclass
@@ -195,7 +195,7 @@ class LoopParser(ParserState):
         c.init = ("assign", "move", item.name, subscripts, c.start)
 
     def step(self, c: Counter) -> tuple:
-        e = self.kept(self.moved("add", self.load(c.ref), c.step, ("comp", "comp5")), c.step)
+        e = self.kept(self.moved("add", self.load(c.ref), c.step, ("comp", *NATIVE)), c.step)
         return e if self.ibm else short(e, c.step, self.by_name())
 
     def tested_last(self, counters: list[Counter], body: list[tuple], left: str | None) -> list[tuple]:

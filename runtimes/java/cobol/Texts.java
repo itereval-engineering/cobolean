@@ -57,8 +57,9 @@ public final class Texts {
         return t.substring(0, start - 1) + fit(v, length) + t.substring(start - 1 + length);
     }
 
+    /** GnuCOBOL touches no character if the length is 0. */
     private static void check(String s, int start, int length) {
-        if (start < 1 || length < 1 || start - 1L + length > s.length()) throw new CobolError("reference modification out of range");
+        if (start < 1 || length < (Run.ws.ibm ? 1 : 0) || start - 1L + length > s.length()) throw new CobolError("reference modification out of range");
     }
 
     /** The n characters that v gives to a field of size n. */
@@ -145,7 +146,10 @@ public final class Texts {
     }
 
     public static Dec length(CharSequence text) { return Dec.of(text.length(), 0); }
-    public static Dec ord(CharSequence text) { return Dec.of((text.isEmpty() ? ' ' : text.charAt(0)) + 1, 0); }
+    public static Dec ord(CharSequence text) {
+        if (text.isEmpty()) throw new CobolError("ORD of no character");  // GnuCOBOL reads the character that stands there
+        return Dec.of(text.charAt(0) + 1, 0);
+    }
     /** FUNCTION CHAR: the character of rank n, NUL outside 1 to 256. */
     public static String char_(Dec n) {
         long k = integer(n);
@@ -174,7 +178,7 @@ public final class Texts {
     static boolean digit(char c) { return c >= '0' && c <= '9'; }
 
     /** With DECIMAL-POINT IS COMMA, `.` and `,` swap roles. */
-    private static String pointed(String s) {
+    static String pointed(String s) {
         if (!Run.ws.comma) return s;
         char[] c = s.toCharArray();
         for (int i = 0; i < c.length; i++) c[i] = c[i] == '.' ? ',' : c[i] == ',' ? '.' : c[i];
@@ -236,6 +240,7 @@ public final class Texts {
     }
     public static boolean stringIntoPart(Ref dst, int start, int length, Ref ptr, CharSequence... parts) {
         check(dst.text(), start, length);
+        if (length == 0) throw new CobolError("STRING into no character");
         return string(dst.off() + start - 1, length, ptr, parts);
     }
 
@@ -252,7 +257,7 @@ public final class Texts {
             s.getBytes(0, n, Run.ws.mem, at + off);
             off += n;
         }
-        if (ptr != null) put(ptr, off + 1);
+        if (ptr != null) putPlace(ptr, off + 1);
         return fits;
     }
 
@@ -277,6 +282,9 @@ public final class Texts {
         r.putInt(n);
     }
 
+    /** The place that STRING and UNSTRING reached, or the length of a piece (_put_place). GnuCOBOL cuts it to the digits of the field. */
+    private static void putPlace(Ref r, long n) { if (Run.ws.ibm) put(r, n); else r.putEnd(n); }
+
     private static void add(Ref r, int n) { put(r, counter(r) + n); }
 
     // -- UNSTRING
@@ -299,14 +307,23 @@ public final class Texts {
         }
         int off = pointer(ptr, end), fields = 0;
         if (off < 0) return false;
+        int[] places = new int[nd];             // where each delimiter comes next, from the last place looked at
+        java.util.Arrays.fill(places, -1);
         for (int k = nd; k < parts.length && off < end; k++) {
             if (!(parts[k] instanceof Receiver to)) throw new CobolError("arguments");
             int stop, next;
             Delimiter found = null;
             if (nd == 0) stop = next = off + Math.min(width(to.into), end - off);
             else {
-                stop = off;
-                while (stop < end && (found = delimiter(src, stop, parts, nd)) == null) stop++;
+                stop = end;
+                for (int j = 0; j < nd; j++) {
+                    Delimiter d = (Delimiter) parts[j];
+                    if (places[j] < off) {
+                        int at = src.indexOf(d.text, off);
+                        places[j] = at < 0 ? end : at;
+                    }
+                    if (places[j] < stop) { stop = places[j]; found = d; }      // the first one declared wins
+                }
                 next = stop;
                 if (found != null) {
                     int n = found.text.length();
@@ -321,18 +338,12 @@ public final class Texts {
                 else if (to.delimiter.item() instanceof Num) to.delimiter.putInt(0);
                 else to.delimiter.putRaw(" ");
             }
-            if (to.count != null) put(to.count, stop - off);
+            if (to.count != null) putPlace(to.count, stop - off);
             off = next;
         }
         if (tally != null) add(tally, fields);
-        if (ptr != null) put(ptr, off + 1);
+        if (ptr != null) putPlace(ptr, off + 1);
         return off >= end;
-    }
-
-    private static Delimiter delimiter(String src, int at, UnstringPart[] parts, int nd) {
-        for (int j = 0; j < nd; j++)
-            if (parts[j] instanceof Delimiter d && src.startsWith(d.text, at)) return d;
-        return null;
     }
 
     /** The characters that a field takes without DELIMITED BY: a separate sign does not count. */

@@ -54,6 +54,8 @@ class SortParser(ParserState):
                 keys += [way, ("load", "ref", k.name, one)]
             if not keys:  # the element itself
                 keys = [way, ("load", "ref", it.name, one)]
+        if way is None and not self.ibm:
+            keys = self.own_key(it, one, ln)
         if not keys or self.at("WITH", "DUPLICATES", "COLLATING", "SEQUENCE"):
             raise Unsupported("SORT of a table", ln)
         if not it.odo:
@@ -67,6 +69,15 @@ class SortParser(ParserState):
         check = ("assign", "raw", it.name, (n,), ("load", "text", it.name, (n,)))
         sort = ("eff", "sort_table", (("load", "ref", it.name, one), n, *keys))
         out.append(("if", ("cmp", "gt", n, ("num", 0, 0)), [check, sort], []))
+
+    def own_key(self, it: Item, one: tuple, ln: int) -> list[tuple]:
+        """The key of OCCURS, for a SORT without KEY. GnuCOBOL only uses the first one."""
+        for order, name in getattr(it, "keys", [])[:1]:
+            k = self.resolve(name, [], ln)
+            if it not in (k, *k.chain()) or len(k.dims()) != len(one):
+                raise Unsupported("SORT KEY", ln)
+            return [("str", "asc" if order == "ASCENDING" else "desc"), ("load", "ref", k.name, one)]
+        return []
 
     def s_merge(self, out: list, ln: int) -> None:
         """GnuCOBOL sorts the files together. IBM requires files in order: each one is first read to check it."""

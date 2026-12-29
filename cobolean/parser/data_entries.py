@@ -6,6 +6,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from cobolean.parser.clauses import CLAUSES
+from cobolean.parser.floats import FLOATING, floating, with_exponent
 from cobolean.parser.model import Item, expand_pic, pic_kind, text_mask
 from cobolean.parser.scaled import first_value, tens_of
 from cobolean.parser.state import ParserState
@@ -14,6 +15,13 @@ from cobolean.source import Unsupported
 
 if TYPE_CHECKING:
     from cobolean.source import Tok
+
+
+#: USAGE -> the digits of the COMP-5 field that has its size
+NATIVE_INTEGERS = {
+    **{f"BINARY-{size}": digits for size, digits in (("CHAR", 2), ("SHORT", 4), ("INT", 9), ("LONG", 9), ("LONG-LONG", 18), ("DOUBLE", 18))},
+    **{f"{sign}-{size}": digits for sign in ("SIGNED", "UNSIGNED") for size, digits in (("SHORT", 4), ("INT", 9), ("LONG", 18))},
+}
 
 
 class DataEntryParser(ParserState):
@@ -114,6 +122,14 @@ class DataEntryParser(ParserState):
         raw = t.raw or t.text
         return next((f["assign"][1] for f in self.p.files.values() if f["assign"] and f["assign"][0] == "word" and f["assign"][1].upper() == raw.upper()), raw)
 
+    def native_integer(self, u: str) -> tuple:
+        """BINARY-LONG and the other integers of C."""
+        signed = u.startswith("SIGNED") or u.startswith("BINARY") and not self.opt("UNSIGNED")
+        self.opt("SIGNED")
+        if self.ibm:
+            raise self.bad("USAGE " + u + " (IBM)")
+        return ("num", NATIVE_INTEGERS[u], 0, signed, "comp5")
+
     def entry(self, stack: list[Item], section: str) -> Item | None:
         lv = self.next()
         if not lv.text.isdigit():
@@ -147,6 +163,8 @@ class DataEntryParser(ParserState):
                 bounds.append(self.lit_value())
                 bounds.append(self.lit_value() if self.opt("THRU", "THROUGH") else None)
                 vals.append(tuple(bounds))
+                if any(map(with_exponent, self.t[first : self.i])):
+                    raise Unsupported("COMP-1/COMP-2", lv.line, "floating-point literal in a condition name")
                 if any(x and x[0] == "num" for x in bounds) and any(
                     t.text[:1] in "+-" or t.kind == "num" and not re.fullmatch("0|[1-9][0-9]*", t.text) for t in self.t[first : self.i]
                 ):
@@ -158,7 +176,7 @@ class DataEntryParser(ParserState):
         it = Item(level, cob, line=lv.line, at=lv, section=section)
         pic = None
         usage = sign = ""
-        bwz = False
+        bwz = from_exponent = False
         indexes = []
         while not self.at("."):
             c = self.next()
@@ -168,7 +186,7 @@ class DataEntryParser(ParserState):
                 pic = self.next()
             elif u in ("VALUE", "VALUES"):
                 self.opt("IS", "ARE")
-                it.value = self.first_value(it)
+                it.value, from_exponent = self.first_value(it), with_exponent(self.t[self.i - 1])
             elif u in ("USAGE", "IS"):
                 pass
             elif u in ("COMP", "COMPUTATIONAL", "BINARY", "COMP-4", "COMPUTATIONAL-4"):
@@ -177,33 +195,17 @@ class DataEntryParser(ParserState):
                 usage = "comp3"
             elif u in ("COMP-5", "COMPUTATIONAL-5"):
                 usage = "comp5"
-            elif u in (
-                "BINARY-LONG",
-                "BINARY-SHORT",
-                "BINARY-CHAR",
-                "BINARY-DOUBLE",
-                "SIGNED-INT",
-                "SIGNED-LONG",
-                "UNSIGNED-INT",
-                "SIGNED-SHORT",
-                "UNSIGNED-LONG",
-                "UNSIGNED-SHORT",
-            ):
+            elif u in ("COMP-X", "COMPUTATIONAL-X") and not self.ibm:
+                usage = "compx"
+            elif u in NATIVE_INTEGERS:
                 usage = "comp5"
-                sg = u.startswith("SIGNED") or u.startswith("BINARY") and not self.opt("UNSIGNED")
-                self.opt("SIGNED")
-                size = {"LONG": 9, "INT": 9, "SHORT": 4, "CHAR": 2, "DOUBLE": 18}[u.split("-")[1]]
-                if u.endswith("SIGNED-LONG"):
-                    size = 18
-                it.kind = ("num", size, 0, sg, "comp5")
-                if self.ibm:
-                    raise self.bad("USAGE " + u + " (IBM)")
+                it.kind = self.native_integer(u)
             elif u == "INDEX":
                 usage = "index"
             elif u == "DISPLAY":
                 usage = "display"
-            elif u in ("COMP-1", "COMP-2", "COMPUTATIONAL-1", "COMPUTATIONAL-2", "FLOAT-LONG", "FLOAT-SHORT"):
-                raise Unsupported("COMP-1/COMP-2", c.line)
+            elif u in FLOATING:
+                usage, it.kind = FLOATING[u], floating(FLOATING[u], bool(self.ibm), c.line)
             elif u == "POINTER" and self.ibm:  # LP(32): an address of 4 bytes, never looked into
                 it.kind, it.pointer = ("text", 4), True  # ty: ignore[missing-attribute]
             elif u in ("POINTER", "COMP-X", "COMP-6", "COMP-N", "OBJECT", "FUNCTION-POINTER", "PROCEDURE-POINTER", "PROGRAM-POINTER"):
@@ -297,10 +299,12 @@ class DataEntryParser(ParserState):
             it.name = self.pyname(cob, self.names)
             self.p.by.setdefault(cob, []).append(it)
         self.p.all.append(it)
+        if from_exponent and it.kind[0] != "num":
+            raise Unsupported("COMP-1/COMP-2", lv.line, "floating-point literal as text")
         it.value = first_value(it.value, it.tens, lv.line)
         it.declared, it.value = it.value, self.init_value(it, lv.line)
         if getattr(it, "external", False):  # EXTERNAL storage starts with zero bytes
-            binary = not self.ibm and it.kind[0] == "num" and it.kind[4] in ("comp", "comp5", "index", "zcomp", "zcomp5")
+            binary = not self.ibm and it.kind[0] == "num" and it.kind[4] in ("comp", "comp5", "compx", "index", "zcomp", "zcomp5")
             if it.kind[0] not in ("group", "text", "textj") and not binary:
                 raise Unsupported("EXTERNAL number", lv.line)
             it.value = ("num", 0, 0) if binary else ("fill", "\0")

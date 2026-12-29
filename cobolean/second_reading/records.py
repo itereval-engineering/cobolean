@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from cobolean.second_reading.pictures import GROUP, USAGES, Shape, c_type, shape
+from cobolean.second_reading.pictures import FLOATS, GROUP, USAGES, Shape, c_type, shape
 from cobolean.second_reading.words import CannotRead, Cursor, Word
 
 FIGURATIVE = {
@@ -184,6 +184,10 @@ def finish(f: Field, ibm: bool) -> None:
         f.shape = Shape("number", 4, 9, 0, "inside", False, "index")
     elif usage == "pointer":
         f.shape = Shape("pointer", 4 if ibm else 8)
+    elif usage in FLOATS:
+        if ibm or f.picture or f.blank or signed or f.justified or f.synchronized:
+            raise CannotRead(f.line, f"another clause with the floating point of {f.name}")
+        f.shape = FLOATS[usage]
     elif f.picture:
         f.shape = shape(f.picture.text, usage, sign, leading, ibm, f.line)
         if f.blank and f.shape.category == "number":

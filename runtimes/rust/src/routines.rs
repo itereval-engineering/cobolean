@@ -1,7 +1,9 @@
 //! The system routines that a program calls: CBL_RENAME_FILE and the like.
 use crate::numbers::file_path;
+use crate::outside::Answer;
 use crate::value::*;
 use crate::ws::Ws;
+use chrono::{Datelike, Timelike};
 use std::path::{Path, PathBuf};
 
 /// The file named in the CALL: the name ends at a zero byte, or at the spaces that end the field.
@@ -31,6 +33,27 @@ fn copy(a: &Path, b: &Path) -> Result<i128, Stop> {
 }
 
 impl Ws {
+    /// CBL_CHECK_FILE_EXIST: how it ended, then the size of the file and when it was changed, in binary.
+    pub(crate) fn file_details(&self, name: &[u8]) -> Res<Answer> {
+        let absent = || Answer { ends: false, areas: vec![Some(b"000000035".to_vec()), None] };
+        if name.split(|&c| c == 0).next().is_none_or(|n| n.iter().all(|&c| c == b' ')) {
+            return Ok(absent());
+        }
+        let file = path(name)?;
+        if self.has_open_file_at(&file) {
+            return bad("details of an open file");
+        }
+        let Ok((found, changed)) = std::fs::metadata(file).and_then(|m| Ok((m.len(), m.modified()?))) else {
+            return Ok(absent());
+        };
+        let t = chrono::DateTime::<chrono::Local>::from(changed);
+        let mut details = found.to_be_bytes().to_vec();
+        details.extend([t.day() as u8, t.month() as u8]);
+        details.extend((t.year() as u16).to_be_bytes());
+        details.extend([t.hour() as u8, t.minute() as u8, t.second() as u8, 0]);
+        Ok(Answer { ends: false, areas: vec![Some(b"000000000".to_vec()), Some(details)] })
+    }
+
     /// Stores in `l` how the routine ended.
     pub fn system_routine<'a, 'b, 'c>(
         &mut self,

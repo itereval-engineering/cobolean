@@ -42,7 +42,7 @@ final class CoboleanNumber {
     }
 
     /** The coefficient of v at its declared decimals. */
-    private static BigInteger full(Dec v) {
+    static BigInteger full(Dec v) {
         return shift(v.coefficient(), v.decimals() - v.scale());
     }
 
@@ -187,8 +187,26 @@ final class CoboleanNumber {
         return k.format == GnuFormats.SEPARATE_TRAILING ? d + sign : sign + d;
     }
 
+    /** The same as `show` for a number that fits in its field: digits, point and sign in their places. */
+    private static String shown(Num k, long n) {
+        int from = k.signed && k.format != GnuFormats.SEPARATE_TRAILING ? 1 : 0;
+        int end = from + k.digits + (k.scale > 0 ? 1 : 0);
+        int point = k.scale > 0 ? end - 1 - k.scale : -1;
+        byte[] t = new byte[end + (k.signed ? 1 - from : 0)];
+        if (k.signed) t[from == 1 ? 0 : end] = (byte) (n < 0 ? '-' : '+');
+        long rest = Math.abs(n);
+        for (int i = end - 1; i >= from; i--) {
+            if (i == point) { t[i] = '.'; continue; }
+            t[i] = (byte) ('0' + rest % 10);
+            rest /= 10;
+        }
+        return new String(t, java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
     /** What DISPLAY prints for a numeric field whose value is v. */
     static String show(Num k, Dec v) {
+        if (v.fitsLong() && v.scale() == k.scale && k.scale <= k.digits && k.digits <= 18 && v.digitsAtMost(k.digits)
+                && k.format != GnuFormats.INDEX && k.format != GnuFormats.COMP5) return shown(k, v.asLong());
         int move = k.scale - v.scale();
         BigInteger n = move >= 0 ? shift(v.coefficient(), move) : v.coefficient().divide(ten(-move));
         boolean neg = n.signum() < 0;
@@ -291,7 +309,7 @@ final class CoboleanNumber {
         String first = all[0].equals(".") || all[0].equals("..") ? "" : all[0].replace('.', '_');
         for (String v : new String[] {"DD_" + first, "dd_" + first, first, "COB_FILE_PATH"}) {
             if (rooted || first.isEmpty() && !v.equals("COB_FILE_PATH")) continue;
-            String value = System.getenv(v);
+            String value = Console.variable(v);
             if (value != null && !value.isEmpty()) {
                 throw new CobolError("the environment variable " + v + " changes the name of the file " + name);
             }

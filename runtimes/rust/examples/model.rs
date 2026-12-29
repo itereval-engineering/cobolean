@@ -17,20 +17,20 @@ fn cases() -> Vec<Vec<String>> {
     s.lines().map(|l| l.split(' ').map(String::from).collect()).collect()
 }
 
-/// The PICTURE of a number without digits, `r2:20204142`.
-fn picture(s: &str) -> Option<(u32, Vec<u8>)> {
-    let (scale, b) = s.strip_prefix('r')?.split_once(':')?;
-    Some((scale.parse().unwrap(), unhex(b)))
+/// The PICTURE of a number without digits, `r2:20204142`, or `R2:20204142` with a sign.
+fn picture(s: &str) -> Option<(bool, u32, Vec<u8>)> {
+    let (scale, b) = s.strip_prefix(['r', 'R'])?.split_once(':')?;
+    Some((s.starts_with('R'), scale.parse().unwrap(), unhex(b)))
 }
 
 /// The fields that give their bytes to these numbers, before those of the cases.
-fn pictures() -> Vec<(u32, u32)> {
-    (1..=18).flat_map(|d| (0..=d).map(move |s| (d, s))).collect()
+fn pictures() -> Vec<(bool, u32, u32)> {
+    [false, true].into_iter().flat_map(|g| (1..=18).flat_map(move |d| (0..=d).map(move |s| (g, d, s)))).collect()
 }
 
 fn value(ws: &mut Ws, s: &str) -> Dec {
-    if let Some((scale, b)) = picture(s) {
-        let k = pictures().iter().position(|p| *p == (b.len() as u32, scale)).unwrap();
+    if let Some((signed, scale, b)) = picture(s) {
+        let k = pictures().iter().position(|p| *p == (signed, b.len() as u32, scale)).unwrap();
         let x = Field(k);
         ws.set_raw(x, b).unwrap();
         return ws.get(x).unwrap();
@@ -44,8 +44,8 @@ fn value(ws: &mut Ws, s: &str) -> Dec {
 
 /// The value without useless zeros, and the decimals that a calculation keeps: the next division depends on them.
 fn shown(d: &Dec) -> String {
-    if let Some((scale, b)) = d.without_digits() {
-        return format!("r{scale}:{}", hex(&b));
+    if let Some((signed, scale, b)) = d.without_digits() {
+        return format!("{}{scale}:{}", if signed { 'R' } else { 'r' }, hex(&b));
     }
     let t = in_argument(d.clone());
     format!("{}e{}/{}", t.big(), t.scale(), d.scale())
@@ -61,6 +61,7 @@ fn number(f: &[String], name: &'static str) -> Item {
         "comp3" => Usage::Comp3,
         "comp" => Usage::Comp,
         "comp5" => Usage::Comp5,
+        "compx" => Usage::Compx,
         "index" => Usage::Index,
         "zdisp" => Usage::Zdisp,
         "zlead" => Usage::Zlead,
@@ -129,6 +130,7 @@ fn function(name: &str, a: &[Dec]) -> Result<Dec, Stop> {
         "fmod" => fmod(n(0), n(1)),
         "frem" => frem(n(0), n(1)),
         "sqrt" => sqrt(n(0)),
+        "EXP" | "EXP10" | "LOG" | "LOG10" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" => real_function(n(0), name.as_bytes()),
         "drawn" => drawn(n(0)),
         "chain" => Ok(div(n(0) + n(1), n(2))? * n(3) - div(n(1), n(0))?),
         _ => panic!("{name}"),
@@ -246,7 +248,14 @@ fn program(ws: &mut Ws) -> Flow {
 }
 
 fn main() {
-    let items = pictures().into_iter().map(|(d, s)| num(leak(format!("r{d}-{s}")), d, s));
+    let items = pictures().into_iter().map(|(signed, d, s)| {
+        let k = num(leak(format!("r{signed}{d}-{s}")), d, s);
+        if signed {
+            k.signed()
+        } else {
+            k
+        }
+    });
     let items: Vec<Item> = items.chain(cases().iter().enumerate().map(|(i, f)| field(f, leak(format!("x{i}"))))).collect();
     let mut d = data(leak(items), &[], &[]);
     for option in std::env::args().skip(3) {

@@ -60,7 +60,8 @@ class Field:
             elif w in LOOKS:
                 self.looks.append(w)
             elif w[:3] in ("FG=", "BG="):
-                setattr(self, w[:2].lower(), int(w[3:]))
+                colour = _number(w[3:], given)
+                setattr(self, w[:2].lower(), colour if colour < 8 else 7 if w[0] == "F" else 0)  # GnuCOBOL has none above 7
             elif w[:7] == "PROMPT=":
                 self.prompt = w[7:].replace("SPACE", " ")
             elif w[:7] == "UPDATE=":

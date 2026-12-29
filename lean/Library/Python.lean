@@ -83,7 +83,7 @@ def py_round (fuel : Nat) (n : Int) (s : Int) (t : Int) : R (Int × Int) := do
 
 /-- `_fits` -/
 def py_fits (fuel : Nat) (k : Format) (n : Int) : R Bool := do
-  if ((k.usage == "comp5" || k.usage == "index" || k.usage == "zcomp5")) then
+  if ((k.usage == "comp5" || k.usage == "compx" || k.usage == "index" || k.usage == "zcomp5")) then
     let t1 ← (if k.signed then (do pure (n)) else (do pure ((absolute n))) : R Int)
     let m := t1
     pure (decide ((bitLength m) ≤ ((k.size * (8 : Int)) - (ofBool k.signed))))
@@ -104,12 +104,12 @@ def py_kept (fuel : Nat) (k : Format) (n : Int) (s : Int) (mode : String) : R In
     if t7 then
       throw .size
     else
-      let t12 ← (if neg then (do let t11 ← (if k.signed then (do let t10 ← (if (!(k.usage == "comp" || k.usage == "comp5" || k.usage == "index" || k.usage == "zcomp" || k.usage == "zcomp5")) then (do let t8 ← pow (10 : Int) k.digits; let t9 ← mod (absolute n) t8; pure (decide (t9 = (0 : Int)))) else pure false : R Bool); pure t10) else pure false : R Bool); pure t11) else pure false : R Bool)
+      let t12 ← (if neg then (do let t11 ← (if k.signed then (do let t10 ← (if (!(k.usage == "comp" || k.usage == "comp5" || k.usage == "compx" || k.usage == "index" || k.usage == "zcomp" || k.usage == "zcomp5")) then (do let t8 ← pow (10 : Int) k.digits; let t9 ← mod (absolute n) t8; pure (decide (t9 = (0 : Int)))) else pure false : R Bool); pure t10) else pure false : R Bool); pure t11) else pure false : R Bool)
       let lost := t12
       if (lost && ((decide (mode = "value")) || ((decide (mode = "rounded")) && (decide (n ≠ 0))))) then
         throw .cobol
       else
-        let t15 ← (if (decide (k.usage = "comp")) then (do let t14 ← (if (decide (mode = "value")) then (do let t13 ← pow (2 : Int) (64 : Int); pure (decide ((absolute n) ≥ t13))) else pure false : R Bool); pure t14) else pure false : R Bool)
+        let t15 ← (if ((k.usage == "comp" || k.usage == "compx")) then (do let t14 ← (if (decide (mode = "value")) then (do let t13 ← pow (2 : Int) (64 : Int); pure (decide ((absolute n) ≥ t13))) else pure false : R Bool); pure t14) else pure false : R Bool)
         if t15 then
           throw .cobol
         else
@@ -121,12 +121,12 @@ def py_kept (fuel : Nat) (k : Format) (n : Int) (s : Int) (mode : String) : R In
     if t21 then
       throw .size
     else
-      let t26 ← (if neg then (do let t25 ← (if k.signed then (do let t24 ← (if (!(k.usage == "comp" || k.usage == "comp5" || k.usage == "index" || k.usage == "zcomp" || k.usage == "zcomp5")) then (do let t22 ← pow (10 : Int) k.digits; let t23 ← mod (absolute n) t22; pure (decide (t23 = (0 : Int)))) else pure false : R Bool); pure t24) else pure false : R Bool); pure t25) else pure false : R Bool)
+      let t26 ← (if neg then (do let t25 ← (if k.signed then (do let t24 ← (if (!(k.usage == "comp" || k.usage == "comp5" || k.usage == "compx" || k.usage == "index" || k.usage == "zcomp" || k.usage == "zcomp5")) then (do let t22 ← pow (10 : Int) k.digits; let t23 ← mod (absolute n) t22; pure (decide (t23 = (0 : Int)))) else pure false : R Bool); pure t24) else pure false : R Bool); pure t25) else pure false : R Bool)
       let lost := t26
       if (lost && ((decide (mode = "value")) || ((decide (mode = "rounded")) && (decide (n ≠ 0))))) then
         throw .cobol
       else
-        let t29 ← (if (decide (k.usage = "comp")) then (do let t28 ← (if (decide (mode = "value")) then (do let t27 ← pow (2 : Int) (64 : Int); pure (decide ((absolute n) ≥ t27))) else pure false : R Bool); pure t28) else pure false : R Bool)
+        let t29 ← (if ((k.usage == "comp" || k.usage == "compx")) then (do let t28 ← (if (decide (mode = "value")) then (do let t27 ← pow (2 : Int) (64 : Int); pure (decide ((absolute n) ≥ t27))) else pure false : R Bool); pure t28) else pure false : R Bool)
         if t29 then
           throw .cobol
         else
@@ -144,67 +144,68 @@ def py_put_num (fuel : Nat) (k : Format) (n : Int) : R Octets := do
     let t5 ← translate t4 OF_EBCDIC
     pure t5
   else
-    if ((k.usage == "comp5" || k.usage == "index")) then
+    if ((k.usage == "comp5" || k.usage == "compx" || k.usage == "index")) then
       let t6 ← (if k.signed then (do pure (n)) else (do pure ((absolute n))) : R Int)
       let t7 ← pow (256 : Int) k.size
       let t8 ← mod t6 t7
       let m := t8
-      let t9 ← toBytes m k.size "little" false
-      pure t9
+      let t9 ← (if (decide (k.usage = "compx")) then (do pure ("big")) else (do pure ("little")) : R String)
+      let t10 ← toBytes m k.size t9 false
+      pure t10
     else
-      let t10 ← pow (10 : Int) k.digits
-      let t11 ← mod (absolute n) t10
-      let m := t11
+      let t11 ← pow (10 : Int) k.digits
+      let t12 ← mod (absolute n) t11
+      let m := t12
       if (decide (k.usage = "comp")) then
-        let t12 ← (if neg then (do pure ((-m))) else (do pure (m)) : R Int)
-        let t13 ← toBytes t12 k.size "big" k.signed
-        pure t13
+        let t13 ← (if neg then (do pure ((-m))) else (do pure (m)) : R Int)
+        let t14 ← toBytes t13 k.size "big" k.signed
+        pure t14
       else
         if (decide (k.usage = "zcomp")) then
-          let t14 ← (if neg then (do pure ((-m))) else (do pure (m)) : R Int)
-          let t15 ← toBytes t14 k.size "big" k.signed
-          let t16 ← translate t15 OF_EBCDIC
-          pure t16
+          let t15 ← (if neg then (do pure ((-m))) else (do pure (m)) : R Int)
+          let t16 ← toBytes t15 k.size "big" k.signed
+          let t17 ← translate t16 OF_EBCDIC
+          pure t17
         else
           if ((k.usage == "comp3" || k.usage == "zcomp3")) then
             let neg := (neg && (decide (m ≠ (0 : Int))))
-            let t18 ← (if neg then (do pure ("d")) else (do let t17 ← (if k.signed then (do pure ("c")) else (do pure ("f")) : R String); pure (t17)) : R String)
-            let t19 ← fromHex ((rjust (str m) ((k.size * (2 : Int)) - (1 : Int)) '0') ++ t18.toList)
-            let b := t19
-            let t21 ← (if (decide (k.usage = "zcomp3")) then (do let t20 ← translate b OF_EBCDIC; pure (t20)) else (do pure (b)) : R Octets)
-            pure t21
+            let t19 ← (if neg then (do pure ("d")) else (do let t18 ← (if k.signed then (do pure ("c")) else (do pure ("f")) : R String); pure (t18)) : R String)
+            let t20 ← fromHex ((rjust (str m) ((k.size * (2 : Int)) - (1 : Int)) '0') ++ t19.toList)
+            let b := t20
+            let t22 ← (if (decide (k.usage = "zcomp3")) then (do let t21 ← translate b OF_EBCDIC; pure (t21)) else (do pure (b)) : R Octets)
+            pure t22
           else
             let neg := (neg && (decide (m ≠ (0 : Int))))
             let d := (rjust (str m) k.digits '0')
             if (decide (k.usage = "sepT")) then
-              let t22 ← (if neg then (do pure ("-")) else (do pure ("+")) : R String)
-              let t23 ← encode (d ++ t22.toList)
-              pure t23
+              let t23 ← (if neg then (do pure ("-")) else (do pure ("+")) : R String)
+              let t24 ← encode (d ++ t23.toList)
+              pure t24
             else
               if (decide (k.usage = "sepL")) then
-                let t24 ← (if neg then (do pure ("-")) else (do pure ("+")) : R String)
-                let t25 ← encode (t24.toList ++ d)
-                pure t25
+                let t25 ← (if neg then (do pure ("-")) else (do pure ("+")) : R String)
+                let t26 ← encode (t25.toList ++ d)
+                pure t26
               else
-                let t26 ← encode d
-                let b := t26
+                let t27 ← encode d
+                let b := t27
                 if ((k.usage == "zdisp" || k.usage == "zlead")) then
                   if k.signed then
-                    let t27 ← (if (decide (k.usage = "zlead")) then (do pure ((0 : Int))) else (do pure ((-(1 : Int)))) : R Int)
-                    let i := t27
-                    let t28 ← (if neg then (do pure (MINUS)) else (do pure (PLUS)) : R Octets)
-                    let t29 ← byteAt b i
-                    let t30 ← byteAt t28 (t29 - (48 : Int))
-                    let b ← setByte b i t30
+                    let t28 ← (if (decide (k.usage = "zlead")) then (do pure ((0 : Int))) else (do pure ((-(1 : Int)))) : R Int)
+                    let i := t28
+                    let t29 ← (if neg then (do pure (MINUS)) else (do pure (PLUS)) : R Octets)
+                    let t30 ← byteAt b i
+                    let t31 ← byteAt t29 (t30 - (48 : Int))
+                    let b ← setByte b i t31
                     pure b
                   else
                     pure b
                 else
                   if neg then
-                    let t31 ← (if (decide (k.usage = "lead")) then (do pure ((0 : Int))) else (do pure ((-(1 : Int)))) : R Int)
-                    let t32 ← byteAt b t31
-                    let t33 ← (if (decide (k.usage = "lead")) then (do pure ((0 : Int))) else (do pure ((-(1 : Int)))) : R Int)
-                    let b ← setByte b t33 (t32 + (64 : Int))
+                    let t32 ← (if (decide (k.usage = "lead")) then (do pure ((0 : Int))) else (do pure ((-(1 : Int)))) : R Int)
+                    let t33 ← byteAt b t32
+                    let t34 ← (if (decide (k.usage = "lead")) then (do pure ((0 : Int))) else (do pure ((-(1 : Int)))) : R Int)
+                    let b ← setByte b t34 (t33 + (64 : Int))
                     pure b
                   else
                     pure b
@@ -224,8 +225,8 @@ def py_get_num (fuel : Nat) (k : Format) (b : Octets) : R Int := do
       else
         pure n
     else
-      if ((k.usage == "comp" || k.usage == "comp5" || k.usage == "index")) then
-        let t5 ← (if (decide (k.usage = "comp")) then (do pure ("big")) else (do pure ("little")) : R String)
+      if ((k.usage == "comp" || k.usage == "comp5" || k.usage == "compx" || k.usage == "index")) then
+        let t5 ← (if ((k.usage == "comp" || k.usage == "compx")) then (do pure ("big")) else (do pure ("little")) : R String)
         let t6 ← fromBytes b t5 k.signed
         pure t6
       else
@@ -590,14 +591,19 @@ def py_fmod (fuel : Nat) (a : Dec) (b : Dec) : R Dec := do
   let s := v1.2
   let y := v2.1
   let t := v2.2
-  if ((decide (s ≠ 0)) || (decide (t ≠ 0))) then
+  let u := (max s t)
+  let t4 ← pow (10 : Int) (u - s)
+  let v4 := (x * t4)
+  let t6 ← pow (10 : Int) (u - t)
+  let v6 := (y * t6)
+  let x := v4
+  let y := v6
+  if (decide (y = (0 : Int))) then
     throw .cobol
   else
-    if (decide (y = (0 : Int))) then
-      throw .cobol
-    else
-      let t3 ← floordiv x y
-      pure (whole' (x - (y * t3)))
+    let t7 ← floordiv x y
+    let t8 ← py_tidy fuel (x - (y * t7)) u
+    pure (dec t8.1 t8.2)
 
 /-- `frem` -/
 def py_frem (fuel : Nat) (a : Dec) (b : Dec) : R Dec := do
@@ -607,14 +613,19 @@ def py_frem (fuel : Nat) (a : Dec) (b : Dec) : R Dec := do
   let s := v1.2
   let y := v2.1
   let t := v2.2
-  if ((decide (s ≠ 0)) || (decide (t ≠ 0))) then
+  let u := (max s t)
+  let t4 ← pow (10 : Int) (u - s)
+  let v4 := (x * t4)
+  let t6 ← pow (10 : Int) (u - t)
+  let v6 := (y * t6)
+  let x := v4
+  let y := v6
+  if (decide (y = (0 : Int))) then
     throw .cobol
   else
-    if (decide (y = (0 : Int))) then
-      throw .cobol
-    else
-      let t3 ← py_tdiv fuel x y
-      pure (whole' (x - (y * t3)))
+    let t7 ← py_tdiv fuel x y
+    let t8 ← py_tidy fuel (x - (y * t7)) u
+    pure (dec t8.1 t8.2)
 
 /-- `_value_of` -/
 def py_value_of (fuel : Nat) (k : Format) : R (Option (Octets → R Value)) := do
@@ -663,8 +674,8 @@ def py_value_of (fuel : Nat) (k : Format) : R (Option (Octets → R Value)) := d
           pure t29
       pure (some value)
   else
-    if ((k.usage == "comp" || k.usage == "comp5" || k.usage == "index")) then
-      let t30 ← (if (decide (k.usage = "comp")) then (do pure ("big")) else (do pure ("little")) : R String)
+    if ((k.usage == "comp" || k.usage == "comp5" || k.usage == "compx" || k.usage == "index")) then
+      let t30 ← (if ((k.usage == "comp" || k.usage == "compx")) then (do pure ("big")) else (do pure ("little")) : R String)
       let whole : Octets → R Value := fun b => do pure (Value.int (← fromBytes b t30 k.signed))
       if (!(decide (scale ≠ 0))) then
         pure (some whole)
@@ -735,7 +746,7 @@ def py_reader (fuel : Nat) (k : Format) : R (Option (Int → W Value)) := do
 /-- `_binary_writer` -/
 def py_binary_writer (fuel : Nat) (k : Format) (slow : Value → Int → W Unit) : R (Option (Value → Int → W Unit)) := do
   let size := k.size
-  let t2 ← (if (decide (k.usage = "comp")) then (do pure ("big")) else (do pure ("little")) : R String)
+  let t2 ← (if ((k.usage == "comp" || k.usage == "compx")) then (do pure ("big")) else (do pure ("little")) : R String)
   let v2 := t2
   let t6 ← (if (decide (k.usage = "comp")) then (do let t4 ← pow (10 : Int) k.digits; pure (t4)) else (do let t5 ← pow (2 : Int) (((8 : Int) * size) - (ofBool k.signed)); pure (t5)) : R Int)
   let v6 := t6
@@ -765,7 +776,7 @@ def py_writer (fuel : Nat) (k : Format) (mode : String) (slow : Value → Int �
   let scale := v2
   let digits := v3
   let signed := v4
-  if (((k.usage == "comp" || k.usage == "comp5" || k.usage == "index")) && (!(decide (scale ≠ 0)))) then
+  if (((k.usage == "comp" || k.usage == "comp5" || k.usage == "compx" || k.usage == "index")) && (!(decide (scale ≠ 0)))) then
     let t5 ← py_binary_writer fuel k slow
     pure t5
   else

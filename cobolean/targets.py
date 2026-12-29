@@ -111,7 +111,7 @@ class PythonTarget(Target):
         if 'exchange("SCREEN ' in text:
             shutil.copy(paths.PYTHON_RUNTIME / "terminal.py", self.output)
             messages.append("This program shows full screens: terminal.py, beside it, drives the terminal.")
-        if re.search(r'exchange\((?!"SCREEN )', text):
+        if re.search(r'exchange\((?!"SCREEN |"FILE DETAILS")', text):
             for name in ("region.py", "answers.py"):
                 shutil.copy(paths.PYTHON_RUNTIME / name, self.output)
             messages.append("This program uses EXEC SQL, EXEC CICS or FUNCTION RANDOM: region.py, beside it, explains how to run it without a mainframe.")

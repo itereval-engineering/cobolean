@@ -73,7 +73,7 @@ class SentenceReader:
     def step(self) -> None:
         """One word that starts something, or an operand of the statement being read."""
         c = self.c
-        if c.see() in ("DFHRESP", "DFHVALUE") and c.see(1) == "(":  # the name between the parentheses may be that of a verb
+        if c.see() in ("DFHRESP", "DFHVALUE") and c.see(1) == "(" and c.see(3) == ")":  # the name between the parentheses may be that of a verb
             for _ in range(4):
                 self.operand()
         elif c.see() in VERBS and (c.see() != "NEXT" or c.see(1) == "SENTENCE"):

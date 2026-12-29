@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from cobolean.reports.description import Report, refused
+from cobolean.reports.endless import Endless
 from cobolean.reports.entries import Entries
 from cobolean.reports.limits import check
 from cobolean.reports.removed import removed
@@ -53,7 +54,7 @@ def without_reports(toks: list[Tok]) -> list[Tok]:
     for r in reports:
         check(r)
         known(r, after)
-        v = Verbs(r, names, [declared(before + after, c, r.line) for c in r.controls])
+        v = (Verbs if r.limit else Endless)(r, names, [declared(before + after, c, r.line) for c in r.controls])
         before = with_file(before, v)
         written.append(v)
     if len({t for v in written for t in v.generate}) < sum(len(v.generate) for v in written):
@@ -164,6 +165,8 @@ def with_statements(toks: list[Tok], written: list[Verbs]) -> list[Tok]:
             v = next((v for v in written if v.r.name == of or not of and len(written) == 1), None)
             if v is None:
                 raise refused("counter that several reports have", t.line, t.text)
+            if t.text == "PAGE-COUNTER" and not v.r.limit:
+                raise refused("PAGE-COUNTER without a PAGE clause", t.line)
             out += cobol(t.line, v.at if t.text == "LINE-COUNTER" else v.page)
             i += 3 if of else 1
             continue

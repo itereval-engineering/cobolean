@@ -11,7 +11,8 @@ from fractions import Fraction
 
 from cobolean.parser.model import Item
 from cobolean.parser.trees import mark_of
-from cobolean.second_reading.operands import ANY, Names, combine, in_argument, negated
+from cobolean.second_reading.dates import named
+from cobolean.second_reading.operands import ANY, REAL, Names, combine, in_argument, negated
 
 #: function of the runtime library -> the COBOL function it stands for
 FUNCTIONS = {
@@ -125,7 +126,7 @@ class Tree:
             a = ("field", key, tuple(map(self.operand, e[3])), None)
             return ("digits", a) if key in self.tens and e[1] == "value" else a
         if k in ("add", "sub", "mul", "div", "pow"):
-            return self.wrapped(e) or self.scaled(combine(k, self.operand(e[1]), self.operand(e[2])))
+            return self.wrapped(e) or named(self.scaled(combine(k, self.operand(e[1]), self.operand(e[2]))))
         if k == "neg":
             return negated(self.operand(e[1]))
         return self.function(e[1], e[2]) if k == "prim" else ANY
@@ -151,6 +152,8 @@ class Tree:
         given = tuple(map(self.operand, arguments))
         if name == "fmod" and given[1] in WRAPS:
             return ("wrap", *given)
+        if name == "real_function" and len(given) == 2 and given[1][0] == "text" and given[1][1] in REAL:
+            return ("call", given[1][1], given[0])
         if name == "drawn":
             return ("call", "RANDOM")
         if name == "quotient":

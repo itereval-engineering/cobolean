@@ -6,7 +6,8 @@ import re
 from collections.abc import Callable
 
 from cobolean.ibm_floating import Floating, is_floating
-from cobolean.parser.model import ENDS, VERBS, Item, counted_digits
+from cobolean.parser.floats import unless_zero
+from cobolean.parser.model import ENDS, NATIVE, VERBS, Item, counted_digits
 from cobolean.parser.random_numbers import RandomNumbersParser
 from cobolean.parser.scaled import check_addition
 from cobolean.parser.short_additions import ShortAdditionParser
@@ -38,7 +39,7 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
                     if self.ibm or not self.at(*ROUNDINGS):
                         raise self.bad("ROUNDED MODE")
                     rnd = ROUNDINGS[self.next().text]
-                    if rnd is False and r[0].kind[-1] == "comp5" and not r[0].kind[3]:
+                    if rnd is False and r[0].kind[-1] in NATIVE and not r[0].kind[3]:
                         raise self.bad("ROUNDED MODE IS TRUNCATION on an unsigned COMP-5 field")  # below zero, not as without it
             ts.append((r, rnd))
         if not ts:
@@ -69,7 +70,7 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
 
     def store(self, out: list[tuple], ts: list[tuple], mk: Callable, se: tuple | None, ln: int, several: bool = False, by: tuple = ()) -> None:
         """`mk(old value)` gives the expression for each target."""
-        if not self.ibm and se is not None and not se[0] and any(it.kind[-1] == "comp5" for (it, _, _), _ in ts):
+        if not self.ibm and se is not None and not se[0] and any(it.kind[-1] in NATIVE for (it, _, _), _ in ts):
             raise Unsupported("NOT ON SIZE ERROR alone on COMP-5", ln)
         if se is not None and len(ts) > 1 and not several:
             # each target is computed; the phrases run once, after the last one
@@ -104,7 +105,7 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
             e = self.kept_by_ibm(e, scales, ln)
             # without ON SIZE ERROR, IBM documents no result for a division by zero
             if se is None and (self.ibm or not may_fail(e)):
-                out.append(("assign", mode, it.name, tuple(subs), e))
+                out.append(unless_zero(by, ("assign", mode, it.name, tuple(subs), e), self.by_name()))
             else:
                 out.append(("try", mode, it.name, tuple(subs), e, *(se or ([], []))))
 
@@ -270,7 +271,7 @@ class ArithmeticParser(RandomNumbersParser, ShortAdditionParser):
                 se = self.size_error("END-DIVIDE")
                 if len(ts) != 1 or isinstance(rounded, str) or (rounded or qi.kind[0] != "num") and se is not None:
                     raise Unsupported("REMAINDER form", ln)
-                if se is not None and (self.ibm or r[0].kind[0] != "num" or not se[0] and "comp5" in (qi.kind[-1], r[0].kind[-1])):
+                if se is not None and (self.ibm or r[0].kind[0] != "num" or not se[0] and {qi.kind[-1], r[0].kind[-1]} & {*NATIVE}):
                     raise Unsupported("REMAINDER with SIZE ERROR", ln)
                 e = self.fold("div", a, b)
                 if uses(a, qi.name) or uses(b, qi.name):  # the remainder uses the old value

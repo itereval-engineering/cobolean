@@ -9,20 +9,57 @@ import java.util.TreeSet;
  * An unsigned DISPLAY number whose bytes are not all digits, such as spaces. GnuCOBOL goes on, and the number that it reads depends on
  * the statement (lean/Cobol/Raw.lean). As a Dec it is the number that a calculation reads: plus, minus, times and negate need nothing
  * else. The comparisons and MOVE have rules of their own, and whatever else reads the number stops.
+ *
+ * If its bytes are digits, it is a COMP-3 field whose sign is 0, as in a field full of bytes 00 or of spaces: a MOVE can copy that
+ * sign, and ADD leave it. Everything else reads the number (settled).
  */
 final class Raw extends Dec {
     static final int LONGEST = 18;
     private static final BigInteger WORD = BigInteger.ONE.shiftLeft(64);
     final byte[] b;
     final int decimals;
+    final boolean signed;
 
-    Raw(byte[] b, int scale) { super(calculated(b), scale); this.b = b; decimals = scale; }
+    Raw(byte[] b, int scale, boolean signed) { super(calculated(b), scale); this.b = b; decimals = scale; this.signed = signed; }
 
-    /** Can this field be raw, and is it? */
+    /** Can this field be raw, and is it? With a sign, only spaces and digits. */
     static boolean at(Num k, byte[] m, int o) {
-        if (k.format != GnuFormats.DISPLAY || k.signed || k.digits > LONGEST || k.scale > k.digits) return false;
-        for (int i = o; i < o + k.size; i++) if (!digit(m[i])) return true;
-        return false;
+        if (k.format != GnuFormats.DISPLAY || k.digits > LONGEST || k.scale > k.digits) return false;
+        boolean raw = false;
+        for (int i = o; i < o + k.size; i++) {
+            if (digit(m[i])) continue;
+            if (k.signed && m[i] != ' ') return false;
+            raw = true;
+        }
+        return raw;
+    }
+
+    /** The digits of a COMP-3 field whose sign is 0; else null. */
+    static byte[] unsignedPacked(Num k, byte[] m, int o) {
+        int extra = k.size * 2 - 1 - k.digits;
+        if (k.format != GnuFormats.COMP3 || k.digits > LONGEST || k.scale > k.digits || (m[o + k.size - 1] & 15) != 0) return null;
+        byte[] t = new byte[k.digits];
+        for (int i = 0; i < k.size * 2 - 1; i++) {
+            int half = m[o + i / 2] >> (i % 2 == 0 ? 4 : 0) & 15;
+            if (half > (i < extra ? 0 : 9)) return null;
+            if (i >= extra) t[i - extra] = (byte) ('0' + half);
+        }
+        return t;
+    }
+
+    private boolean packed() {
+        for (byte c : b) if (!digit(c)) return false;
+        return true;
+    }
+
+    /** The number, if it is a COMP-3 field without a sign; else the same Raw. */
+    static Dec settled(Dec v) { return v instanceof Raw r && r.packed() ? r.calculated() : v; }
+
+    /** What a number takes of v: to the same PICTURE, MOVE copies the bytes and COMPUTE writes a sign. */
+    static Dec takenBy(Num k, Dec v) {
+        if (v instanceof Raw r && r.packed() && k.format == GnuFormats.COMP3 && k.digits == r.b.length && k.scale == r.decimals && k.signed == r.signed)
+            throw new CobolError("packed data without a sign");
+        return settled(v);
     }
 
     private static boolean digit(byte c) { return c >= '0' && c <= '9'; }
@@ -45,8 +82,9 @@ final class Raw extends Dec {
     /** The number that a calculation reads, without its bytes. */
     Dec calculated() { return Dec.of(calculated(b), decimals); }
 
-    /** What ADD A TO B reads: a byte that is not a digit counts as 0. */
+    /** What ADD A TO B reads: a byte that is not a digit counts as 0, but not with a sign. */
     Dec filled() {
+        if (signed) return Dec.of(fold(b, 0), decimals);
         byte[] t = b.clone();
         for (int i = 0; i < t.length; i++) if (!digit(t[i])) t[i] = '0';
         return Dec.of(Long.parseLong(text(t)), decimals);
@@ -58,14 +96,26 @@ final class Raw extends Dec {
     String shown(boolean comma) {
         String t = text(b);
         int point = b.length - decimals;
-        if (comma && (t.indexOf('.') >= 0 || t.indexOf(',') >= 0)) throw new CobolError("point or comma in a number");
+        if (comma && hasPointOrComma()) throw new CobolError("point or comma in a number");
         return (t.substring(0, point).replace("\0", "") + (decimals == 0 ? "" : "." + t.substring(point).replaceAll("[^0-9B+,/-]", "0"))).replace('B', ' ');
     }
 
+    boolean hasPointOrComma() { return text(b).indexOf('.') >= 0 || text(b).indexOf(',') >= 0; }
+
     /** ADD of 0 leaves the bytes as they are, COMPUTE does not. */
-    @Override public Dec plus(Dec o) {
+    @Override public Dec plus(Dec other) {
+        Dec o = settled(other);
         if (!(o instanceof Raw) && o.isZero()) throw new CobolError("0 added to a number without digits");
+        Dec added = o instanceof Raw r ? r.calculated() : o;
+        if (decimals == 0 && packed() && added.toScale(0, false).compareTo(added) == 0) throw new CobolError("a whole number added to packed data without a sign");
         return super.plus(o);
+    }
+
+    /** The 0 to stop on is the one of the statement, not the number that a calculation reads in another Raw. */
+    @Override public Dec minus(Dec other) {
+        Dec o = settled(other);
+        if (!(o instanceof Raw) && o.isZero()) throw new CobolError("0 added to a number without digits");
+        return super.plus(o.negate());
     }
 
     // -- comparisons
@@ -77,6 +127,11 @@ final class Raw extends Dec {
         Dec sum = Dec.of(fold(b, 0), 0), top = Dec.of(Dec.pow10(b.length), decimals);
         if (decimals == 0) found.add(sum.compareTo(o));
         if (decimals != 0 || s != 0) found.add(calculated().compareTo(o));
+        if (signed) {
+            if (decimals == 0) found.add(Dec.of(sumOnTheLeft(), 0).compareTo(o));
+            if (o.compareTo(top) >= 0) found.add(-1); else if (o.negate().compareTo(top) >= 0) found.add(1);
+            return found;
+        }
         if (decimals == s && o.sign() >= 0 && o.compareTo(top) < 0) {
             String t = o.toScale(s, false).coefficient().toString();
             found.add(bytes(b, ("0".repeat(b.length - t.length()) + t).getBytes(StandardCharsets.ISO_8859_1)));
@@ -87,9 +142,20 @@ final class Raw extends Dec {
 
     private static int bytes(byte[] a, byte[] b) { return Integer.signum(Arrays.compareUnsigned(a, b)); }
 
+    /** The number that a comparison reads on its left: with a sign, a space in the last place counts as 0. */
+    private long sumOnTheLeft() { return fold(b, 0) + (signed && b[b.length - 1] == ' ' ? '0' - ' ' : 0); }
+
+    /** The order when one of the two has a sign. */
+    private int orderSigned(Raw o) {
+        if (o.decimals != 0) return calculated().compareTo(o.calculated());
+        Dec x = decimals != 0 ? calculated() : Dec.of(sumOnTheLeft(), 0), y = Dec.of(fold(o.b, 0), 0);
+        return !signed && x.sign() < 0 && y.sign() < 0 ? 1 : x.compareTo(y);
+    }
+
     private TreeSet<Integer> orders(Raw o) {
         TreeSet<Integer> found = new TreeSet<>();
-        if (decimals == o.decimals && b.length == o.b.length) found.add(bytes(b, o.b));
+        if (signed || o.signed) found.add(orderSigned(o));
+        else if (decimals == o.decimals && b.length == o.b.length) found.add(bytes(b, o.b));
         else if (decimals == 0 && o.decimals == 0) {
             long x = fold(b, 0), y = fold(o.b, 0);
             found.add(x < 0 && y < 0 ? 1 : Long.compare(x, y)); // two sums below 0: GnuCOBOL finds the one on the left greater
@@ -99,7 +165,9 @@ final class Raw extends Dec {
     }
 
     /** The order of the two numbers, if all the ways to compare them agree. `equal`: only whether they are equal. */
-    @Override int order(Dec o, boolean equal) {
+    @Override int order(Dec other, boolean equal) {
+        Dec o = settled(other);
+        if (packed()) return calculated().order(o, equal);
         TreeSet<Integer> found = o instanceof Raw r ? orders(r) : orders(o);
         if (found.size() == 1 || equal && !found.isEmpty() && !found.contains(0)) return found.first();
         throw new CobolError("comparison of a number without digits");
@@ -123,10 +191,10 @@ final class Raw extends Dec {
         return true;
     }
 
-    /** MOVE to a number. */
-    void store(Num k, int o) {
+    /** MOVE to a number: the bytes that it receives. */
+    byte[] moved(Num k) {
         boolean copied = k.format == GnuFormats.DISPLAY && !k.signed;
-        if (copied && k.digits == b.length && k.scale == decimals) { System.arraycopy(b, 0, k.st.mem, o, b.length); return; }
+        if (copied && !signed && k.digits == b.length && k.scale == decimals) return b;
         if (k.format.binary() || k.digits < k.scale) throw new CobolError("number without digits in a binary field");
         byte[] t = aligned(k.digits - k.scale, k.scale);
         boolean digits = true;
@@ -134,9 +202,11 @@ final class Raw extends Dec {
             if (t[i] == ' ' || t[i] == 0 && k.format != GnuFormats.COMP3) t[i] = '0';
             digits &= digit(t[i]);
         }
-        if (digits) k.format.store(k.st.mem, o, k, Dec.of(new BigInteger(text(t)), k.scale));
-        else if (copied) System.arraycopy(t, 0, k.st.mem, o, t.length);
-        else throw new CobolError("invalid digits");
+        if (!digits && !copied) throw new CobolError("invalid digits");
+        if (!digits) return t;
+        byte[] number = new byte[k.size];
+        k.format.store(number, 0, k, Dec.of(new BigInteger(text(t)), k.scale));
+        return number;
     }
 
     // -- the rest stops

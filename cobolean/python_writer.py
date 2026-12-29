@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from cobolean.parser.model import FLOATS
+
 if TYPE_CHECKING:
     from cobolean.parser.model import Item, Program
 
@@ -158,7 +160,9 @@ class Gen:
         pad = "    " * ind
         k = it.kind
         a = [f'"{it.name}"']
-        if k[0] == "num":
+        if k[-1] in FLOATS:
+            a.append(f"Float(long={k[-1] == 'double'})")
+        elif k[0] == "num":
             x = [str(k[1])] + ([str(k[2])] if k[2] else []) + (["signed=True"] if k[3] else []) + ([f'usage="{k[4]}"'] if k[4] != "disp" else [])
             a.append(f"Num({', '.join(x)})")
         elif k[0] == "text":

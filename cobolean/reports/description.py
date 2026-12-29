@@ -52,6 +52,7 @@ class Line:
     relative: bool
     line: int  # in the source
     items: list[Printed] = field(default_factory=list)
+    joined: bool = False  # LINE and COLUMN are in one entry
 
 
 @dataclass
@@ -91,6 +92,7 @@ class Report:
     width: int = 0  # the columns, when the PAGE clause gives them
     heading: int = 1
     first: int = 0  # FIRST DETAIL
+    follows: bool = False  # without FIRST DETAIL, the body of the first page starts below its headings
     last: int = 0  # LAST DETAIL
     groups: list[Group] = field(default_factory=list)
 
@@ -104,6 +106,12 @@ class Report:
         if len(found) > 1:
             raise refused(f"several groups of type {kind}", found[1].line)
         return found[0] if found else None
+
+    def start_of_the_body(self) -> None:
+        """Without FIRST DETAIL, the body starts below the PAGE HEADING."""
+        if self.limit and not self.first:
+            heading = self.one("PH")
+            self.first, self.follows = (heading.last if heading else 0) + 1, True
 
     def footing(self, level: int) -> Group | None:
         """The CONTROL FOOTING of a control."""

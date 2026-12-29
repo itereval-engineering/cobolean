@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
+from cobolean.parser.model import FLOATS
 from cobolean.python_writer import has_goto, neg, simp
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ USAGES = {
     "comp": ".comp()",
     "comp3": ".comp3()",
     "comp5": ".comp5()",
+    "compx": ".compx()",
     "index": ".index()",
 }
 IBM_USAGES = {
@@ -42,13 +44,13 @@ IBM_USAGES = {
 #: D: a Dec; d: a calculated number, an int if all the `d` of the call are literals; f: a file; x: an item; .: anything else.
 LIBRARY = {
     "Control": "bind:x. unbind:x initialize:. reset:x* call_external:. call_unknown:",
-    "Numbers": "div:Dd argument_quotient:Dd. power:Dd remainder:Dd. fmax:D* fmin:D* floor:D intpart:D fabs:D fmod:Dd frem:Dd sqrt:D draw:.D drawn:D as_picture:Ddd as_picture_rounded:Ddd round_to:Dd. within:Dd whole_within:Ddd is_numeric_field:. moved:..",
+    "Numbers": "div:Dd argument_quotient:Dd. power:Dd remainder:Dd. fmax:D* fmin:D* floor:D intpart:D fabs:D float_max:DD float_min:DD float_order:DD fmod:Dd frem:Dd sqrt:D real_function:D. draw:.D drawn:D as_picture:Ddd as_picture_rounded:Ddd round_to:Dd. within:Dd whole_within:Ddd is_numeric_field:. moved:..",
     "Texts": "compare:.. part:.dd overlay:.dd. upper:. lower:. reverse:. trim:. trim_left:. trim_right:. length:. ord_:. char:D "
     "concatenate:.* is_numeric:. is_alpha:. is_upper:. is_lower:. is_class:.. edit_text:.. text_to_num:... unedit:. unedit_as:... numval:. numval_c:. numval_c_error:. "
     "test_numval:. string_into:.* string_into_part:.dd.* unstring:.* inspect_tally:.* inspect_replace:.* "
     "inspect_replace_part:.dd.* inspect_convert:..... inspect_convert_part:.dd....",
     "Dates": "test_date:D integer_of_date:D integer_of_day:D date_of_integer:D",
-    "Console": "display:.* display_no_advancing:.* display_error:.* accept:. accept_omitted: clock:. current_date: environment:. has_environment:. "
+    "Console": "display:.* display_no_advancing:.* display_error:.* accept:. accept_omitted: clock:. current_date: environment:. has_environment:. set_environment:.. "
     "command_line: argument_count: accept_argument:. argument_position:D sleep:D. run_command:..",
     "Files": "open_input:f. open_output:f. open_extend:f. open_io:f. close:f. close_lock:f. close_no_rewind:f. close_unit:f. read:f "
     "read_at_end:f read_previous:f. read_key:f.. start:f.... write:f. write_or:f. write_after:f.d write_before:f.d rewrite:f.. "
@@ -335,7 +337,9 @@ class Gen:
     # ---- data
     def item(self, it: Item, parent: str, linkage: bool = False) -> list[str]:
         k, n = it.kind, self.id[it.name]
-        if k[0] == "num":
+        if k[-1] in FLOATS:
+            ty, mk = "Floating", f"({jstr(it.name)})" + ".comp1()" * (k[-1] == "float")
+        elif k[0] == "num":
             usages = IBM_USAGES if self.p.ibm else USAGES
             if self.p.ibm and k[4] == "disp" and not k[3]:
                 usages = USAGES  # without sign, both dialects agree

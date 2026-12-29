@@ -258,7 +258,7 @@ theorem get_binary {z : Nat} {sg : Bool} {b : Bytes} {n : Int} (hz : 0 < z) (h :
   · simp only [↓reduceIte, Bool.true_and, decide_eq_true_eq] at r ⊢
     split at v <;> split <;> omega
 
-/-- **What the model reads in a numeric field is the number that its bytes hold**, in each of the thirteen formats. -/
+/-- **What the model reads in a numeric field is the number that its bytes hold**, in each of the fourteen formats. -/
 theorem get_holds {d : Nat} {sg : Bool} {u : Usage} (hv : Valid d u) {b : Bytes} {n : Int} (h : Holds d sg u b n)
     (hs : sg = false → 0 ≤ n) (hd : native u = false → n.natAbs < 10 ^ d) :
     getNum d sg u (Kind.num d 0 sg u).size b = .ok n := by
@@ -271,12 +271,8 @@ theorem get_holds {d : Nat} {sg : Bool} {u : Usage} (hv : Valid d u) {b : Bytes}
       cases u <;> simp_all [binary, native]
   · have hz := size_pos d sg hb
     cases u <;> simp [binary, native] at hb <;> have B := get_binary hz h
-    · simp only [getNum, natLE_number, List.reverse_reverse]; rw [B]
-    · simp only [getNum, natLE_number]; rw [B]
-    · simp only [getNum, natLE_number]; rw [B]
-    · simp only [getNum, natLE_number, List.reverse_reverse]; rw [B]
-      have := hd rfl
-      simp [show ¬ 10 ^ d ≤ n.natAbs by omega]
-    · simp only [getNum, natLE_number, List.reverse_reverse]; rw [B]
+    all_goals simp only [getNum, natLE_number, List.reverse_reverse]; rw [B]
+    have := hd rfl
+    simp [show ¬ 10 ^ d ≤ n.natAbs by omega]
 
 end Spec

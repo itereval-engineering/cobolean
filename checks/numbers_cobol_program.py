@@ -17,7 +17,12 @@ USAGE = {
     "comp3": " COMP-3",
     "comp": " COMP",
     "comp5": " COMP-5",
+    "compx": " COMP-X",
 }
+
+
+#: the sizes of COMP-X fields that take as many bytes as COMP
+COMPX_DIGITS = (1, 2, 3, 4, 8, 9, 17, 18)
 
 
 def size(d, u):
@@ -29,8 +34,10 @@ def pic(d, s, g):
 
 
 def kind(big=0.4):
-    u = rnd.choice(["disp", "disp", "disp", "lead", "sepT", "sepL", "comp3", "comp3", "comp", "comp", "comp5"])
-    d = rnd.randrange(1, 19) if u in ("comp", "comp5") or rnd.random() > big else rnd.randrange(1, 39)
+    u = rnd.choice(["disp", "disp", "disp", "lead", "sepT", "sepL", "comp3", "comp3", "comp", "comp", "comp5", "compx"])
+    d = rnd.randrange(1, 19) if u in ("comp", "comp5", "compx") or rnd.random() > big else rnd.randrange(1, 39)
+    if u == "compx":
+        d = rnd.choice(COMPX_DIGITS)
     return d, 0 if rnd.random() < 0.4 else rnd.randrange(d + 1), rnd.random() < 0.7 or u in ("lead", "sepT", "sepL"), u
 
 
@@ -53,7 +60,7 @@ class Prog:
     def source(self, v, s, d):
         """A field that holds v, in a random format."""
         self.n += 1
-        u = rnd.choice(["disp", "disp", "comp3", "sepT"] + ["comp", "comp5"] * (d <= 18))
+        u = rnd.choice(["disp", "disp", "comp3", "sepT"] + ["comp", "comp5", "compx"][: 3 if d in COMPX_DIGITS else 2] * (d <= 18))
         t = str(abs(v)).rjust(s + 1, "0")
         t = t[: len(t) - s] + ("." + t[len(t) - s :] if s else "")
         if s:
@@ -191,7 +198,7 @@ class Prog:
         f = rnd.choice("add sub mul neg div div div power fmax fmin floor intpart fabs fmod frem sqrt chain random".split())
         a = [number() for _ in range({"neg": 1, "floor": 1, "intpart": 1, "fabs": 1, "sqrt": 1, "chain": 4, "random": 1}.get(f, 2))]
         if f in ("fmod", "frem"):
-            a = [number(rnd.randrange(1, 19), 0) for _ in a]
+            a = [number(rnd.randrange(1, 19), *([] if rnd.random() < 0.7 else [0])) for _ in a]
             a[1] = a[1] if a[1][0] else (7, 0, 1)
         if f == "power":
             a = [number(rnd.randrange(1, 8)), (rnd.randrange(9), 0, 1)]
@@ -222,8 +229,8 @@ class Prog:
         z = str(v).rjust(d, "0").encode()
         if u == "comp3":
             b = bytes.fromhex(str(v).rjust(2 * n - 1, "0") + ("d" if neg else "c" if g else "f"))
-        elif u in ("comp", "comp5"):
-            b = (-v if neg else v).to_bytes(n, "big" if u == "comp" else "little", signed=g)
+        elif u in ("comp", "comp5", "compx"):
+            b = (-v if neg else v).to_bytes(n, "big" if u in ("comp", "compx") else "little", signed=g)
         else:
             b = bytearray(z)
             if neg and u in ("disp", "lead"):

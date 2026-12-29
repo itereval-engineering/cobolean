@@ -41,20 +41,21 @@ def one(p, classes):
 def compare_load(case, x, y):
     """(what differs, whether Java stops) for a field read in several ways."""
     f = case.split(" ")
-    value, shown, digits, numeric = y.split("|")
+    value, shown, digits, numeric, *_ = y.split("|")
+    shown, digits = (t if t == "model" else bytes.fromhex(t).decode("latin-1") for t in (shown, digits))
     value, scale, parts = value.split("/")[0], int(f[3]), {}
     if numeric != "model":
         parts["numeric"] = x[:1] == ("Y" if numeric == "true" else "N")
     if shown != "model":
         parts["show"] = x[1:].startswith(f"<{shown}>")
     if "[" in x and digits != "model":
-        parts["digits"] = x.split("[")[1][:40] == digits.ljust(40)
-    if value != "model":
+        parts["digits"] = x.split("[", 1)[1][:40] == digits.ljust(40)
+    if value != "model" and value[0] not in "rR":  # "r": bytes that are no digits, that texts_vs_python.py compares
         v, e = map(int, value.split("e"))
         v *= 10 ** (scale - e)
         w = str(abs(v)).rjust(38, "0")
         parts["value"] = x.endswith(("-" if v < 0 else "+") + w[: 38 - scale] + ("." + w[38 - scale :] if scale else ""))
-    return ",".join(a for a, same in parts.items() if not same), "model" in y.replace(digits, "", f[5] == "comp5")
+    return ",".join(a for a, same in parts.items() if not same), "model" in (value, shown, numeric) or digits == "model" and f[5] != "comp5"
 
 
 def same(kind, mode, x, y):

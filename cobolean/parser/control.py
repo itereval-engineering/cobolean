@@ -125,6 +125,7 @@ class ControlParser(ParserState):
             return c if self.need("TRUE", "FALSE").text == "TRUE" else ("not", c)
         if not self.ibm and self.at_a_test() and (c := self.class_or_sign(s, ln)) is not None:
             return c
+        start = self.i
         neg = self.opt("NOT")
         self.subj, self.lastop = s, "eq"
         op = self.relop()
@@ -132,11 +133,9 @@ class ControlParser(ParserState):
         if op:
             c = self.compare(s, op, a, ln)
             self.lastop = op
-            while self.at("OR", "AND") and not neg and not self.ibm:  # abbreviated: the subject of EVALUATE again
-                if self.at("AND"):
-                    raise self.bad("AND in a WHEN")
-                self.next()
-                c = ("or", c, self.cond_and())
+            if self.at("OR", "AND") and not self.ibm:  # abbreviated: the subject of EVALUATE again
+                self.i = start
+                return self.cond()
         elif self.opt("THRU", "THROUGH"):
             c = self.between(s, a, self.cvalue(), ln)
         else:

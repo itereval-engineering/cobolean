@@ -5,8 +5,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from cobolean.parser.model import Program, descendants
-from cobolean.source import Unsupported
+from cobolean.parser.floats import check_floats, with_exponent
+from cobolean.parser.held_decimals import check_held_decimals
+from cobolean.parser.model import NATIVE, Program, descendants
+from cobolean.parser.raw_numbers import write_raw
+from cobolean.source import Tok, Unsupported
 
 CALCULATIONS = {"add", "sub", "mul", "div", "pow", "cmp"}
 
@@ -106,7 +109,7 @@ def checked(p: Program) -> Program:
         p.issue(Unsupported("LINAGE-COUNTER changed by the program"))
         return p
     indexes = {x.name for x in [*p.items, *p.all] if x.kind[0] == "num" and x.kind[4] == "index"}
-    unsigned = {x.name for x in p.all if x.kind[0] == "num" and x.kind[4] == "comp5" and not x.kind[3]}
+    unsigned = {x.name for x in p.all if x.kind[0] == "num" and x.kind[4] in NATIVE and not x.kind[3]}
     decimal_fields = {x.name for x in [*p.items, *p.all] if x.kind[0] == "num" and x.kind[2]}
     for _, _, body in p.paras:
         if drops_the_point(body, indexes, decimal_fields):
@@ -144,3 +147,15 @@ def whole(s, names) -> bool:
         return isinstance(x, tuple) and (len(x) > 2 and x[0] == "load" and x[2] in names or any(go(y) for y in x))
 
     return any(go(x) for x in s)
+
+
+def check_numbers(p: Program, words: list[Tok], ibm: bool) -> None:
+    """The numbers that GnuCOBOL calculates in its own way."""
+    if ibm:
+        for t in words:
+            if with_exponent(t):
+                p.issue(Unsupported("COMP-1/COMP-2 in IBM mode", t.line, "floating-point literal"))
+        return
+    write_raw(p)
+    check_floats(p)
+    check_held_decimals(p)

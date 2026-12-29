@@ -12,6 +12,7 @@ from fractions import Fraction
 
 from cobolean.cics_options import RESP
 from cobolean.second_reading.linage import COUNTER, page_of
+from cobolean.second_reading.pictures import FLOATING
 from cobolean.second_reading.records import FIGURATIVE, Data, Field
 from cobolean.second_reading.words import CannotRead, Cursor, Word
 
@@ -19,8 +20,10 @@ ANY = ("any",)
 #: fields that the compiler declares
 REGISTERS = {"RETURN-CODE", "SORT-RETURN", "TALLY", "NUMBER-OF-CALL-PARAMETERS", "WHEN-COMPILED", "COB-CRT-STATUS", "CRT-STATUS"}
 OPERATORS = {"+": (1, "add"), "-": (1, "sub"), "*": (2, "mul"), "/": (2, "div"), "**": (3, "pow")}
+#: the functions of a real number: one argument, and a result that is almost never exact
+REAL = {"EXP", "EXP10", "LOG", "LOG10", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"}
 #: functions that a program may call without the word FUNCTION, after FUNCTION ALL INTRINSIC
-WITHOUT_WORD = set(
+WITHOUT_WORD = REAL | set(
     """ABS BYTE-LENGTH CHAR CONCAT CONCATENATE CURRENT-DATE DATE-OF-INTEGER INTEGER INTEGER-OF-DATE INTEGER-OF-DAY INTEGER-PART LENGTH LOWER-CASE MAX
     MIN MOD NUMVAL NUMVAL-C ORD REM REVERSE SQRT STORED-CHAR-LENGTH TEST-DATE-YYYYMMDD TEST-NUMVAL TEST-NUMVAL-C TRIM UPPER-CASE""".split()
 )
@@ -31,8 +34,27 @@ ALONE = {"CURRENT-DATE", "PI", "E", "WHEN-COMPILED", "MODULE-ID", "RANDOM", "MOD
 CONSTANTS = {"PI": "3.141592653589793238462643383279502884", "E": "2.718281828459045235360287471352662497"}
 
 
+class Written(Fraction):
+    """A literal, with the decimals that it is written with: GnuCOBOL does not compare 2.0 as it does 2."""
+
+    decimals = 0
+
+    def __neg__(self) -> Written:
+        a = Written(-Fraction(self))
+        a.decimals = self.decimals
+        return a
+
+
 def number(text: str) -> tuple:
-    return ("number", Fraction(text if text[:1] != "." else "0" + text))
+    a = Written(text if text[:1] != "." else "0" + text)
+    a.decimals = len(text.partition(".")[2])
+    return ("number", a)
+
+
+def past_decimals(raw: str) -> bool:
+    """1.0E3: the exponent is greater than the number of decimals."""
+    before, _, exponent = raw.upper().replace(",", ".").partition("E")
+    return bool(exponent) and int(exponent) > len(before.partition(".")[2])
 
 
 def combine(op: str, a: tuple, b: tuple) -> tuple:
@@ -76,6 +98,11 @@ class Names:
         self.data, self.intrinsic, self.outside = data, intrinsic, outside
         self.indexes = {x for f in data.fields for x in f.indexes}
         self.ibm = False
+        numbers = [f for f in data.fields if f.shape.category == "number"]
+        self.floats: dict[int | str, str] = {f.place: f.shape.storage for f in numbers if f.shape.storage in FLOATING.values()}
+        self.groups: set[int | str] = {f.place for f in data.fields if f.shape.category == "group"} if self.floats else set()
+        #: the digits of the fields without decimals
+        self.whole: dict[int | str, int] = {f.place: f.shape.digits for f in numbers if not f.shape.decimals and f.shape.storage != "index"}
         self.pages = {name: page for name, fd in data.described.items() if (page := page_of(fd))}
         self.program = ""  # its name, as the source writes it
         self.declared = {f.name for f in data.fields if f.name != "FILLER"}
@@ -162,17 +189,21 @@ class Operands:
             a = in_argument(a) if self.arguments and not self.names.ibm else a
         return a
 
-    def operand(self) -> tuple:
-        """One operand, with its sign and its parentheses."""
+    def operand(self, moved: bool = False) -> tuple:
+        """One operand, with its sign and its parentheses. `moved`: of MOVE or VALUE, the only ones where GnuCOBOL always takes 1.0E3
+        for 1000, and not for 10. A constant of level 78 brings such a literal anywhere."""
         c = self.c
         kind, u = c.kind(), c.see()
         if kind == "num":
-            return number(c.take().text.replace(",", "."))
+            word = c.take()
+            if not moved and past_decimals(word.raw):
+                raise CannotRead(word.line, f"{word.raw} outside MOVE and VALUE")
+            return number(word.text.replace(",", "."))
         if kind == "str":
             return self.text()
         if u in ("+", "-"):
             c.i += 1
-            a = self.operand()
+            a = self.operand(moved)
             return a if u == "+" else negated(a)
         if u == "(":
             c.i += 1
@@ -228,6 +259,8 @@ class Operands:
                     arguments.append(self.expression(listed=True))
                 c.expect(")")
                 self.arguments -= 1
+        if name in REAL and len(arguments) != 1:
+            raise CannotRead(c.line, f"FUNCTION {name} with {len(arguments)} arguments")
         if name in ("LENGTH", "BYTE-LENGTH"):
             return self.length(arguments[0])
         if name == "MODULE-ID":

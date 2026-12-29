@@ -39,6 +39,7 @@ fn field(f: &[String], name: &'static str) -> Item {
                 "comp3" => Usage::Comp3,
                 "comp" => Usage::Comp,
                 "comp5" => Usage::Comp5,
+                "compx" => Usage::Compx,
                 u => panic!("{u}"),
             });
             if f[4] == "1" {

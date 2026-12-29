@@ -7,12 +7,15 @@ from fractions import Fraction
 
 from cobolean.parser.model import Program
 from cobolean.second_reading import runs, stores
-from cobolean.second_reading.actions import Actions, Store, actions
+from cobolean.second_reading.actions import Actions, Store, actions, own
 from cobolean.second_reading.conditions import Conditions
+from cobolean.second_reading.floats import way_differs
 from cobolean.second_reading.initializing import Initializing
 from cobolean.second_reading.leaving import Leaving
 from cobolean.second_reading.meaning import equal
 from cobolean.second_reading.operands import Names, combine
+from cobolean.second_reading.outside import Outside, named_variables, takes_digits
+from cobolean.second_reading.overlaps import Overlaps
 from cobolean.second_reading.pages import Paging
 from cobolean.second_reading.procedure import Procedure
 from cobolean.second_reading.records import Field
@@ -26,14 +29,10 @@ from cobolean.second_reading.words import CannotRead, Cursor, Word
 SERVICES = {"file_error", "several_files"}
 #: functions that receive the rank of a key: where it is among their arguments
 KEYED = {"read_key": 1, "start": 2}
-#: what follows FROM in ACCEPT -> the name of this clock in the library
-CLOCKS = {
-    "DATE": "DATE6", "DATE YYYYMMDD": "DATE8", "DAY": "DAY5", "DAY YYYYDDD": "DAY7", "TIME": "TIME", "DAY-OF-WEEK": "DAY-OF-WEEK",
-}  # fmt: skip
 FILE_VERBS = {"OPEN", "CLOSE", "READ", "RETURN", "WRITE", "REWRITE", "RELEASE", "DELETE", "START"}
 
 
-class Operations(Leaving, Initializing, Paging):
+class Operations(Leaving, Initializing, Paging, Outside):
     """Says what differs in one statement, or "" . `places`: paragraph of the tree -> its rank in the second reading."""
 
     def __init__(self, tree: Tree, names: Names, procedure: Procedure, files: dict[str, Select], program: Program, altered: dict, ibm: bool) -> None:
@@ -43,14 +42,23 @@ class Operations(Leaving, Initializing, Paging):
         self.altered, self.ibm = altered, ibm
         self.modules: dict[str, str] = {}  # REPOSITORY PROGRAM: name -> module
         self.places: dict[str, int] = {}
+        self.named_variables = named_variables(procedure)
         self.section = ""
 
     def difference(self, s: Statement, n: Node) -> str:
         theirs = actions(self.tree, n.made, self.names)
         self.keeps_counter(s, theirs)
+        if any(map(takes_digits, own(n.made))):
+            return "the bytes of a field"
+        if self.is_variable(s):
+            return self.variable_differs(s, theirs)
         if s.verb in stores.READERS:
             mine = stores.said(s.verb, s.head, self.names)
-            return "" if mine is None or any(name == "exchange" for name, _ in theirs.runs) else self.stores_differ(mine, theirs)
+            return (
+                ""
+                if mine is None or any(name == "exchange" for name, _ in theirs.runs)
+                else self.stores_differ(mine, theirs) or way_differs(s, mine, n.made, self.tree, self.names)
+            )
         if s.verb in runs.READERS:
             reader = Runs(s.head, self.names, set())
             reader.files = self.files
@@ -66,12 +74,11 @@ class Operations(Leaving, Initializing, Paging):
                 theirs.stores = [x for x in theirs.stores if not self.is_next_number(x)]
             if pages := self.pages_of(said):
                 return self.page_differs(s, n, said, theirs, pages)
+            if s.verb in ("STRING", "UNSTRING") and not self.ibm and (what := Overlaps(self.tree, self.names, said.runs[0]).differ(n.made, theirs)):
+                return what
             return self.stores_differ(said.stores, theirs) or self.runs_differ(said.runs, theirs)
         other: Callable[[Statement, Actions], str] | None = getattr(self, f"{s.verb.lower()}_differs", None)
         return other(s, theirs) if other else ""
-
-    def system_routine(self, s: Statement) -> bool:
-        return not self.ibm and s.head[0].kind == "str" and s.head[0].text.startswith(("C$", "CBL_", "SYSTEM", "system"))
 
     def never_runs(self, s: Statement, branch: Branch) -> bool:
         """ON EXCEPTION of a routine that the runtime library holds, AT END of a random READ, INVALID KEY of a sequential one."""
@@ -199,87 +206,6 @@ class Operations(Leaving, Initializing, Paging):
             source, targets = switches[name]
             found.append(tuple(self.procedure.reach(x[1], x[2] or "", s.word.line, self.section) for x in (source, targets[int(k[1]) - 1])))
         return "" if found == mine else "the paragraph where it goes"
-
-    # -- other statements ------------------------------------------------------------------------
-    def call_differs(self, s: Statement, theirs: Actions) -> str:
-        if not theirs.calls or theirs.calls[0][9] is not None:  # a routine of the system, or a call that stops the program
-            return ""
-        c = Conditions(s.head, self.names, set())
-        c.c.skip("STATIC", "DYNAMIC")
-        call = theirs.calls[0]
-        if c.c.kind() == "str" and c.c.words[c.c.i].text != call[1]:
-            return "the program"
-        if c.c.see() in self.modules and not self.names.is_field(c.c.see()):
-            if self.modules[c.c.take().text] != call[1]:
-                return "the program"
-        else:
-            c.operand()
-        given: list[tuple] = []
-        if c.c.skip("USING"):
-            while not c.c.done and c.c.see() not in ("RETURNING", "GIVING"):
-                if not c.c.skip("BY", "REFERENCE", "CONTENT"):
-                    given.append(c.operand())
-        if len(given) != len(call[2]):
-            return "the number of arguments"
-        known = theirs.known
-        for a, b in zip(given, call[2], strict=True):
-            if b[0] == "content":
-                b = b[1]
-            x = self.tree.operand(b)
-            if not equal(a, known.get(x[1], x) if x[0] == "field" else x):
-                return "an argument"
-        return ""
-
-    def display_differs(self, s: Statement, theirs: Actions) -> str:
-        names = {"display", "display_no_advancing", "display_error"}
-        if len(theirs.runs) != 1 or theirs.runs[0][0] not in names:
-            return ""
-        c = Conditions(s.head, self.names, set())
-        shown = []
-        while not c.c.done and not (c.c.see() in ("UPON", "WITH", "NO") and c.c.see() not in self.names.declared):
-            shown.append(c.operand())
-        kept = "NO" in map(str, c.c.words[c.c.i :])
-        name, given = theirs.runs[0]
-        error = bool({"SYSERR", "STDERR", "STANDARD-ERROR"} & {str(w) for w in c.c.words[c.c.i :]})
-        if error != (name == "display_error"):
-            return "UPON"
-        if kept != (name == "display_no_advancing"):
-            return "NO ADVANCING"
-        return "" if len(shown) == len(given) and all(map(shows, shown, given)) else "what it shows"
-
-    def accept_differs(self, s: Statement, theirs: Actions) -> str:
-        c = Conditions(s.head, self.names, set())
-        a = c.field() if self.names.is_field(str(s.head[0])) else None
-        fields = [x for name, given in theirs.runs if name in ("accept", "accept_argument", "exchange") for x in given] + [x.where for x in theirs.stores]
-        screen = any(name in ("exchange", "accept_omitted") for name, _ in theirs.runs)
-        if a is None and not screen or a is not None and not any(equal(a, b) for b in fields):
-            return "the field"
-        asked = [str(w) for w in c.c.words[c.c.i :]]
-        clocks = {CLOCKS[" ".join(asked[1:])]} if asked[:1] == ["FROM"] and " ".join(asked[1:]) in CLOCKS else set()
-        key = [x[-1] for name, x in theirs.runs if name == "exchange" and str(x[0][1]).startswith("SCREEN KEY ")]
-        if asked[:2] == ["FROM", "ESCAPE"] or key:
-            return "" if asked[:2] == ["FROM", "ESCAPE"] and [(x.where, x.value) for x in theirs.stores] == [(a, k) for k in key] else "what it reads"
-        read = {x.value[2][1] for x in theirs.stores if x.value[:2] == ("call", "clock")}
-        named = [x.value[2] for x in theirs.stores if x.value[:2] == ("call", "environment")]
-        if asked[:2] == ["FROM", "ENVIRONMENT"]:
-            c.c.i += 2
-            return "" if named and equal(c.operand(), named[0]) else "the variable that it reads"
-        return "" if read == clocks else "what it reads"
-
-
-def is_trim(a: tuple) -> bool:
-    return a[0] == "call" and str(a[1]).startswith("TRIM")
-
-
-def shows(mine: tuple, theirs: tuple) -> bool:
-    """A number is shown without its spaces: the first reading leaves out the TRIM of a number, and adds one to a result."""
-    if is_trim(mine) == is_trim(theirs):
-        return equal(mine, theirs)
-    return equal(untrimmed(mine), theirs) if is_trim(mine) else mine[0] != "field" and equal(mine, untrimmed(theirs))
-
-
-def untrimmed(a: tuple) -> tuple:
-    return untrimmed(a[2]) if is_trim(a) else a
 
 
 def varied(words: list[Word], names: Names) -> list[Store]:

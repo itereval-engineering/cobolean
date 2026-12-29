@@ -92,6 +92,7 @@ public final class CobolFile {
 
     private boolean special() { return assign.startsWith("<"); }
     boolean isOpen() { return mode != null && mode != Mode.LOCKED; }
+    boolean isOpenAt(Path path) { return isOpen() && path.normalize().equals(place); }
 
     // -- FILE STATUS
 
@@ -152,7 +153,7 @@ public final class CobolFile {
         if (m == Mode.IO && org == Org.LINE) { end("37", h); return; }
         Path dir = p.getParent();
         if (!exists && dir != null && !Files.isDirectory(dir)) {
-            if (m == Mode.IO) throw new CobolError("OPEN I-O of an optional file in a missing directory");
+            if (m == Mode.IO && (org != Org.INDEXED || FileHost.ibm(st))) throw new CobolError("OPEN I-O of an optional file in a missing directory");
             end("30", h);
             return;
         }
@@ -268,12 +269,15 @@ public final class CobolFile {
             if (r != null) { received(r, r.length); return end("00", h); }
         } else {
             if (back) throw new CobolError("READ PREVIOUS of a sequential file");
-            try { if (org == Org.LINE ? nextLine() : nextRecord()) return end("00", h); }
+            try { if (org == Org.LINE ? nextLine() : nextRecord()) return end(cut ? "04" : "00", h); }
             catch (IOException e) { throw new CobolError("cannot read"); }
         }
         if (back) bof = true; else eof = true;
         return end("10", h);
     }
+
+    /** The end of the file cuts the last record: the end of the record area keeps what it had. */
+    private boolean cut;
 
     private boolean nextLine() throws IOException {
         byte[] b = assign.equals(STDIN) ? FileHost.inputLine() : disk.readLine();
@@ -300,8 +304,10 @@ public final class CobolFile {
         }
         byte[] r = disk.read(n);
         if (r.length == 0 && varying == 0) return false;
-        if (r.length < n) throw new CobolError("short record");
+        cut = r.length < n;
+        if (cut && (varying != 0 || FileHost.ibm(st))) throw new CobolError("short record");
         received(FileHost.ibm(st) ? FileHost.ofEbcdic(r) : r, n);
+        done = !cut;
         if (depending != null) FileHost.putNumber(depending, n);
         return true;
     }
@@ -361,9 +367,7 @@ public final class CobolFile {
         try {
             put(before);
             if (org == Org.LINE) {
-                int n = b.length;
-                while (n > 0 && b[n - 1] == ' ') n--;
-                b = java.util.Arrays.copyOf(b, n);
+                b = java.util.Arrays.copyOf(b, withoutSpaces(b));
             } else if (varying != 0) {
                 int n = b.length + descriptor();
                 if (n > 0xffff) throw new CobolError("record too long");
@@ -373,6 +377,16 @@ public final class CobolFile {
             put(after);
         } catch (IOException e) { throw new CobolError("cannot write"); }
         return end("00", h);
+    }
+
+    private static final byte[] SPACES = " ".repeat(256).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+
+    /** The length without the spaces at the end: by blocks first, since a line is often much shorter than its record. */
+    private static int withoutSpaces(byte[] b) {
+        int n = b.length;
+        for (int z = SPACES.length; z > 0; z /= 4)
+            while (n >= z && java.util.Arrays.equals(b, n - z, n, SPACES, 0, z)) n -= z;
+        return n;
     }
 
     private void put(byte[] b) throws IOException {

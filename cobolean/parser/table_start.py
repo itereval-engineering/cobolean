@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from cobolean.parser.data_layout import DataLayoutParser
-from cobolean.parser.model import Item, descendants
+from cobolean.parser.model import FLOATS, Item, descendants
 from cobolean.parser.shared_records import share_records
 from cobolean.source import Unsupported
 
-BINARY = ("comp", "comp5", "index")
+BINARY = ("comp", "comp5", "compx", "index", *FLOATS)
 
 
 def leaves(it: Item) -> Iterator[Item]:
