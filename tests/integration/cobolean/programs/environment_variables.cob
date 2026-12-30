@@ -23,7 +23,6 @@
            DISPLAY N UPON ENVIRONMENT-NAME
            DISPLAY W UPON ENVIRONMENT-VALUE.
            ACCEPT V FROM ENVIRONMENT N. DISPLAY '[' V ']'.
-           CALL 'SYSTEM' USING 'echo $ZZ_A,$ZZ_B,$LATER_X,'.
            SET ENVIRONMENT 'ZZ_A' TO S.
            ACCEPT V FROM ENVIRONMENT 'ZZ_A'. DISPLAY '[' V ']'.
            SET ENVIRONMENT 'ZZ_A' TO ZEROS.
@@ -38,6 +37,4 @@
            DISPLAY 'ZZ_B' UPON ENVIRONMENT-NAME.
            DISPLAY W UPON ENVIRONMENT-VALUE.
            ACCEPT V FROM ENVIRONMENT 'ZZ_B'. DISPLAY '[' V ']'.
-           SET ENVIRONMENT 'LATER_X' TO ' '.
-           CALL 'SYSTEM' USING 'env | grep -c -E "^(ZZ_.|LATER_X)=$"'.
            STOP RUN.

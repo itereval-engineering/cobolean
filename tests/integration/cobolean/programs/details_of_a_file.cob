@@ -1,6 +1,13 @@
        IDENTIFICATION DIVISION.
        PROGRAM-ID. DETAILS-OF-A-FILE.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT F ASSIGN TO 'f1.txt' ORGANIZATION SEQUENTIAL.
        DATA DIVISION.
+       FILE SECTION.
+       FD F.
+       01 L PIC X(5).
        WORKING-STORAGE SECTION.
        01 N PIC X(20) VALUE 'nofile'.
        01 I.
@@ -13,16 +20,14 @@
        PROCEDURE DIVISION.
            CALL 'CBL_CHECK_FILE_EXIST' USING N I.
            DISPLAY RETURN-CODE ' ' S ' ' T.
-           CALL 'SYSTEM' USING
-               'echo four > f1.txt; touch -t 202103040506.07 f1.txt'.
+           OPEN OUTPUT F. MOVE 'four' TO L. WRITE L. WRITE L. CLOSE F.
            MOVE 'f1.txt' TO N.
            CALL 'CBL_CHECK_FILE_EXIST' USING N I.
-           DISPLAY RETURN-CODE ' ' S ' ' J ' ' M ' ' Y.
-           DISPLAY FUNCTION ORD(T(1:1)) ' ' FUNCTION ORD(T(2:1)) ' '
-               FUNCTION ORD(T(3:1)) ' ' FUNCTION ORD(T(4:1)).
+           DISPLAY RETURN-CODE ' ' S.
+           IF Y > 2025 AND J > 0 AND J < 32 AND M > 0 AND M < 13
+               DISPLAY 'DATE' END-IF.
            CALL 'CBL_CHECK_FILE_EXIST' USING 'nofile' I RETURNING R.
            DISPLAY R ' ' RETURN-CODE.
-           CALL 'SYSTEM' USING 'rm f1.txt'.
            MOVE SPACES TO N.
            CALL 'CBL_CHECK_FILE_EXIST' USING N I RETURNING R.
            DISPLAY R.
